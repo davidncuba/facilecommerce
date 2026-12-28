@@ -39,7 +39,7 @@ Legenda: 🛑 = ponto que exige aprovação/insumo do responsável antes de segu
 - `pnpm backend:dev` (turbo) não repassa variáveis do shell (ex.: `STORE_CORS`) para subir a loja em outra porta. Documentar no README.
 **Feito:** parte 1, dados de produto e admin (módulos `product-specs` e `wholesale`, validação no carrinho, atacado contra promoções, telas do admin, seed demo, contrato `docs/contratos/produto-especificacoes.md`). Ver `docs/superpowers/plans/2026-12-28-fase-2a-produtos-admin.md`.
 **Herdado da parte 1 (Fase 2a):**
-- 🛑 **Decisão pendente do responsável:** quando cor ou visor são opção da variante, conferir os valores contra as listas de Atributos (spec da 2a, linha 53). Hoje nada confere. Opções: adiar para a parte 3 (filtros) ou fazer validação + seletor no admin.
+- **Decidido (2026-12-28): fazer na parte 3 (busca e filtros).** Quando cor ou visor são opção da variante, conferir os valores contra as listas de Atributos (spec da 2a, linha 53): validação no backend + seletor no admin. Até lá, digitar os valores iguais aos da página Atributos.
 - Loja (parte 2):
   - Mostrar "cupom não se aplica a itens em atacado" quando um código enviado some de `cart.promotions`. O cupom não volta sozinho se a quantidade cair abaixo da faixa.
   - O selo de atacado vem de `metadata.wholesale_tier_min_quantity` da linha.
