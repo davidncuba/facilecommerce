@@ -6,6 +6,7 @@ import {
 } from "@medusajs/framework/utils"
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { createProductsWorkflow } from "@medusajs/medusa/core-flows"
+import { TestEventUtils } from "@medusajs/test-utils"
 import { seedStore } from "../../src/lib/seed/seed-store"
 import type { StoreProfile } from "../../src/lib/store-profile"
 
@@ -34,36 +35,57 @@ export async function setupWholesaleFixture(
     { secret: process.env.JWT_SECRET, expiresIn: "1d" }
   )
 
-  const {
-    result: [product],
-  } = await createProductsWorkflow(container).run({
-    input: {
-      products: [
-        {
-          title: "[FICTÍCIO] Caixa atacado",
-          status: ProductStatus.PUBLISHED,
-          options: [{ title: "Tamanho", values: ["P"] }],
-          sales_channels: [{ id: seeded.salesChannelId }],
-          variants: [
-            {
-              title: "P",
-              manage_inventory: false,
-              options: { Tamanho: "P" },
-              prices: [{ currency_code: profile.currency, amount: baseAmount }],
-            },
-          ],
-        },
-      ],
-    },
-  })
+  const [product] = await createPricedProducts(container, profile, seeded.salesChannelId, [
+    baseAmount,
+  ])
 
   return {
+    salesChannelId: seeded.salesChannelId,
     regionId: seeded.regionId,
     productId: product.id,
     variantId: product.variants[0].id,
     admin: { headers: { authorization: `Bearer ${token}` } },
     store: { headers: { "x-publishable-api-key": seeded.publishableKey } },
   }
+}
+
+let productNumber = 0
+
+/**
+ * Cria um produto de uma variante por preço base e espera o recálculo que
+ * `product-variant.created` dispara, para ele não correr junto com o teste.
+ */
+export async function createPricedProducts(
+  container: MedusaContainer,
+  profile: StoreProfile,
+  salesChannelId: string,
+  baseAmounts: number[]
+) {
+  const subscribersDone = TestEventUtils.waitSubscribersExecution(
+    "product-variant.created",
+    container.resolve(Modules.EVENT_BUS),
+    { triggerCount: baseAmounts.length }
+  )
+  const { result } = await createProductsWorkflow(container).run({
+    input: {
+      products: baseAmounts.map((amount) => ({
+        title: `[FICTÍCIO] Caixa atacado ${++productNumber}`,
+        status: ProductStatus.PUBLISHED,
+        options: [{ title: "Tamanho", values: ["P"] }],
+        sales_channels: [{ id: salesChannelId }],
+        variants: [
+          {
+            title: "P",
+            manage_inventory: false,
+            options: { Tamanho: "P" },
+            prices: [{ currency_code: profile.currency, amount }],
+          },
+        ],
+      })),
+    },
+  })
+  await subscribersDone
+  return result
 }
 
 /** Preços da variante fora de price list. */

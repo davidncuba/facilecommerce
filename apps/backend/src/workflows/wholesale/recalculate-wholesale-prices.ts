@@ -3,11 +3,7 @@ import {
   transform,
   WorkflowResponse,
 } from "@medusajs/framework/workflows-sdk"
-import {
-  acquireLockStep,
-  emitEventStep,
-  releaseLockStep,
-} from "@medusajs/medusa/core-flows"
+import { emitEventStep } from "@medusajs/medusa/core-flows"
 import {
   planWholesalePricesStep,
   RecalculateWholesalePricesInput,
@@ -16,13 +12,16 @@ import {
   addWholesaleTierPricesStep,
   removeWholesaleTierPricesStep,
 } from "./steps/replace-tier-prices"
+import {
+  acquireWholesaleLocksStep,
+  releaseWholesaleLocksStep,
+  resolveWholesaleTargetsStep,
+} from "./steps/wholesale-locks"
 
 export type { RecalculateWholesalePricesInput }
 
 /** Emitido ao fim de cada execução, com as variantes que mudaram. */
 export const WHOLESALE_PRICES_RECALCULATED = "wholesale.prices_recalculated"
-
-const LOCK_KEY = "wholesale:recalculate"
 
 /**
  * Recalcula os preços de faixa (`min_quantity` > 1) na moeda da loja, a partir
@@ -33,21 +32,24 @@ const LOCK_KEY = "wholesale:recalculate"
 export const recalculateWholesalePricesWorkflow = createWorkflow(
   "recalculate-wholesale-prices",
   function (input: RecalculateWholesalePricesInput) {
-    // Uma execução por vez: duas leituras simultâneas do mesmo price set
-    // gravariam as faixas em dobro. Vale também dentro de outro workflow
-    // (`executeOnSubWorkflow`), porque nenhum workflow pai segura esta chave.
-    acquireLockStep({
-      key: LOCK_KEY,
-      timeout: 60,
-      ttl: 120,
-      executeOnSubWorkflow: true,
-    })
+    // Uma trava por variante: duas execuções sobre a mesma variante leriam o
+    // mesmo price set e gravariam as faixas em dobro. A execução completa trava
+    // todas as variantes. Vale também dentro de outro workflow.
+    const variantIds = resolveWholesaleTargetsStep(input)
+    const lock = acquireWholesaleLocksStep(variantIds)
 
-    const changes = planWholesalePricesStep(input)
+    // Plano e gravação não são atômicos em relação ao admin: uma mudança de
+    // preço entre os dois é gravada pelo core e emite um novo
+    // `product-variant.updated`, cujo recálculo (que espera esta trava) corrige
+    // as faixas. O resultado é eventualmente consistente.
+    const planInput = transform({ variantIds }, ({ variantIds }) => ({
+      variant_ids: variantIds,
+    }))
+    const changes = planWholesalePricesStep(planInput)
     removeWholesaleTierPricesStep(changes)
     addWholesaleTierPricesStep(changes)
 
-    releaseLockStep({ key: LOCK_KEY, executeOnSubWorkflow: true })
+    releaseWholesaleLocksStep(lock)
 
     const result = transform({ changes }, ({ changes }) => ({
       updated: changes.length,

@@ -1,5 +1,6 @@
 import { medusaIntegrationTestRunner, TestEventUtils } from "@medusajs/test-utils"
-import { Modules } from "@medusajs/framework/utils"
+import { Modules, ProductStatus } from "@medusajs/framework/utils"
+import { createProductsWorkflow } from "@medusajs/medusa/core-flows"
 import { createStep, createWorkflow } from "@medusajs/framework/workflows-sdk"
 import { loadStoreProfile } from "../../src/lib/store-profile"
 import { WHOLESALE_MODULE } from "../../src/modules/wholesale"
@@ -10,6 +11,7 @@ import {
 } from "../../src/workflows/wholesale/recalculate-wholesale-prices"
 import {
   cartUnitPrice,
+  createPricedProducts,
   setupWholesaleFixture,
   tierPrices,
   TIERS,
@@ -154,6 +156,131 @@ medusaIntegrationTestRunner({
         { min_quantity: 200, max_quantity: null, amount: 2.46 },
       ])
       expect(await cartUnitPrice(api, fixture, 50)).toBe(2.7)
+    })
+
+    describe("variante nova e falhas", () => {
+      const expectTierCart = async (variantId: string) => {
+        const target = { ...fixture, variantId }
+        expect(await cartUnitPrice(api, target, 49)).toBe(2.5)
+        expect(await cartUnitPrice(api, target, 50)).toBe(2.25)
+        expect(await cartUnitPrice(api, target, 200)).toBe(2.05)
+      }
+
+      it("variante criada com o produto, depois das faixas, já sai com as faixas", async () => {
+        const [product] = await createPricedProducts(
+          getContainer(),
+          profile,
+          fixture.salesChannelId,
+          [2.5]
+        )
+        await expectTierCart(product.variants[0].id)
+      })
+
+      it("variante criada pelo admin, depois das faixas, já sai com as faixas", async () => {
+        const container = getContainer()
+        const eventBus = container.resolve(Modules.EVENT_BUS)
+        const productCreated = TestEventUtils.waitSubscribersExecution(
+          "product-variant.created",
+          eventBus
+        )
+        const {
+          result: [product],
+        } = await createProductsWorkflow(container).run({
+          input: {
+            products: [
+              {
+                title: "[FICTÍCIO] Caixa com duas variantes",
+                status: ProductStatus.PUBLISHED,
+                options: [{ title: "Tamanho", values: ["P", "G"] }],
+                sales_channels: [{ id: fixture.salesChannelId }],
+                variants: [
+                  {
+                    title: "P",
+                    manage_inventory: false,
+                    options: { Tamanho: "P" },
+                    prices: [{ currency_code: profile.currency, amount: 9 }],
+                  },
+                ],
+              },
+            ],
+          },
+        })
+        await productCreated
+
+        const variantCreated = TestEventUtils.waitSubscribersExecution(
+          "product-variant.created",
+          eventBus
+        )
+        const res = await api.post(
+          `/admin/products/${product.id}/variants`,
+          {
+            title: "G",
+            manage_inventory: false,
+            options: { Tamanho: "G" },
+            prices: [{ currency_code: profile.currency, amount: 2.5 }],
+          },
+          fixture.admin
+        )
+        expect(res.status).toBe(200)
+        await variantCreated
+
+        const variantG = res.data.product.variants.find((v: any) => v.title === "G")
+        await expectTierCart(variantG.id)
+      })
+
+      it("uma falha passageira é repetida e as faixas voltam", async () => {
+        const container = getContainer()
+        await recalculate([fixture.variantId])
+        const pricing = container.resolve(Modules.PRICING)
+        const addPrices = jest
+          .spyOn(pricing, "addPrices")
+          .mockRejectedValueOnce(new Error("falha passageira"))
+
+        try {
+          const subscribersDone = TestEventUtils.waitSubscribersExecution(
+            "product-variant.updated",
+            container.resolve(Modules.EVENT_BUS)
+          )
+          await api.post(
+            `/admin/products/${fixture.productId}/variants/${fixture.variantId}`,
+            { prices: [{ currency_code: profile.currency, amount: 3 }] },
+            fixture.admin
+          )
+          await subscribersDone
+
+          expect(addPrices.mock.calls.length).toBeGreaterThanOrEqual(2)
+          expect(await tierPrices(container, fixture.variantId)).toEqual([
+            { min_quantity: 50, max_quantity: 199, amount: 2.7 },
+            { min_quantity: 200, max_quantity: null, amount: 2.46 },
+          ])
+        } finally {
+          addPrices.mockRestore()
+        }
+      })
+
+      it("recálculos simultâneos de variantes diferentes terminam todos", async () => {
+        const container = getContainer()
+        const products = await createPricedProducts(
+          container,
+          profile,
+          fixture.salesChannelId,
+          [2.5, 2.5, 2.5, 2.5, 2.5]
+        )
+        const ids = products.map((product) => product.variants[0].id)
+        const wholesale = container.resolve<WholesaleModuleService>(WHOLESALE_MODULE)
+        const [tier50] = await wholesale.listWholesaleTiers({ min_quantity: 50 })
+        await wholesale.updateWholesaleTiers({ id: tier50.id, discount_percent: 20 })
+
+        const results = await Promise.all(ids.map((id) => recalculate([id])))
+
+        expect(results.map((r) => r.result)).toEqual(ids.map(() => ({ updated: 1 })))
+        for (const id of ids) {
+          expect(await tierPrices(container, id)).toEqual([
+            { min_quantity: 50, max_quantity: 199, amount: 2 },
+            { min_quantity: 200, max_quantity: null, amount: 2.05 },
+          ])
+        }
+      })
     })
   },
 })
