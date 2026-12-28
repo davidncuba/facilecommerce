@@ -1,4 +1,8 @@
-import { loadStoreProfile, StoreProfileError } from "../store-profile"
+import {
+  assertProfileMatchesEnv,
+  loadStoreProfile,
+  StoreProfileError,
+} from "../store-profile"
 import { writeFileSync, mkdtempSync } from "fs"
 import { join } from "path"
 import { tmpdir } from "os"
@@ -36,5 +40,16 @@ describe("loadStoreProfile", () => {
   it("rejeita chave desconhecida", () => {
     const p = write("extra.json", JSON.stringify({ ...require("../../../../../stores/yespack/profile.json"), extra: true }))
     expect(() => loadStoreProfile(p)).toThrow(/extra"/)
+  })
+})
+
+describe("assertProfileMatchesEnv", () => {
+  it("aceita perfil e STORE_SLUG iguais", () => {
+    expect(() => assertProfileMatchesEnv({ slug: "yespack" }, { storeSlug: "yespack" })).not.toThrow()
+  })
+  it("falha citando os dois valores", () => {
+    const check = () => assertProfileMatchesEnv({ slug: "yespack" }, { storeSlug: "loja-uk" })
+    expect(check).toThrow(StoreProfileError)
+    expect(check).toThrow(/"yespack".*"loja-uk"/)
   })
 })

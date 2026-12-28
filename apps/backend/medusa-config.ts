@@ -1,14 +1,14 @@
 import { loadEnv, defineConfig } from '@medusajs/framework/utils'
 import { validateEnv } from './src/lib/config/env'
 import { buildModules } from './src/lib/config/modules'
-import { loadStoreProfile } from './src/lib/store-profile'
+import { assertProfileMatchesEnv, loadStoreProfile } from './src/lib/store-profile'
 
 loadEnv(process.env.NODE_ENV || 'development', process.cwd())
 
 const env = validateEnv(process.env)
 
-// Falha cedo: a instância não sobe sem um perfil de loja válido.
-loadStoreProfile(env.storeProfilePath)
+// Falha cedo: a instância não sobe sem um perfil válido e da própria loja.
+assertProfileMatchesEnv(loadStoreProfile(env.storeProfilePath), env)
 
 module.exports = defineConfig({
   projectConfig: {

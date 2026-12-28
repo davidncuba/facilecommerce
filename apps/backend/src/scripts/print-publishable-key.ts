@@ -7,11 +7,13 @@
 import type { ExecArgs } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, MedusaError } from "@medusajs/framework/utils"
 import { validateEnv } from "../lib/config/env"
-import { loadStoreProfile } from "../lib/store-profile"
+import { assertProfileMatchesEnv, loadStoreProfile } from "../lib/store-profile"
 
 export default async function printPublishableKey({ container }: ExecArgs) {
   const env = validateEnv(process.env)
-  const { publishableKeyTitle } = loadStoreProfile(env.storeProfilePath)
+  const profile = loadStoreProfile(env.storeProfilePath)
+  assertProfileMatchesEnv(profile, env)
+  const { publishableKeyTitle } = profile
   const query = container.resolve(ContainerRegistrationKeys.QUERY)
 
   const {

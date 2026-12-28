@@ -1,6 +1,7 @@
 import { readFileSync } from "fs"
 import { resolve } from "path"
 import { z } from "zod"
+import type { AppEnv } from "./config/env"
 
 const text = z.string().trim().min(1)
 const countryCode = text.regex(/^[a-z]{2}$/)
@@ -72,4 +73,16 @@ export function loadStoreProfile(path: string | undefined): StoreProfile {
   }
 
   return result.data
+}
+
+/** Impede subir uma instância com o perfil de outra loja. */
+export function assertProfileMatchesEnv(
+  profile: Pick<StoreProfile, "slug">,
+  env: Pick<AppEnv, "storeSlug">
+): void {
+  if (profile.slug !== env.storeSlug) {
+    throw new StoreProfileError(
+      `O perfil de loja é de "${profile.slug}", mas STORE_SLUG é "${env.storeSlug}". Ajuste STORE_SLUG ou STORE_PROFILE_PATH.`
+    )
+  }
 }

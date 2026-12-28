@@ -1,7 +1,7 @@
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { validateEnv } from "../lib/config/env"
 import { seedStore } from "../lib/seed/seed-store"
-import { loadStoreProfile } from "../lib/store-profile"
+import { assertProfileMatchesEnv, loadStoreProfile } from "../lib/store-profile"
 
 /**
  * Roda uma vez, em `medusa db:migrate`: configura a loja a partir do perfil
@@ -13,5 +13,7 @@ export default async function initialDataSeed({
   container: MedusaContainer
 }) {
   const env = validateEnv(process.env)
-  await seedStore(container, loadStoreProfile(env.storeProfilePath))
+  const profile = loadStoreProfile(env.storeProfilePath)
+  assertProfileMatchesEnv(profile, env)
+  await seedStore(container, profile)
 }
