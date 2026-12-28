@@ -3,7 +3,10 @@ import type { AppEnv } from "./env"
 type ModuleConfig = { resolve: string; options?: Record<string, unknown> }
 
 /** Módulos próprios da plataforma, registrados com ou sem Redis. */
-const customModules: ModuleConfig[] = [{ resolve: "./src/modules/product-specs" }]
+const customModules: ModuleConfig[] = [
+  { resolve: "./src/modules/product-specs" },
+  { resolve: "./src/modules/wholesale" },
+]
 
 /**
  * Sem Redis, `defineConfig` já registra as versões em memória. Com Redis, cada

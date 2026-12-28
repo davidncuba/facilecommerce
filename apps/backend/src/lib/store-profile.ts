@@ -86,3 +86,11 @@ export function assertProfileMatchesEnv(
     )
   }
 }
+
+/**
+ * Perfil da instância em execução, lido de `STORE_PROFILE_PATH` (o mesmo que o
+ * medusa-config valida na subida). Lido a cada chamada para não guardar estado.
+ */
+export function loadCurrentStoreProfile(): StoreProfile {
+  return loadStoreProfile(process.env.STORE_PROFILE_PATH)
+}

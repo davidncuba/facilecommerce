@@ -1,0 +1,111 @@
+import {
+  ContainerRegistrationKeys,
+  generateJwtToken,
+  Modules,
+  ProductStatus,
+} from "@medusajs/framework/utils"
+import type { MedusaContainer } from "@medusajs/framework/types"
+import { createProductsWorkflow } from "@medusajs/medusa/core-flows"
+import { seedStore } from "../../src/lib/seed/seed-store"
+import type { StoreProfile } from "../../src/lib/store-profile"
+
+export const TIERS = [
+  { min_quantity: 50, max_quantity: 199, discount_percent: 10 },
+  { min_quantity: 200, max_quantity: null, discount_percent: 18 },
+]
+
+type Api = {
+  get: (url: string, config?: unknown) => Promise<any>
+  post: (url: string, body?: unknown, config?: unknown) => Promise<any>
+}
+
+/** Loja semeada, admin autenticado e uma variante com preço base em BRL. */
+export async function setupWholesaleFixture(
+  container: MedusaContainer,
+  profile: StoreProfile,
+  baseAmount = 2.5
+) {
+  const seeded = await seedStore(container, profile)
+  const user = await container
+    .resolve(Modules.USER)
+    .createUsers({ email: "admin@example.com" })
+  const token = generateJwtToken(
+    { actor_id: user.id, actor_type: "user" },
+    { secret: process.env.JWT_SECRET, expiresIn: "1d" }
+  )
+
+  const {
+    result: [product],
+  } = await createProductsWorkflow(container).run({
+    input: {
+      products: [
+        {
+          title: "[FICTÍCIO] Caixa atacado",
+          status: ProductStatus.PUBLISHED,
+          options: [{ title: "Tamanho", values: ["P"] }],
+          sales_channels: [{ id: seeded.salesChannelId }],
+          variants: [
+            {
+              title: "P",
+              manage_inventory: false,
+              options: { Tamanho: "P" },
+              prices: [{ currency_code: profile.currency, amount: baseAmount }],
+            },
+          ],
+        },
+      ],
+    },
+  })
+
+  return {
+    regionId: seeded.regionId,
+    productId: product.id,
+    variantId: product.variants[0].id,
+    admin: { headers: { authorization: `Bearer ${token}` } },
+    store: { headers: { "x-publishable-api-key": seeded.publishableKey } },
+  }
+}
+
+/** Preços da variante fora de price list. */
+export async function variantPrices(container: MedusaContainer, variantId: string) {
+  const query = container.resolve(ContainerRegistrationKeys.QUERY)
+  const {
+    data: [variant],
+  } = await query.graph({
+    entity: "product_variant",
+    fields: ["price_set.id"],
+    filters: { id: variantId },
+  })
+  const prices = await container.resolve(Modules.PRICING).listPrices(
+    { price_set_id: [variant.price_set!.id], price_list_id: null } as any,
+    { take: null }
+  )
+  return { priceSetId: variant.price_set!.id as string, prices }
+}
+
+export const tierPrices = async (container: MedusaContainer, variantId: string) =>
+  (await variantPrices(container, variantId)).prices
+    .filter((p: any) => p.min_quantity !== null && Number(p.min_quantity) > 1)
+    .map((p: any) => ({
+      min_quantity: Number(p.min_quantity),
+      max_quantity: p.max_quantity === null ? null : Number(p.max_quantity),
+      amount: Number(p.amount),
+    }))
+    .sort((a, b) => a.min_quantity - b.min_quantity)
+
+/** Unitário de uma linha num carrinho novo com a quantidade dada. */
+export async function cartUnitPrice(
+  api: Api,
+  fixture: { regionId: string; variantId: string; store: unknown },
+  quantity: number
+) {
+  const {
+    data: { cart },
+  } = await api.post("/store/carts", { region_id: fixture.regionId }, fixture.store)
+  const res = await api.post(
+    `/store/carts/${cart.id}/line-items`,
+    { variant_id: fixture.variantId, quantity },
+    fixture.store
+  )
+  return Number(res.data.cart.items[0].unit_price)
+}

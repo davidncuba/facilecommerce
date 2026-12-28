@@ -5,7 +5,10 @@ const env = (extra = {}) => validateEnv({ NODE_ENV: "development", STORE_SLUG: "
   STORE_CORS: "a", ADMIN_CORS: "a", AUTH_CORS: "a", ...extra })
 
 it("sem redis registra só os módulos próprios", () =>
-  expect(buildModules(env())).toEqual([{ resolve: "./src/modules/product-specs" }]))
+  expect(buildModules(env())).toEqual([
+    { resolve: "./src/modules/product-specs" },
+    { resolve: "./src/modules/wholesale" },
+  ]))
 it("com redis mantém os módulos próprios", () => {
   expect(buildModules(env({ REDIS_URL: "redis://r:6379/0" }))).toEqual(expect.arrayContaining(buildModules(env())))
 })
