@@ -18,7 +18,8 @@
     "test": {
       "outputs": []
     },
-    "seed": {
+    "seed:demo": {
+      "cache": false,
       "outputs": []
     }
   }

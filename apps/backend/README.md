@@ -1,3 +1,9 @@
+## facilecommerce: seed e testes
+
+- `pnpm medusa db:migrate` roda a migration-script `initial-data-seed`, que configura a loja pelo perfil (`STORE_PROFILE_PATH`): região, moeda, canal, chave publicável e local de estoque. Sem opções de frete por enquanto.
+- `pnpm seed:demo` (ou `pnpm backend:seed` na raiz) cria os 3 produtos `[FICTÍCIO]`. Idempotente.
+- `pnpm test:integration:http` precisa do Postgres local (`pnpm infra:up`). O `@medusajs/test-utils` usa `DB_HOST`, `DB_PORT`, `DB_USERNAME` e `DB_PASSWORD` para criar o banco temporário; `integration-tests/test-env.js` preenche os valores do Postgres local. `DB_HOST` precisa ser `localhost`: com outro host o runner liga SSL, que o Postgres local não aceita.
+
 <p align="center">
   <a href="https://www.medusajs.com">
   <picture>
