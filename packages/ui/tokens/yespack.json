@@ -1,0 +1,109 @@
+{
+  "name": "yespack",
+  "colors": {
+    "scales": {
+      "green": {
+        "50": "#EDFBF2",
+        "100": "#D3F5DF",
+        "200": "#AAEAC1",
+        "300": "#73D99B",
+        "400": "#38C171",
+        "500": "#12A84B",
+        "600": "#0D843B",
+        "700": "#0B6C32",
+        "800": "#0B562A",
+        "900": "#0A4724",
+        "950": "#042812"
+      },
+      "blue": {
+        "50": "#EEF5FE",
+        "100": "#D9E9FD",
+        "200": "#BAD6FB",
+        "300": "#8BBCF8",
+        "400": "#5498F0",
+        "500": "#1D6FE0",
+        "600": "#175AC2",
+        "700": "#15499E",
+        "800": "#163F82",
+        "900": "#17376B",
+        "950": "#102347"
+      },
+      "neutral": {
+        "50": "#F7F9FB",
+        "100": "#EFF2F6",
+        "200": "#DFE4EB",
+        "300": "#C5CDD8",
+        "400": "#8692A5",
+        "500": "#66748A",
+        "600": "#4F5D71",
+        "700": "#3C495C",
+        "800": "#2B394B",
+        "900": "#1E2B3A",
+        "950": "#111A25"
+      }
+    },
+    "semantic": {
+      "background": "#FFFFFF",
+      "foreground": "#1E2B3A",
+      "card": "#FFFFFF",
+      "card-foreground": "#1E2B3A",
+      "popover": "#FFFFFF",
+      "popover-foreground": "#1E2B3A",
+      "primary": "#0D843B",
+      "primary-foreground": "#FFFFFF",
+      "secondary": "#EFF2F6",
+      "secondary-foreground": "#1E2B3A",
+      "muted": "#F7F9FB",
+      "muted-foreground": "#4F5D71",
+      "accent": "#EFF2F6",
+      "accent-foreground": "#1E2B3A",
+      "destructive": "#C42B2B",
+      "destructive-foreground": "#FFFFFF",
+      "border": "#DFE4EB",
+      "input": "#8692A5",
+      "ring": "#1D6FE0",
+      "success": "#0B6C32",
+      "success-foreground": "#FFFFFF",
+      "warning": "#95560A",
+      "warning-foreground": "#FFFFFF",
+      "wholesale": "#0B6C32",
+      "wholesale-foreground": "#FFFFFF",
+      "wholesale-muted": "#EDFBF2"
+    }
+  },
+  "fonts": {
+    "heading": "Archivo",
+    "body": "Inter"
+  },
+  "radius": {
+    "base": 6
+  },
+  "shadows": {
+    "sm": "0 1px 2px 0 rgb(30 43 58 / 0.06)",
+    "md": "0 4px 12px -2px rgb(30 43 58 / 0.1)"
+  },
+  "contrastPairs": [
+    { "fg": "foreground", "bg": "background", "kind": "text" },
+    { "fg": "foreground", "bg": "muted", "kind": "text" },
+    { "fg": "card-foreground", "bg": "card", "kind": "text" },
+    { "fg": "popover-foreground", "bg": "popover", "kind": "text" },
+    { "fg": "primary-foreground", "bg": "primary", "kind": "text" },
+    { "fg": "primary", "bg": "background", "kind": "text" },
+    { "fg": "secondary-foreground", "bg": "secondary", "kind": "text" },
+    { "fg": "muted-foreground", "bg": "background", "kind": "text" },
+    { "fg": "muted-foreground", "bg": "muted", "kind": "text" },
+    { "fg": "accent-foreground", "bg": "accent", "kind": "text" },
+    { "fg": "destructive-foreground", "bg": "destructive", "kind": "text" },
+    { "fg": "destructive", "bg": "background", "kind": "text" },
+    { "fg": "success-foreground", "bg": "success", "kind": "text" },
+    { "fg": "success", "bg": "background", "kind": "text" },
+    { "fg": "warning-foreground", "bg": "warning", "kind": "text" },
+    { "fg": "warning", "bg": "background", "kind": "text" },
+    { "fg": "wholesale-foreground", "bg": "wholesale", "kind": "text" },
+    { "fg": "wholesale", "bg": "wholesale-muted", "kind": "text" },
+    { "fg": "foreground", "bg": "wholesale-muted", "kind": "text" },
+    { "fg": "ring", "bg": "background", "kind": "graphic" },
+    { "fg": "ring", "bg": "background", "kind": "text" },
+    { "fg": "input", "bg": "background", "kind": "graphic" }
+  ]
+}

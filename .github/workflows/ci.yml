@@ -78,6 +78,9 @@ jobs:
       - name: Typecheck
         run: pnpm typecheck
 
+      - name: Testes do pacote de UI
+        run: pnpm --filter @facilecommerce/ui test
+
       - name: Testes unitários do backend
         run: pnpm --filter @facilecommerce/backend test:unit
 
