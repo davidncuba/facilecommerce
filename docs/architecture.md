@@ -1,0 +1,40 @@
+# Arquitetura e decisões
+
+Resumo do design completo em [`superpowers/specs/2026-12-28-plataforma-ecommerce-design.md`](superpowers/specs/2026-12-28-plataforma-ecommerce-design.md). Aqui ficam o desenho geral e o que foi decidido na Fase 1.
+
+## Resumo do design
+
+- **Plataforma multi-loja.** A Yespack é a primeira loja; uma loja no Reino Unido é a segunda prevista.
+- **Um código de backend, uma instância Medusa e um banco por loja.** Isolamento de dados, admin, clientes e pagamentos, com infraestrutura compartilhada. Sem fork por loja: o que é específico vira módulo ou flag.
+- **Um frontend por loja** (`apps/store-<slug>`), cada um um projeto na Vercel. Pacotes compartilhados (`packages/storefront-core`, `packages/ui`) são opcionais e ainda não existem.
+- **Regras no backend.** Preço, desconto, estoque e frete nunca são decididos pelo navegador.
+- **Integrações por configuração.** Yespack: Mercado Pago, Melhor Envio, FacilWork (ERP), Amazon SES. Loja UK: Stripe e agregador de frete britânico (a decidir).
+- **Atacado** usa o preço por faixa de quantidade nativo do Medusa, por variante.
+- **Infra alvo (Fase 5):** AWS `us-east-1` (EC2, RDS PostgreSQL, S3, SES) via AWS CDK; frontends na Vercel; admin atrás de Cloudflare Access.
+
+Fases: 1 base, 2 catálogo e UX, 3 checkout e logística, 4 FacilWork, 5 infra e procedimento de nova loja, 6 lançamento, 7 loja UK.
+
+## Decisões da Fase 1
+
+| Decisão | Motivo / efeito |
+|---|---|
+| Base: `medusajs/dtc-starter` fixado no commit `2d111f3` (Medusa 2.25.5, Next.js 16.5.1) | Ponto de partida reprodutível; atualizações são manuais e revisadas. |
+| Perfil de loja (`stores/<slug>/profile.json`) + ambiente validado (`apps/backend/src/lib/config/env.ts`) | O backend não sobe sem configuração válida; chaves desconhecidas no perfil são erro. Com `NODE_ENV=production`, recusa segredos fracos ou de exemplo, CORS `*` e falta de `REDIS_URL`. |
+| Seed idempotente e auto-reparável (`src/lib/seed/`) | Pode rodar várias vezes; recria estoque e vínculo de canal que faltarem. Entidades existentes são achadas pelo nome. |
+| TypeScript `strict`; o `typecheck` do backend roda duas vezes | `src/admin` é empacotado pelo Vite (ESNext, resolução "bundler", DOM) e tem `tsconfig.json` próprio; o principal (Node16) o exclui. |
+| Módulos Redis condicionais (`src/lib/config/modules.ts`) | Com `REDIS_URL`: event bus, workflow engine, locking e cache em Redis. Sem: versões em memória. |
+| Redis local na porta **6380** | A 6379 costuma estar ocupada. |
+| Testes usam módulos em memória e não usam `.env.test` | `integration-tests/test-env.js` (jest `setupFiles`) define os padrões e força `REDIS_URL=" "`, para não dividir o Redis com o `pnpm dev`. |
+| Moeda do índice de busca vem do perfil | Trocar a moeda muda o schema do índice: rodar `medusa db:migrate`. Na loja, `SEARCH_PRICE_CURRENCIES` (`src/lib/search-client.ts`) precisa bater com o perfil. |
+| Sem opções de frete no seed | Entram na Fase 3, com o Melhor Envio. |
+
+## Desvios do starter
+
+- `apps/storefront` renomeado para `apps/store-yespack`; pacotes `@facilecommerce/*`.
+- Seed original (região europeia) substituído pelo seed por perfil: Brasil, BRL, `pt-BR`, catálogo fictício marcado `[FICTÍCIO]`.
+- Workflow `update.yaml` (auto-atualização do starter) removido.
+- Lint: três regras rebaixadas para aviso em dois arquivos da loja que já chegam com erros do starter (`src/lib/data/cart.ts` e `src/modules/layout/components/language-select/index.tsx`), até serem corrigidos.
+
+## CI
+
+`.github/workflows/ci.yml`, um job: lint, typecheck, testes unitários e de integração HTTP, build do backend e build da loja. O `next build` exige a API no ar, então o job migra e popula um banco descartável, sobe o backend e lê a chave publicável com `src/scripts/print-publishable-key.ts`. `pnpm audit` roda sem bloquear. Não há deploy.

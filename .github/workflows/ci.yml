@@ -1,0 +1,116 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: fc
+          POSTGRES_PASSWORD: fc_ci_password
+          POSTGRES_DB: fc_yespack
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U fc -d fc_yespack"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    # Valores só de CI, sem segredo real: os serviços acima existem apenas
+    # durante o job. NODE_ENV fica indefinido (desenvolvimento) de propósito.
+    env:
+      STORE_SLUG: yespack
+      STORE_PROFILE_PATH: ${{ github.workspace }}/stores/yespack/profile.json
+      DATABASE_URL: postgres://fc:fc_ci_password@localhost:5432/fc_yespack
+      REDIS_URL: redis://localhost:6379/0
+      JWT_SECRET: ci-only-jwt-secret-not-a-real-secret
+      COOKIE_SECRET: ci-only-cookie-secret-not-a-real-secret
+      STORE_CORS: http://localhost:8000
+      ADMIN_CORS: http://localhost:9000
+      AUTH_CORS: http://localhost:8000,http://localhost:9000
+      # Usadas pelo test-utils para criar o banco temporário dos testes.
+      # DB_HOST precisa ser "localhost" (outro host liga SSL e o teste trava).
+      DB_HOST: localhost
+      DB_PORT: "5432"
+      DB_USERNAME: fc
+      DB_PASSWORD: fc_ci_password
+      MEDUSA_DISABLE_TELEMETRY: "true"
+      NEXT_TELEMETRY_DISABLED: "1"
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # A versão do pnpm vem de "packageManager" no package.json.
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Instalar dependências
+        run: pnpm install --frozen-lockfile
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Testes unitários do backend
+        run: pnpm --filter @facilecommerce/backend test:unit
+
+      - name: Testes de integração HTTP
+        run: pnpm --filter @facilecommerce/backend test:integration:http
+
+      - name: Build do backend
+        run: pnpm --filter @facilecommerce/backend build
+
+      - name: Migrar e popular o banco de CI
+        working-directory: apps/backend
+        run: |
+          pnpm exec medusa db:migrate
+          pnpm seed:demo
+
+      # O `next build` da loja consulta a API (sitemap, páginas), então o
+      # backend precisa estar no ar e a chave publicável precisa ser válida.
+      - name: Build da loja (com o backend no ar)
+        env:
+          NEXT_PUBLIC_MEDUSA_BACKEND_URL: http://localhost:9000
+          NEXT_PUBLIC_DEFAULT_REGION: br
+          NEXT_PUBLIC_BASE_URL: http://localhost:8000
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/backend.log"
+          (cd apps/backend && exec pnpm exec medusa develop) > "$log" 2>&1 &
+          if ! timeout 180 bash -c 'until curl -fsS http://localhost:9000/health > /dev/null; do sleep 2; done'; then
+            cat "$log"
+            exit 1
+          fi
+          NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY="$(cd apps/backend && pnpm exec medusa exec ./src/scripts/print-publishable-key.ts | grep -E '^pk_[0-9a-f]+$')"
+          export NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY
+          pnpm --filter @facilecommerce/store-yespack build || { cat "$log"; exit 1; }
+
+      - name: Auditoria de dependências (não bloqueia)
+        run: pnpm audit --audit-level=high
+        continue-on-error: true

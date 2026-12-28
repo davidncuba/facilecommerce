@@ -228,6 +228,6 @@ claude mcp add --transport http medusa-cloud https://cloud.medusajs.com/mcp # or
 - `apps/backend/.medusa/`, `.next/`, `dist/`, `out/`, `.turbo/` — build output, excluded from the workspace and regenerated.
 - `node_modules/` — read package `AGENTS.md` files there, but never edit installed packages.
 - The lockfile (`pnpm-lock.yaml`, `yarn.lock`, `package-lock.json` — whichever this install produced) — never hand-edit or delete; change it only as a side effect of a package manager command.
-- `.env` / `.env.local` — never commit, print, or copy secret values out of them. Edit `.env.template` instead when documenting a new variable.
+- `.env` / `.env.local` — never commit, print, or copy secret values out of them. Document a new backend variable in `stores/<slug>/.env.example` (and a new storefront variable in `apps/store-<slug>/.env.template`).
 - Existing migrations in `src/modules/*/migrations/` — add a new migration rather than rewriting one that may already have run.
 - Don't run destructive DB commands (drops, resets) against the user's database without explicit confirmation.

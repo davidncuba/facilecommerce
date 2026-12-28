@@ -1,188 +1,150 @@
-<p align="center">
-  <a href="https://www.medusajs.com">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://user-images.githubusercontent.com/59018053/229103275-b5e482bb-4601-46e6-8142-244f531cebdb.svg">
-    <source media="(prefers-color-scheme: light)" srcset="https://user-images.githubusercontent.com/59018053/229103726-e5b529a3-9b3f-4970-8a1f-c6af37f087bf.svg">
-    <img alt="Medusa logo" src="https://user-images.githubusercontent.com/59018053/229103726-e5b529a3-9b3f-4970-8a1f-c6af37f087bf.svg">
-    </picture>
-  </a>
-</p>
-<h1 align="center">
-  Medusa DTC Starter
-</h1>
+# facilecommerce
 
-<h4 align="center">
-  <a href="https://docs.medusajs.com">Documentation</a> |
-  <a href="https://www.medusajs.com">Website</a>
-</h4>
+Plataforma multi-loja de e-commerce: Medusa v2 (backend e admin) + Next.js (loja). Um código de backend, uma instância e um banco por loja, um frontend por loja. A primeira loja é a Yespack; o catálogo atual é **fictício** e nada aqui cobra ou envia de verdade.
 
-<p align="center">
-  Building blocks for digital commerce
-</p>
-<p align="center">
-  <a href="https://github.com/medusajs/medusa/blob/develop/LICENSE">
-    <img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="Medusa is released under the MIT license." />
-  </a>
-  <a href="https://circleci.com/gh/medusajs/medusa">
-    <img src="https://circleci.com/gh/medusajs/medusa.svg?style=shield" alt="Current CircleCI build status." />
-  </a>
-  <a href="https://github.com/medusajs/medusa/blob/develop/CONTRIBUTING.md">
-    <img src="https://img.shields.io/badge/PRs-welcome-brightgreen.svg?style=flat" alt="PRs welcome!" />
-  </a>
-    <a href="https://www.producthunt.com/posts/medusa"><img src="https://img.shields.io/badge/Product%20Hunt-%231%20Product%20of%20the%20Day-%23DA552E" alt="Product Hunt"></a>
-  <a href="https://discord.gg/xpCwq3Kfn8">
-    <img src="https://img.shields.io/badge/chat-on%20discord-7289DA.svg" alt="Discord Chat" />
-  </a>
-  <a href="https://twitter.com/intent/follow?screen_name=medusajs">
-    <img src="https://img.shields.io/twitter/follow/medusajs.svg?label=Follow%20@medusajs" alt="Follow @medusajs" />
-  </a>
-</p>
+Decisões e desenho: [`docs/architecture.md`](docs/architecture.md).
 
-# Medusa DTC Starter
+## Pré-requisitos
 
-A production-ready monorepo starter for direct-to-consumer ecommerce stores powered by Medusa and Next.js. Includes a fully featured storefront with product browsing, cart, checkout, customer accounts, and order management.
+- Node.js **22.23.4** (`.nvmrc`; com nvm: `nvm install && nvm use`)
+- **pnpm 10** (`corepack enable` usa a versão do `package.json`)
+- **Docker** com Compose (Postgres e Redis locais)
 
-## Features
+## Primeira execução
 
-- All of [Medusa's commerce features](https://docs.medusajs.com/resources/commerce-modules)
-- Multi-region support with automatic country detection
-- Product catalog with variant selection
-- Cart with promotion codes
-- Multi-step checkout with shipping and payment
-- Customer accounts with order history and address management
-- Order transfer between accounts
+Os comandos partem da raiz do repositório.
 
-## Getting Started
-
-### Deploy with Medusa Cloud
-
-The fastest way to get started is deploying with [Medusa Cloud](https://cloud.medusajs.com):
-
-1. [Create a Medusa Cloud account](https://cloud.medusajs.com)
-2. Deploy this starter directly from your dashboard
-
-### Local Installation
-
-> **Prerequisites:**
->
-> - [Node.js](https://nodejs.org/) v22.22+
-> - [PostgreSQL](https://www.postgresql.org/) v15+
-> - [pnpm](https://pnpm.io/) v10+
-
-1. Clone the repository and install dependencies:
+### 1. Dependências e infraestrutura
 
 ```bash
-git clone https://github.com/medusajs/dtc-starter.git
-cd dtc-starter
 pnpm install
+pnpm infra:up
 ```
 
-2. Set up environment variables for the backend:
+Sobe o PostgreSQL em `127.0.0.1:5432` (usuário `fc`, senha `fc_dev_password`, banco `fc_yespack`) e o Redis em `127.0.0.1:6380`. `pnpm infra:down` para os dois (os dados do banco ficam no volume).
+
+### 2. Ambiente do backend
 
 ```bash
-cp apps/backend/.env.template apps/backend/.env
+cp stores/yespack/.env.example apps/backend/.env
 ```
 
-3. Set the database URL in `apps/backend/.env`:
+Os valores de exemplo funcionam localmente. Para usar outro banco, crie-o e troque `DATABASE_URL` nesse arquivo:
 
 ```bash
-# Replace with actual database URL, make sure the database exists.
-DATABASE_URL=postgres://postgres:@localhost:5432/medusa-dtc-starter
+docker compose -f infra/docker/compose.dev.yml exec postgres createdb -U fc outro_banco
 ```
 
-4. Run migrations (this also seeds initial store data):
-
-```bash
-cd apps/backend
-pnpm medusa db:migrate
-```
-
-5. Add admin user:
+### 3. Banco, dados de demonstração e admin
 
 ```bash
 cd apps/backend
-pnpm medusa user -e admin@test.com -p supersecret
+pnpm medusa db:migrate   # migrations, configuração da loja pelo perfil e índice de busca
+pnpm seed:demo           # 3 produtos [FICTÍCIO]; pode rodar várias vezes
+pnpm medusa user -e admin@yespack.test -p troque-esta-senha
+cd ../..
 ```
 
-6. Start Medusa backend:
+O `db:migrate` (e o `seed:demo`) imprimem no log a linha `Chave publicável: pk_...`. Guarde essa chave para o próximo passo. Para vê-la de novo:
 
 ```bash
-cd apps/backend
-pnpm dev
+cd apps/backend && pnpm medusa exec ./src/scripts/print-publishable-key.ts
 ```
 
-7. Open the admin dashboard at `localhost:9000/app` and log in. Retrieve your publishable API key at Settings > Publishable API key.
-
-8. Set up environment variables for the storefront:
+### 4. Ambiente da loja
 
 ```bash
-cp apps/storefront/.env.template apps/storefront/.env.local
+cp apps/store-yespack/.env.template apps/store-yespack/.env.local
 ```
 
-9. Update `apps/storefront/.env.local` with your Medusa publishable API key:
+Em `apps/store-yespack/.env.local`, preencha `NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY` com a chave **`store-yespack`** (o `publishableKeyTitle` do perfil). No admin, ela está em Settings > Publishable API Keys.
 
-```bash
-NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY=pk_6c3...
-```
+> **Não use a "Default Publishable API Key"** do Medusa: ela está ligada a um canal de venda vazio e a loja aparece sem produtos.
 
-10. Start the storefront:
-
-```bash
-cd apps/storefront
-pnpm dev
-```
-
-The storefront runs on `http://localhost:8000`.
-
-You can also start both the backend and storefront from the root:
+### 5. Subir tudo
 
 ```bash
 pnpm dev
 ```
 
-## Project Structure
+| O quê | Endereço |
+|---|---|
+| Admin | http://localhost:9000/app (usuário criado no passo 3) |
+| API | http://localhost:9000 (`/health`) |
+| Loja | http://localhost:8000/br/store |
+
+Separadamente: `pnpm backend:dev` e `pnpm store:dev`.
+
+## Verificações e testes
+
+| Comando (na raiz) | O que faz |
+|---|---|
+| `pnpm lint` | lint do backend e da loja |
+| `pnpm typecheck` | TypeScript; no backend são duas passadas, porque `src/admin` (Vite) tem `tsconfig.json` próprio |
+| `pnpm --filter @facilecommerce/backend test:unit` | testes unitários |
+| `pnpm --filter @facilecommerce/backend test:integration:http` | integração HTTP (precisa do Postgres no ar) |
+| `pnpm --filter @facilecommerce/backend test:integration:modules` | testes de módulos próprios; ainda não há módulos, então hoje sai com "No tests found" |
+| `pnpm build` | build do backend e da loja (**a loja precisa do backend no ar**, veja abaixo) |
+
+Os testes de integração criam um banco temporário e não precisam de `.env`: os padrões estão em `apps/backend/integration-tests/test-env.js` e usam módulos em memória (não o Redis local).
+
+Build em separado:
+
+```bash
+pnpm --filter @facilecommerce/backend build            # precisa do apps/backend/.env
+pnpm --filter @facilecommerce/store-yespack build      # precisa do backend no ar e do .env.local
+```
+
+O CI (`.github/workflows/ci.yml`) roda lint, typecheck, testes e os dois builds em todo push e pull request.
+
+## Estrutura do monorepo
 
 ```text
 apps/
-├── backend/      # Medusa application: API routes, workflows, modules, admin extensions
-└── storefront/   # Next.js storefront (optional)
+  backend/         Medusa: um código para todas as lojas
+    src/lib/         configuração (env), perfil de loja e seed
+    src/admin/       extensões do admin
+    src/search/      índice de busca de produtos
+  store-yespack/   loja Next.js da Yespack
+stores/
+  yespack/         profile.json (região, moeda, canal...) e .env.example
+infra/docker/      Postgres e Redis para desenvolvimento
+docs/              arquitetura, specs e planos
 ```
 
-## Building with AI Agents
+Variável de ambiente nova do backend é documentada em `stores/<slug>/.env.example`; da loja, em `apps/store-<slug>/.env.template`.
 
-This repo is set up for AI coding agents such as Claude Code, Cursor, and Codex:
+## Adicionar uma loja localmente
 
-- [`AGENTS.md`](./AGENTS.md) holds the project's commands, conventions, and off-limits paths. `CLAUDE.md` points to it.
-- Installed `@medusajs/*` packages ship their own `AGENTS.md` in `node_modules`, documenting the API of the exact version you have installed.
-- Install the [Medusa agent skills](https://docs.medusajs.com/learn/introduction/build-with-llms-ai/agentic-skills) and [MCP server](https://docs.medusajs.com/learn/introduction/build-with-llms-ai/mcp-server) for documentation-backed answers:
+O procedimento automatizado é da Fase 5. Hoje, à mão:
+
+1. **Perfil:** copie `stores/yespack/profile.json` para `stores/<slug>/profile.json` e ajuste todos os campos (nome, locale, moeda, região, países, canal, local de estoque, `publishableKeyTitle`). Chaves desconhecidas ou textos vazios são recusados.
+2. **Ambiente:** copie `stores/yespack/.env.example` para `stores/<slug>/.env.example`; troque `STORE_SLUG`, `STORE_PROFILE_PATH`, o banco em `DATABASE_URL`, o número do banco no `REDIS_URL` (ex.: `/1`) e os segredos.
+3. **Banco:** `docker compose -f infra/docker/compose.dev.yml exec postgres createdb -U fc fc_<slug>`.
+4. **Instância:** `cp stores/<slug>/.env.example apps/backend/.env` e repita o passo 3 da primeira execução. O backend lê um `.env` por vez.
+5. **Frontend:** um app próprio em `apps/store-<slug>` (pode partir de `store-yespack`), com nome de pacote próprio, a chave da loja no `.env.local`, `NEXT_PUBLIC_DEFAULT_REGION` do país e `SEARCH_PRICE_CURRENCIES` em `src/lib/search-client.ts` igual à moeda do perfil.
+
+**Trocar a moeda de uma loja** exige rodar `pnpm medusa db:migrate` de novo (o índice de busca muda) e ajustar `SEARCH_PRICE_CURRENCIES`. O seed não converte região nem preços que já existem; em desenvolvimento, o mais simples é começar com um banco novo.
+
+## Produção
+
+O deploy é da Fase 5. Já vale: defina `NODE_ENV=production` (sem isso o backend roda em modo de desenvolvimento e não valida os segredos). Em produção ele recusa `REDIS_URL` ausente, CORS com `*` e segredos curtos (menos de 32 caracteres) ou de exemplo.
+
+## Problemas comuns
+
+**Porta 6379 ocupada.** Por isso o Redis do projeto usa a **6380** (`REDIS_URL=redis://localhost:6380/0`). Se a 5432 ou a 6380 estiverem ocupadas, pare o outro serviço ou mude a porta em `infra/docker/compose.dev.yml` e no `.env`.
+
+**Porta 8000 ocupada** (a loja não sobe). Suba a loja em outra porta:
 
 ```bash
-claude mcp add --transport http medusa https://docs.medusajs.com/mcp
+pnpm backend:dev
+pnpm --filter @facilecommerce/store-yespack exec next dev -p 8100   # em outro terminal
 ```
 
-- If you deploy on [Medusa Cloud](https://cloud.medusajs.com), add the Medusa Cloud MCP server so your agent can inspect deployments, build and runtime logs, environment variables, and your store's data. It authenticates with your Medusa Cloud account:
+Acrescente `http://localhost:8100` a `STORE_CORS` e `AUTH_CORS` no `apps/backend/.env` (reinicie o backend) e ajuste `NEXT_PUBLIC_BASE_URL` no `.env.local`.
 
-```bash
-claude mcp add --transport http medusa-cloud https://cloud.medusajs.com/mcp
-```
+**Testes de integração travados.** `DB_HOST` precisa ser `localhost`: com qualquer outro host o test-utils do Medusa liga SSL e o Postgres local não responde. Confira se não há `DB_HOST` exportado no seu shell.
 
-## Configuration
+**Loja sem produtos ou erro de chave publicável.** Confira se a chave no `.env.local` é a `store-yespack`, e não a "Default Publishable API Key". Depois de mudar o `.env.local`, reinicie a loja.
 
-The storefront is configured via environment variables in `apps/storefront/.env.local`:
-
-| Variable | Description | Default |
-|----------|-------------|---------|
-| `NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY` | Publishable API key from your Medusa backend | — |
-| `NEXT_PUBLIC_MEDUSA_BACKEND_URL` | URL of your Medusa backend | `http://localhost:9000` |
-| `NEXT_PUBLIC_DEFAULT_REGION` | Default region country code | `dk` |
-| `NEXT_PUBLIC_BASE_URL` | Base URL of the storefront | `https://localhost:8000` |
-| `NEXT_PUBLIC_STRIPE_KEY` | Stripe publishable key (optional) | — |
-| `NEXT_PUBLIC_ADYEN_CLIENT_KEY` | Adyen client key (optional), when the Adyen payment provider is registered in the backend | — |
-| `NEXT_PUBLIC_ADYEN_ENVIRONMENT` | Adyen environment, `test` or `live` (optional) | `test` |
-
-## Resources
-
-- [Medusa Documentation](https://docs.medusajs.com)
-- [Medusa Cloud](https://cloud.medusajs.com)
-- [Build with AI agents](https://docs.medusajs.com/learn/introduction/build-with-llms-ai)
-- [Medusa docs for LLMs (`llms.txt`)](https://docs.medusajs.com/llms.txt)
+**`pnpm build` falha na loja** (`fetch failed` em `/sitemap.xml`). O `next build` consulta a API: deixe `pnpm backend:dev` rodando em outro terminal e use uma chave válida.
