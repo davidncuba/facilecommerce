@@ -168,6 +168,60 @@ medusaIntegrationTestRunner({
       expect((await create([10])).status).toBe(200)
     })
 
+    /** Sessão de pagamento do carrinho, exigida antes do hook de conclusão. */
+    const complete = async (cartId: string) => {
+      const { payment_collection } = (
+        await post("/store/payment-collections", { cart_id: cartId })
+      ).data
+      const session = await post(
+        `/store/payment-collections/${payment_collection.id}/payment-sessions`,
+        { provider_id: "pp_system_default" }
+      )
+      expect(session.status).toBe(200)
+      return post(`/store/carts/${cartId}/complete`, {})
+    }
+
+    it("recusa a conclusão depois de remover uma das linhas", async () => {
+      await restrict()
+      const cart = await createCart()
+      const first = await add(cart.id, 10, { metadata: { arte: "[FICTÍCIO] A" } })
+      await add(cart.id, 5, { metadata: { arte: "[FICTÍCIO] B" } })
+
+      const removed = await api.delete(
+        `/store/carts/${cart.id}/line-items/${first.data.cart.items[0].id}`,
+        fixture.store
+      )
+      expect(removed.status).toBe(200)
+      expect(await lines(cart.id)).toEqual([5])
+
+      expectRefused(await complete(cart.id), MINIMUM)
+    })
+
+    it("recusa a conclusão quando o mínimo sobe depois", async () => {
+      const cart = await createCart()
+      expect((await add(cart.id, 5)).status).toBe(200)
+      await restrict()
+
+      expectRefused(await complete(cart.id), MINIMUM)
+    })
+
+    it("conclui um carrinho válido e repete o pedido já criado", async () => {
+      await restrict()
+      const cart = await createCart()
+      await add(cart.id, 10)
+
+      const done = await complete(cart.id)
+      expect(done.status).toBe(200)
+      expect(done.data.type).toBe("order")
+
+      await saveSpecs(fixture.productId, {
+        product: { min_quantity: 20, step_quantity: 5 },
+      })
+      const again = await post(`/store/carts/${cart.id}/complete`, {})
+      expect(again.status).toBe(200)
+      expect(again.data.order.id).toBe(done.data.order.id)
+    })
+
     it("aceita qualquer quantidade sem especificação", async () => {
       const cart = await createCart()
       expect((await add(cart.id, 1)).status).toBe(200)

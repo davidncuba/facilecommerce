@@ -2,11 +2,15 @@ import type { MedusaContainer } from "@medusajs/framework/types"
 import { MedusaError, Modules } from "@medusajs/framework/utils"
 import {
   addToCartWorkflow,
+  completeCartWorkflow,
   createCartWorkflow,
   updateLineItemInCartWorkflow,
 } from "@medusajs/medusa/core-flows"
 import { loadResolvedVariantSpecs } from "../../lib/product-specs/load"
 import { validateQuantity } from "../../lib/product-specs/validate-quantity"
+
+// Cada hook de workflow aceita um único handler: validações futuras destes
+// workflows entram neste arquivo.
 
 type Item = { variant_id?: string | null; quantity?: unknown }
 
@@ -88,5 +92,15 @@ updateLineItemInCartWorkflow.hooks.validate(
 
 // `POST /store/carts` também aceita itens e não passa pelos hooks acima.
 createCartWorkflow.hooks.validate(async ({ cart }, { container }) => {
+  await assertCartQuantities(container, cart.items ?? [])
+})
+
+// Na conclusão: linhas podem ter sido removidas, ou a especificação mudou
+// depois que o carrinho foi montado.
+completeCartWorkflow.hooks.validate(async ({ cart }, { container }) => {
+  // Repetir a conclusão devolve o pedido já criado.
+  if (cart.completed_at) {
+    return
+  }
   await assertCartQuantities(container, cart.items ?? [])
 })
