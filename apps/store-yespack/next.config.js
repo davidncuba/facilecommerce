@@ -13,6 +13,8 @@ const S3_PATHNAME = process.env.MEDUSA_CLOUD_S3_PATHNAME
  */
 const nextConfig = {
   reactStrictMode: true,
+  // @facilecommerce/ui exporta o código-fonte (TSX), sem build próprio.
+  transpilePackages: ["@facilecommerce/ui"],
   async headers() {
     return [
       {

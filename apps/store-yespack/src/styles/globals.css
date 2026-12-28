@@ -1,25 +1,43 @@
-@import "tailwindcss/base";
-@import "tailwindcss/components";
-@import "tailwindcss/utilities";
+/*
+ * O tema precisa ser importado SEM layer(...): as variáveis de :root do tema e
+ * as variáveis autorreferentes do @theme inline da base só funcionam fora de
+ * camada.
+ */
+@import "@facilecommerce/ui/styles/base.css";
+@import "@facilecommerce/ui/themes/yespack.css";
 
-@layer utilities {
-  /* Chrome, Safari and Opera */
-  .no-scrollbar::-webkit-scrollbar {
-    display: none;
+/* Config legada (Tailwind 3 + @medusajs/ui-preset) das telas do starter. */
+@config "../../tailwind.config.js";
+
+@source "../app";
+@source "../lib";
+@source "../modules";
+
+@layer base {
+  /* O ui-preset do Medusa pinta toda borda com --border-base; "html *" vence
+     o "*" dele e usa a borda do tema. */
+  html *,
+  html ::before,
+  html ::after {
+    border-color: var(--border);
   }
 
-  .no-scrollbar::-webkit-scrollbar-track {
-    background-color: transparent;
+  body {
+    @apply bg-background text-foreground font-sans antialiased;
   }
 
-  .no-scrollbar {
-    -ms-overflow-style: none; /* IE and Edge */
-    scrollbar-width: none; /* Firefox */
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    @apply font-heading;
   }
 
   input:focus ~ label,
   input:not(:placeholder-shown) ~ label {
-    @apply -translate-y-2 text-xsmall-regular;
+    @apply -translate-y-2 text-[10px] leading-4 font-normal;
   }
 
   input:focus ~ label {
@@ -35,9 +53,9 @@
   select:-webkit-autofill,
   select:-webkit-autofill:hover,
   select:-webkit-autofill:focus {
-    border: 1px solid #212121;
-    -webkit-text-fill-color: #212121;
-    -webkit-box-shadow: 0 0 0px 1000px #fff inset;
+    border: 1px solid var(--foreground);
+    -webkit-text-fill-color: var(--foreground);
+    -webkit-box-shadow: 0 0 0px 1000px var(--background) inset;
     transition: background-color 5000s ease-in-out 0s;
   }
 
@@ -49,64 +67,71 @@
   }
 }
 
-@layer components {
-  .content-container {
-    @apply max-w-[1440px] w-full mx-auto px-6;
+@utility no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+
+  &::-webkit-scrollbar {
+    display: none;
   }
 
-  .contrast-btn {
-    @apply px-4 py-2 border border-black rounded-full hover:bg-black hover:text-white transition-colors duration-200 ease-in;
+  &::-webkit-scrollbar-track {
+    background-color: transparent;
   }
+}
 
-  .text-xsmall-regular {
-    @apply text-[10px] leading-4 font-normal;
-  }
+@utility content-container {
+  @apply mx-auto w-full max-w-[1440px] px-4 sm:px-6;
+}
 
-  .text-small-regular {
-    @apply text-xs leading-5 font-normal;
-  }
+@utility text-xsmall-regular {
+  @apply text-[10px] leading-4 font-normal;
+}
 
-  .text-small-semi {
-    @apply text-xs leading-5 font-semibold;
-  }
+@utility text-small-regular {
+  @apply text-xs leading-5 font-normal;
+}
 
-  .text-base-regular {
-    @apply text-sm leading-6 font-normal;
-  }
+@utility text-small-semi {
+  @apply text-xs leading-5 font-semibold;
+}
 
-  .text-base-semi {
-    @apply text-sm leading-6 font-semibold;
-  }
+@utility text-base-regular {
+  @apply text-sm leading-6 font-normal;
+}
 
-  .text-large-regular {
-    @apply text-base leading-6 font-normal;
-  }
+@utility text-base-semi {
+  @apply text-sm leading-6 font-semibold;
+}
 
-  .text-large-semi {
-    @apply text-base leading-6 font-semibold;
-  }
+@utility text-large-regular {
+  @apply text-base leading-6 font-normal;
+}
 
-  .text-xl-regular {
-    @apply text-2xl leading-[36px] font-normal;
-  }
+@utility text-large-semi {
+  @apply text-base leading-6 font-semibold;
+}
 
-  .text-xl-semi {
-    @apply text-2xl leading-[36px] font-semibold;
-  }
+@utility text-xl-regular {
+  @apply text-2xl leading-[36px] font-normal;
+}
 
-  .text-2xl-regular {
-    @apply text-[30px] leading-[48px] font-normal;
-  }
+@utility text-xl-semi {
+  @apply text-2xl leading-[36px] font-semibold;
+}
 
-  .text-2xl-semi {
-    @apply text-[30px] leading-[48px] font-semibold;
-  }
+@utility text-2xl-regular {
+  @apply text-[30px] leading-[48px] font-normal;
+}
 
-  .text-3xl-regular {
-    @apply text-[32px] leading-[44px] font-normal;
-  }
+@utility text-2xl-semi {
+  @apply text-[30px] leading-[48px] font-semibold;
+}
 
-  .text-3xl-semi {
-    @apply text-[32px] leading-[44px] font-semibold;
-  }
+@utility text-3xl-regular {
+  @apply text-[32px] leading-[44px] font-normal;
+}
+
+@utility text-3xl-semi {
+  @apply text-[32px] leading-[44px] font-semibold;
 }

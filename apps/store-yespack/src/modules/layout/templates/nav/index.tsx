@@ -1,63 +1,57 @@
 import { Suspense } from "react"
 
-import { listLocales } from "@lib/data/locales"
-import { getLocale } from "@lib/data/locale-actions"
-import { listRegions } from "@lib/data/regions"
-import { StoreRegion } from "@medusajs/types"
+import { UserRound } from "lucide-react"
+
 import LocalizedClientLink from "@modules/common/components/localized-client-link"
 import CartButton from "@modules/layout/components/cart-button"
+import { CartTrigger } from "@modules/layout/components/cart-dropdown"
+import Logo from "@modules/layout/components/logo"
 import Search from "@modules/layout/components/search"
 import SideMenu from "@modules/layout/components/side-menu"
+import { STORE_SECTIONS } from "@modules/layout/nav-items"
 
-export default async function Nav() {
-  const [regions, locales, currentLocale] = await Promise.all([
-    listRegions().then((regions: StoreRegion[]) => regions),
-    listLocales(),
-    getLocale(),
-  ])
+const iconLink =
+  "inline-flex size-10 items-center justify-center rounded-md text-foreground transition-colors hover:bg-accent outline-none focus-visible:ring-2 focus-visible:ring-ring"
 
+export default function Nav() {
   return (
-    <div className="sticky top-0 inset-x-0 z-50 group">
-      <header className="relative h-16 mx-auto border-b duration-200 bg-white border-ui-border-base">
-        <nav className="content-container txt-xsmall-plus text-ui-fg-subtle flex items-center justify-between w-full h-full text-small-regular">
-          <div className="flex-1 basis-0 h-full flex items-center">
-            <div className="h-full">
-              <SideMenu regions={regions} locales={locales} currentLocale={currentLocale} />
-            </div>
+    <div className="sticky inset-x-0 top-0 z-50">
+      <header className="border-b border-border bg-background">
+        <nav
+          aria-label="Principal"
+          className="content-container flex h-16 items-center gap-2 lg:gap-8"
+        >
+          <div className="flex items-center lg:hidden">
+            <SideMenu />
           </div>
 
-          <div className="flex items-center h-full">
-            <LocalizedClientLink
-              href="/"
-              className="txt-compact-xlarge-plus hover:text-ui-fg-base uppercase"
-              data-testid="nav-store-link"
-            >
-              Medusa Store
-            </LocalizedClientLink>
-          </div>
+          <Logo className="h-7 w-auto sm:h-8" data-testid="nav-store-link" />
 
-          <div className="flex items-center gap-x-6 h-full flex-1 basis-0 justify-end">
-            <Search />
-            <div className="hidden small:flex items-center gap-x-6 h-full">
-              <LocalizedClientLink
-                className="hover:text-ui-fg-base"
-                href="/account"
-                data-testid="nav-account-link"
-              >
-                Account
-              </LocalizedClientLink>
-            </div>
-            <Suspense
-              fallback={
+          <ul className="hidden items-center gap-6 lg:flex">
+            {STORE_SECTIONS.map((section) => (
+              <li key={section.href}>
                 <LocalizedClientLink
-                  className="hover:text-ui-fg-base flex gap-2"
-                  href="/cart"
-                  data-testid="nav-cart-link"
+                  href={section.href}
+                  prefetch={section.prefetch}
+                  className="font-heading text-sm font-semibold text-foreground transition-colors hover:text-primary"
                 >
-                  Cart (0)
+                  {section.label}
                 </LocalizedClientLink>
-              }
+              </li>
+            ))}
+          </ul>
+
+          <div className="ml-auto flex items-center gap-1">
+            <Search />
+            <LocalizedClientLink
+              href="/account"
+              aria-label="Minha conta"
+              className={`${iconLink} hidden lg:inline-flex`}
+              data-testid="nav-account-link"
             >
+              <UserRound className="size-5" aria-hidden />
+            </LocalizedClientLink>
+            <Suspense fallback={<CartTrigger count={0} />}>
               <CartButton />
             </Suspense>
           </div>

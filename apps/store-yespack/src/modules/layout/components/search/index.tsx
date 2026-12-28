@@ -1,6 +1,6 @@
 "use client"
 
-import { MagnifyingGlass } from "@medusajs/icons"
+import { Search as SearchIcon } from "lucide-react"
 import Link from "next/link"
 import { useParams } from "next/navigation"
 import { useCallback, useEffect, useRef, useState } from "react"
@@ -50,7 +50,7 @@ const SearchPanel = ({ onNavigate }: { onNavigate: () => void }) => {
   return (
     <>
       <div className="flex items-center gap-x-3 border-b border-ui-border-base px-4">
-        <MagnifyingGlass className="shrink-0 text-ui-fg-muted" />
+        <SearchIcon className="size-5 shrink-0 text-muted-foreground" aria-hidden />
         <input
           type="search"
           value={inputValue}
@@ -58,8 +58,8 @@ const SearchPanel = ({ onNavigate }: { onNavigate: () => void }) => {
             setInputValue(event.target.value)
             refine(event.target.value)
           }}
-          placeholder="Search products"
-          aria-label="Search products"
+          placeholder="Buscar produtos"
+          aria-label="Buscar produtos"
           autoFocus
           className="txt-medium w-full bg-transparent py-4 text-ui-fg-base outline-none placeholder:text-ui-fg-muted"
           data-testid="search-input"
@@ -72,14 +72,14 @@ const SearchPanel = ({ onNavigate }: { onNavigate: () => void }) => {
             className="px-4 py-6 text-center text-ui-fg-muted"
             data-testid="search-empty"
           >
-            Start typing to search for products.
+            Digite para buscar produtos.
           </Text>
         ) : status === "error" ? (
           <Text
             className="px-4 py-6 text-center text-ui-fg-error"
             data-testid="search-error"
           >
-            Couldn&apos;t search products
+            Não foi possível buscar
             {error?.message ? `: ${error.message}` : "."}
           </Text>
         ) : !isSettled ? (
@@ -87,7 +87,7 @@ const SearchPanel = ({ onNavigate }: { onNavigate: () => void }) => {
             className="px-4 py-6 text-center text-ui-fg-muted"
             data-testid="search-loading"
           >
-            Searching&hellip;
+            Buscando&hellip;
           </Text>
         ) : hasResults ? (
           <ul className="py-2" data-testid="search-results">
@@ -100,14 +100,14 @@ const SearchPanel = ({ onNavigate }: { onNavigate: () => void }) => {
             className="px-4 py-6 text-center text-ui-fg-muted"
             data-testid="search-loading"
           >
-            Searching&hellip;
+            Buscando&hellip;
           </Text>
         ) : (
           <Text
             className="px-4 py-6 text-center text-ui-fg-subtle"
             data-testid="search-no-results"
           >
-            No products found for &quot;{query}&quot;
+            Nenhum produto encontrado para &quot;{query}&quot;
           </Text>
         )}
       </div>
@@ -128,11 +128,11 @@ const Search = () => {
           event.preventDefault()
           open()
         }}
-        aria-label="Search products"
-        className="flex items-center hover:text-ui-fg-base"
+        aria-label="Buscar produtos"
+        className="inline-flex size-10 items-center justify-center rounded-md text-foreground transition-colors hover:bg-accent outline-none focus-visible:ring-2 focus-visible:ring-ring"
         data-testid="nav-search-button"
       >
-        <MagnifyingGlass />
+        <SearchIcon className="size-6" aria-hidden />
       </Link>
 
       <SearchDrawer isOpen={isOpen} close={close}>

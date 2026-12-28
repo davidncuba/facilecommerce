@@ -1,5 +1,6 @@
-const path = require("path")
-
+// Config legada do Tailwind 3, carregada pelo globals.css via @config enquanto
+// as telas do starter (classes txt-*, bg-ui-*, text-ui-*) existirem. As fontes
+// e cores da marca vêm do tema (@facilecommerce/ui), não daqui.
 module.exports = {
   darkMode: "class",
   presets: [require("@medusajs/ui-preset")],
@@ -56,18 +57,6 @@ module.exports = {
       },
       fontSize: {
         "3xl": "2rem",
-      },
-      fontFamily: {
-        sans: [
-          "Inter",
-          "-apple-system",
-          "BlinkMacSystemFont",
-          "Segoe UI",
-          "Roboto",
-          "Helvetica Neue",
-          "Ubuntu",
-          "sans-serif",
-        ],
       },
       keyframes: {
         ring: {

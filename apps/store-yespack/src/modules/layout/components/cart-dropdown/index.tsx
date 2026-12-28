@@ -2,7 +2,6 @@
 
 import {
   Popover,
-  PopoverButton,
   PopoverPanel,
   Transition,
 } from "@headlessui/react"
@@ -10,6 +9,7 @@ import { retrieveCart } from "@lib/data/cart"
 import { CART_UPDATED_EVENT } from "@lib/util/cart-events"
 import { convertToLocale } from "@lib/util/money"
 import { HttpTypes } from "@medusajs/types"
+import { ShoppingCart } from "lucide-react"
 import { Button } from "@modules/common/components/ui"
 import DeleteButton from "@modules/common/components/delete-button"
 import LineItemOptions from "@modules/common/components/line-item-options"
@@ -21,6 +21,25 @@ import { Fragment, useEffect, useRef, useState } from "react"
 
 const countItems = (cart?: HttpTypes.StoreCart | null) =>
   cart?.items?.reduce((acc, item) => acc + item.quantity, 0) || 0
+
+export const CartTrigger = ({ count }: { count: number }) => (
+  <LocalizedClientLink
+    href="/cart"
+    aria-label={`Carrinho, ${count} ${count === 1 ? "item" : "itens"}`}
+    className="relative inline-flex size-10 items-center justify-center rounded-md text-foreground transition-colors hover:bg-accent outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    data-testid="nav-cart-link"
+  >
+    <ShoppingCart className="size-6" aria-hidden />
+    {count > 0 && (
+      <span
+        className="absolute right-0 top-0 inline-flex min-w-5 h-5 items-center justify-center rounded-full bg-primary px-1 text-xs font-semibold tabular-nums text-primary-foreground"
+        data-testid="nav-cart-count"
+      >
+        {count > 99 ? "99+" : count}
+      </span>
+    )}
+  </LocalizedClientLink>
+)
 
 const CartDropdown = ({
   cart: serverCart,
@@ -103,18 +122,14 @@ const CartDropdown = ({
 
   return (
     <div
-      className="h-full z-50"
+      className="relative z-50 flex h-full items-center"
       onMouseEnter={openAndCancel}
       onMouseLeave={close}
     >
       <Popover className="relative h-full">
-        <PopoverButton className="h-full">
-          <LocalizedClientLink
-            className="hover:text-ui-fg-base"
-            href="/cart"
-            data-testid="nav-cart-link"
-          >{`Cart (${totalItems})`}</LocalizedClientLink>
-        </PopoverButton>
+        <div className="flex h-full items-center">
+          <CartTrigger count={totalItems} />
+        </div>
         <Transition
           show={cartDropdownOpen}
           as={Fragment}
@@ -127,11 +142,11 @@ const CartDropdown = ({
         >
           <PopoverPanel
             static
-            className="hidden small:block absolute top-[calc(100%+1px)] right-0 bg-white border-x border-b border-gray-200 w-[420px] text-ui-fg-base"
+            className="hidden lg:block absolute top-[calc(100%+13px)] right-0 w-[420px] rounded-b-md border-x border-b border-border bg-popover text-popover-foreground shadow-md"
             data-testid="nav-cart-dropdown"
           >
             <div className="p-4 flex items-center justify-center">
-              <h3 className="text-large-semi">Cart</h3>
+              <h3 className="text-large-semi">Carrinho</h3>
             </div>
             {cartState && cartState.items?.length ? (
               <>
@@ -179,7 +194,7 @@ const CartDropdown = ({
                                   data-testid="cart-item-quantity"
                                   data-value={item.quantity}
                                 >
-                                  Quantity: {item.quantity}
+                                  Quantidade: {item.quantity}
                                 </span>
                               </div>
                               <div className="flex justify-end">
@@ -196,7 +211,7 @@ const CartDropdown = ({
                             className="mt-1"
                             data-testid="cart-item-remove-button"
                           >
-                            Remove
+                            Remover
                           </DeleteButton>
                         </div>
                       </div>
@@ -204,9 +219,9 @@ const CartDropdown = ({
                 </div>
                 <div className="p-4 flex flex-col gap-y-4 text-small-regular">
                   <div className="flex items-center justify-between">
-                    <span className="text-ui-fg-base font-semibold">
+                    <span className="font-semibold">
                       Subtotal{" "}
-                      <span className="font-normal">(excl. taxes)</span>
+                      <span className="font-normal">(sem impostos)</span>
                     </span>
                     <span
                       className="text-large-semi"
@@ -225,7 +240,7 @@ const CartDropdown = ({
                       size="large"
                       data-testid="go-to-cart-button"
                     >
-                      Go to cart
+                      Ir para o carrinho
                     </Button>
                   </LocalizedClientLink>
                 </div>
@@ -233,15 +248,15 @@ const CartDropdown = ({
             ) : (
               <div>
                 <div className="flex py-16 flex-col gap-y-4 items-center justify-center">
-                  <div className="bg-gray-900 text-small-regular flex items-center justify-center w-6 h-6 rounded-full text-white">
+                  <div className="bg-foreground text-small-regular flex items-center justify-center w-6 h-6 rounded-full text-background">
                     <span>0</span>
                   </div>
-                  <span>Your shopping bag is empty.</span>
+                  <span>Seu carrinho está vazio.</span>
                   <div>
                     <LocalizedClientLink href="/store">
                       <>
-                        <span className="sr-only">Go to all products page</span>
-                        <Button onClick={close}>Explore products</Button>
+                        <span className="sr-only">Ver todos os produtos</span>
+                        <Button onClick={close}>Ver produtos</Button>
                       </>
                     </LocalizedClientLink>
                   </div>
