@@ -46,15 +46,18 @@ function WholesaleProgress({
         className
       )}
     >
-      {next
-        ? `${next.missing === 1 ? "Falta" : "Faltam"} ${next.missing} ${
-            next.missing === 1 ? unitSingular : unit
-          } para o preço de atacado (${formatMoney(
-            next.tier.unitAmount,
-            currencyCode,
-            locale
-          )} cada)`
-        : "Você já está no melhor preço de atacado"}
+      {next ? (
+        <>
+          {next.missing === 1 ? "Falta" : "Faltam"} {next.missing}{" "}
+          {next.missing === 1 ? unitSingular : unit} para o preço de atacado (
+          <span className="font-heading">
+            {formatMoney(next.tier.unitAmount, currencyCode, locale)}
+          </span>{" "}
+          cada)
+        </>
+      ) : (
+        "Você já está no melhor preço de atacado"
+      )}
     </p>
   )
 }

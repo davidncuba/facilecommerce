@@ -186,6 +186,35 @@ describe("WholesaleProgress", () => {
   })
 })
 
+describe("fonte dos precos", () => {
+  const expectHeading = (price: string) => {
+    const element = screen.getByText(
+      (_, node) => node?.tagName === "SPAN" && text(node) === price
+    )
+    expect(element.className.split(" ")).toContain("font-heading")
+  }
+
+  it("WholesaleProgress", () => {
+    render(<WholesaleProgress tiers={tiers} quantity={30} />)
+
+    expectHeading("R$ 2,10")
+  })
+
+  it("ProductCard no atacado", () => {
+    render(
+      <ProductCard
+        href="/c"
+        title="Caixa"
+        imageAlt="Caixa"
+        price={2.5}
+        wholesaleFromAmount={1.9}
+      />
+    )
+
+    expectHeading("R$ 1,90")
+  })
+})
+
 describe("WholesaleTierTable", () => {
   const props = { tiers, currencyCode: "brl", locale: "pt-BR" }
 

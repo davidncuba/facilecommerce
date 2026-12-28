@@ -68,7 +68,9 @@ function ProductCard({
               : `Atacado a partir de ${wholesaleFromQuantity} ${
                   wholesaleFromQuantity === 1 ? "caixa" : "caixas"
                 }: `}
-            {formatMoney(wholesaleFromAmount, currencyCode, locale)}
+            <span className="font-heading">
+              {formatMoney(wholesaleFromAmount, currencyCode, locale)}
+            </span>
           </p>
         )}
       </div>

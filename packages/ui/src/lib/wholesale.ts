@@ -14,9 +14,12 @@ const positiveOr1 = (value: number) =>
 
 const parseQuantity = (raw: unknown): number => {
   if (typeof raw === "number") return raw
-  // aceita a vírgula decimal do pt-BR
-  if (typeof raw === "string") return Number(raw.trim().replace(",", "."))
-  return NaN
+  if (typeof raw !== "string") return NaN
+
+  let text = raw.trim()
+  // pt-BR: "1.000" é mil; fora desse formato o ponto segue sendo decimal
+  if (/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(text)) text = text.replaceAll(".", "")
+  return Number(text.replace(",", "."))
 }
 
 /**

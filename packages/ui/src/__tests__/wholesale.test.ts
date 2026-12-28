@@ -25,6 +25,11 @@ describe("normalizeQuantity", () => {
     ["20", 20],
     // entradas fora do comum
     ["12,4", 15],
+    // separador de milhar do pt-BR
+    ["1.000", 1000],
+    ["1.500", 1500],
+    [" 12.000 ", 12000],
+    ["1.000,4", 1005],
     [null, 10],
     [undefined, 10],
     [NaN, 10],
