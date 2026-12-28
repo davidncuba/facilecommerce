@@ -13,7 +13,9 @@
     "test": "turbo test",
     "backend:seed": "turbo seed --filter=@facilecommerce/backend",
     "backend:dev": "turbo dev --filter=@facilecommerce/backend",
-    "store:dev": "turbo dev --filter=@facilecommerce/store-yespack"
+    "store:dev": "turbo dev --filter=@facilecommerce/store-yespack",
+    "infra:up": "docker compose -f infra/docker/compose.dev.yml up -d --wait",
+    "infra:down": "docker compose -f infra/docker/compose.dev.yml down"
   },
   "pnpm": {
     "overrides": {
