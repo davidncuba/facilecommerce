@@ -37,6 +37,42 @@ Legenda: 🛑 = ponto que exige aprovação/insumo do responsável antes de segu
 - Painel do carrinho: o deslocamento `top-[calc(100%+13px)]` é fixo e depende da altura do cabeçalho.
 - `build:brand`: tirar a limpeza única dos arquivos do starter (`rmSync`).
 - `pnpm backend:dev` (turbo) não repassa variáveis do shell (ex.: `STORE_CORS`) para subir a loja em outra porta. Documentar no README.
+**Feito:** parte 1, dados de produto e admin (módulos `product-specs` e `wholesale`, validação no carrinho, atacado contra promoções, telas do admin, seed demo, contrato `docs/contratos/produto-especificacoes.md`). Ver `docs/superpowers/plans/2026-12-28-fase-2a-produtos-admin.md`.
+**Herdado da parte 1 (Fase 2a):**
+- 🛑 **Decisão pendente do responsável:** quando cor ou visor são opção da variante, conferir os valores contra as listas de Atributos (spec da 2a, linha 53). Hoje nada confere. Opções: adiar para a parte 3 (filtros) ou fazer validação + seletor no admin.
+- Loja (parte 2):
+  - Mostrar "cupom não se aplica a itens em atacado" quando um código enviado some de `cart.promotions`. O cupom não volta sozinho se a quantidade cair abaixo da faixa.
+  - O selo de atacado vem de `metadata.wholesale_tier_min_quantity` da linha.
+- Admin:
+  - Confirmar antes de salvar a lista de faixas vazia (apaga todos os preços de atacado).
+  - Mostrar erro quando a consulta de faixas ou sobrescritas falha (hoje fica em branco).
+  - "Aplicar a todas" compara texto, não número ("2,5" vs "2,50" mantém o botão desligado).
+  - Máximo das medidas aparece como "9999.99": formatar em pt-BR.
+  - Testes unitários de `parseIssues`; linhas repetidas no teste de `parseNumber`.
+- Backend:
+  - O recálculo na subida loga erro falso no `db:migrate:scripts` (workflow ainda não carregado): pular em silêncio quando o id não existe.
+  - Antes da importação em massa da Fase 4:
+    - a subida espera um recálculo completo, e servidor e worker disputam as travas;
+    - a trava (TTL 120 s) não é renovada, e o catálogo não é paginado;
+    - salvar uma variante carrega todas as sobrescritas.
+  - `loadCurrentStoreProfile` lê o arquivo do disco a cada chamada: guardar em cache por processo.
+  - `save-tiers` grava as faixas antes de pegar as travas das variantes.
+  - A compensação de preços compara o price set inteiro.
+  - A regra de órfã está repetida em 3 lugares.
+  - `discount_percent` está como `real`.
+  - Preços de região com regras podem vencer o preço de faixa: documentar antes de criar preço por região.
+  - Mensagem estranha para quantidade decimal sem especificação ("múltiplos de 1 caixas").
+  - Testes que faltam:
+    - rollback de apply-to-all;
+    - rota de atacado da loja sem publishable key;
+    - remover linha e trocar região com atacado;
+    - rollback de outros campos além da gramatura.
+- Fase 4:
+  - `GET /admin/attribute-values` tem limite 100: paginar ao comparar slugs.
+  - Erro de validação cru (ZodError) para quem chama o workflow direto.
+  - SKU novo em produto existente (variante nova?) ainda está em aberto no contrato.
+  - O relatório de simulação (spec da plataforma :183) ainda diz "criado/alterado".
+- Pagamento (Fase 3): recusar a quantidade na conclusão depois de um pagamento capturado gera estorno.
 **Antes da loja UK (Fase 7):**
 - Renomear as escalas `green`/`blue`/`neutral` do schema e da base para nomes de papel (`brand`/`info`/`neutral`).
 - Textos pt-BR fixos nos componentes compartilhados ("Faltam", "caixas", aria-labels): prop de rótulos ou i18n.
