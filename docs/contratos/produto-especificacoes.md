@@ -2,7 +2,7 @@
 
 O que a integração FacilWork grava e lê no Medusa. Os nomes abaixo são estáveis. O transporte (endpoints, autenticação, payloads) é da Fase 4 e ainda não existe.
 
-Fonte das decisões: [design da Fase 2 parte 1](../superpowers/specs/2026-12-28-fase-2a-produtos-admin-design.md). Onde ele diverge do [spec da plataforma](../superpowers/specs/2026-12-28-plataforma-ecommerce-design.md) §5.6 (dono de fotos e dados depois da criação), vale o da Fase 2.
+Fonte das decisões: [design da Fase 2 parte 1](../superpowers/specs/2026-12-28-fase-2a-produtos-admin-design.md). Este contrato tem precedência sobre o [spec da plataforma](../superpowers/specs/2026-12-28-plataforma-ecommerce-design.md) §5.6 e sobre o [roteiro](../superpowers/plans/2026-12-28-roadmap-ate-producao.md) no que divergirem.
 
 ## Dono dos dados (decidido)
 
@@ -11,6 +11,15 @@ Fonte das decisões: [design da Fase 2 parte 1](../superpowers/specs/2026-12-28-
 - **Depois disso**, tudo é livre para editar no admin do Medusa. A integração **nunca sobrescreve** dados de um produto que já existe (nome, dados técnicos, medidas, fotos etc.).
 - Depois da criação, continua sincronizando **o estoque**: o FacilWork faz POST do saldo para o Medusa. Venda simultânea no mesmo segundo em canais diferentes é risco aceito.
 - A unidade de estoque é 1 caixa. Cada modelo é uma variante, com SKU igual nos dois sistemas.
+- Produto novo entra como **rascunho** e só é publicado por alguém no admin.
+- O **preço base não é sincronizado** depois da criação (só o estoque); rever se for preciso.
+
+## Regras de transporte (decididas)
+
+- Webhooks assinados com HMAC nos dois sentidos, com credenciais FacilWork próprias por instância de loja.
+- Deduplicação por `event_id`, retentativas com backoff, fila de falhas auditável e reconciliação periódica.
+- Evento de estoque com versão/`occurred_at` mais antigo é ignorado.
+- Estoque de SKU desconhecido fica pendente e é reprocessado depois da criação do produto.
 
 ## Onde cada dado fica
 
@@ -85,7 +94,7 @@ Leitura pela loja (com chave publicável, só produto publicado no canal): `GET 
 
 ## Preço base e atacado
 
-- A integração grava só o **preço base** (sem `min_quantity`, fora de price list).
+- A integração grava só o **preço base** (sem `min_quantity`, fora de price list), e só na criação.
 - Os preços com `min_quantity` > 1 na moeda da loja **pertencem ao recálculo de atacado**: não grave. O que for escrito à mão é substituído no próximo recálculo.
 - Mudança de preço base pelos workflows de variante (`createProductVariantsWorkflow`, `updateProductVariantsWorkflow`, `upsertVariantPricesWorkflow`) dispara o recálculo pelos eventos `product-variant.created`/`updated`. Escrita direta no módulo de pricing **não** dispara.
 - O recálculo é assíncrono (eventualmente consistente).
@@ -94,11 +103,10 @@ Leitura pela loja (com chave publicável, só produto publicado no canal): `GET 
 
 ## A decidir na Fase 4
 
-- Se o **preço base** é sincronizado depois da criação. Hoje a regra é: só o estoque.
+- Endpoint, payloads e códigos de resposta.
+- Detalhes da autenticação (cabeçalho, formato da assinatura, rotação do segredo).
 - Variante nova (SKU novo) num produto que já existe: a integração cria ou não.
 - Como o FacilWork agrupa SKUs em produto e variantes.
 - Como as fotos são enviadas.
 - Quais campos são obrigatórios na criação.
-- Se o produto criado continua entrando como **rascunho**, para publicação no admin (regra do spec da plataforma, escrita quando fotos e preço eram do Medusa).
 - Produto ou variante descontinuados no FacilWork.
-- Endpoint, autenticação, idempotência e tratamento de SKU desconhecido ou evento antigo no estoque (diretrizes no spec da plataforma §5.6 e no [roteiro](../superpowers/plans/2026-12-28-roadmap-ate-producao.md)).

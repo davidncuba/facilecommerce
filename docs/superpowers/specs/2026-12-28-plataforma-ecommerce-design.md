@@ -177,8 +177,8 @@ Fretes e pagamentos seguem o padrão de **provider plugável**: mesma interface 
 - Reconciliação periódica corrige divergências (ex.: evento perdido). Saldo recebido do FacilWork sobrescreve o local; eventos com versão/`occurred_at` mais antigos são ignorados.
 
 **Catálogo — decidido pelo responsável:**
-- O **FacilWork cria e atualiza produtos/variantes no Medusa pelo SKU** (título, SKU, medidas, peso, material e demais campos operacionais). O Medusa é dono de fotos, descrição editorial, preço, faixas de atacado, categorias/coleções e publicação.
-- A sincronização não sobrescreve campos que pertencem ao Medusa. Produtos criados pelo FacilWork entram como **rascunho** e só são publicados por alguém no admin (após fotos e preço).
+- O **FacilWork cria o produto no Medusa quando o SKU não existe**, com os dados técnicos e as fotos. Num produto que já existe, sincroniza só o estoque e nunca sobrescreve; o resto é livre para editar no admin. Ver o [contrato](../../contratos/produto-especificacoes.md) (decisão da Fase 2a, 2026-12-28).
+- Produtos criados pelo FacilWork entram como **rascunho** e só são publicados por alguém no admin.
 - `inventory.updated` para SKU ainda inexistente no Medusa é registrado e reprocessado depois da criação do produto (não é descartado em silêncio).
 - A "importação com dry-run" do lançamento (`YESPACK_PROJETO.md` Fase 5) passa a ser a primeira sincronização FacilWork → Medusa em modo simulação, com relatório do que seria criado/alterado.
 
@@ -236,7 +236,7 @@ As fases do `YESPACK_PROJETO.md` §10 continuam, com ajustes para a plataforma:
 | 1. Base | Monorepo a partir do dtc-starter; reorganização em `apps/backend`, `apps/store-yespack`, `packages/*`, `stores/yespack`; Postgres e Redis locais via Docker Compose; config por variáveis; seed Brasil/BRL com dados fictícios; CI com lint, typecheck, testes e build | Desenvolvedor novo sobe backend, admin e loja Yespack pelo README |
 | 2. Catálogo e UX Yespack | Identidade visual (quando fornecida), navegação, produto, busca, filtros, faixas de atacado, carrinho | `YESPACK_PROJETO.md` Fase 2 |
 | 3. Checkout e logística | Mercado Pago (sandbox), Melhor Envio (sandbox), webhooks via Cloudflare Tunnel, checkout visitante com CPF/CNPJ, e-mails SES, estados do pedido | `YESPACK_PROJETO.md` Fase 3 |
-| 4. FacilWork | Contrato escrito, criação/atualização de produtos por SKU (rascunho), sincronização de estoque via POST do worker, exportação de pedidos pagos, reconciliação; testes via Cloudflare Tunnel | `YESPACK_PROJETO.md` Fase 4 |
+| 4. FacilWork | Contrato escrito, criação de produtos por SKU novo (rascunho), sem sobrescrever os existentes ([contrato](../../contratos/produto-especificacoes.md), decisão da Fase 2a, 2026-12-28), sincronização de estoque via POST do worker, exportação de pedidos pagos, reconciliação; testes via Cloudflare Tunnel | `YESPACK_PROJETO.md` Fase 4 |
 | 5. Infra e procedimento de loja | AWS CDK (TypeScript), EC2 + RDS + S3 + SES, CI/CD de deploy, `new-store`, criação de loja de teste | Loja de teste criada só com script + doc |
 | 6. Lançamento Yespack | Dados reais (com dry-run), políticas, SEO, testes E2E, backup restaurado, credenciais live com autorização | `YESPACK_PROJETO.md` Fase 5 |
 | 7. Loja UK | Escolha do agregador de frete, Stripe, GBP/VAT, frontend próprio, políticas UK GDPR/consumer law | Pedido de teste UK ponta a ponta em sandbox |

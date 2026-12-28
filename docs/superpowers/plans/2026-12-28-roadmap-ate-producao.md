@@ -65,7 +65,7 @@ Legenda: 🛑 = ponto que exige aprovação/insumo do responsável antes de segu
 
 **Entrega:**
 - `docs/integrations.md` com o contrato (payloads, HMAC, `event_id`, versão/`occurred_at`, códigos de resposta, retentativa).
-- Endpoint no Medusa para eventos do FacilWork: `product.upserted` (cria/atualiza produto/variante por SKU como **rascunho**, sem sobrescrever campos do Medusa), `inventory.updated` (saldo; SKU desconhecido fica pendente e é reprocessado), `fulfillment.updated`.
+- Endpoint no Medusa para eventos do FacilWork: `product.upserted` (SKU inexistente: cria o produto como **rascunho**, com dados técnicos e fotos; produto existente: nunca sobrescreve, só o estoque é sincronizado; ver [contrato](../../contratos/produto-especificacoes.md), decisão da Fase 2a, 2026-12-28), `inventory.updated` (saldo; SKU desconhecido fica pendente e é reprocessado), `fulfillment.updated`.
 - Envio ao FacilWork: `order.created` (só pedido pago), `payment.updated`, com retentativa/backoff e fila de falhas auditável.
 - Job de reconciliação periódica (estoque e pedidos).
 - Primeira sincronização de catálogo em **modo simulação** com relatório.
