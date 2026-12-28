@@ -34,3 +34,18 @@ it("não vaza o valor do segredo na mensagem de erro", () => {
     expect.objectContaining({ message: expect.not.stringContaining("segredo-curto") })
   )
 })
+
+it("produção recusa os segredos públicos de exemplo e de teste, que seguem aceitos em desenvolvimento", () => {
+  const publicos = [
+    "dev-only-jwt-secret-change-me-0000000000",
+    "dev-only-cookie-secret-change-me-000000",
+    "test-only-jwt-secret-not-for-production-000",
+    "um-segredo-longo-qualquer-CHANGE-ME-000000",
+  ]
+  for (const segredo of publicos) {
+    for (const name of ["JWT_SECRET", "COOKIE_SECRET"]) {
+      expect(() => validateEnv({ ...prod, [name]: segredo })).toThrow(new RegExp(name))
+      expect(() => validateEnv({ ...base, [name]: segredo })).not.toThrow()
+    }
+  }
+})

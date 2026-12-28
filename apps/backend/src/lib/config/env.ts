@@ -66,6 +66,13 @@ const EnvSchema = z.object({
 const SECRET_KEYS = ["JWT_SECRET", "COOKIE_SECRET"] as const
 const CORS_KEYS = ["STORE_CORS", "ADMIN_CORS", "AUTH_CORS"] as const
 const MIN_SECRET_LENGTH = 32
+/** Marcas dos segredos versionados no Git (`.env.example` e testes). */
+const PUBLIC_SECRET_MARKERS = ["change-me", "dev-only", "test-only"]
+
+const isWeakSecret = (secret: string) =>
+  secret === "supersecret" ||
+  secret.length < MIN_SECRET_LENGTH ||
+  PUBLIC_SECRET_MARKERS.some((m) => secret.toLowerCase().includes(m))
 
 function productionIssues(data: z.infer<typeof EnvSchema>): string[] {
   const issues: string[] = []
@@ -75,9 +82,9 @@ function productionIssues(data: z.infer<typeof EnvSchema>): string[] {
   }
 
   for (const key of SECRET_KEYS) {
-    if (data[key] === "supersecret" || data[key].length < MIN_SECRET_LENGTH) {
+    if (isWeakSecret(data[key])) {
       issues.push(
-        `${key}: em produção precisa de ao menos ${MIN_SECRET_LENGTH} caracteres e não pode ser "supersecret"`
+        `${key}: em produção precisa de ao menos ${MIN_SECRET_LENGTH} caracteres e não pode ser "supersecret" nem um valor de exemplo (${PUBLIC_SECRET_MARKERS.join(", ")})`
       )
     }
   }
