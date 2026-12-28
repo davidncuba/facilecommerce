@@ -65,15 +65,18 @@ export function Logo() {
         title="Área de proteção"
         note={'Em volta do logo fica livre um espaço igual à altura do "Y", nos quatro lados.'}
       >
-        <div
-          className="w-full max-w-xl border border-dashed border-ring bg-blue-50"
-          style={{ padding: CLEAR }}
-        >
-          <img
-            src={logo("horizontal")}
-            alt="Logo Yespack com área de proteção"
-            className="block w-full border border-dashed border-ring bg-background"
-          />
+        <div className="w-full max-w-xl">
+          {/* o padding em % mede o bloco que contém: este wrapper */}
+          <div
+            className="border border-dashed border-ring bg-blue-50"
+            style={{ padding: CLEAR }}
+          >
+            <img
+              src={logo("horizontal")}
+              alt="Logo Yespack com área de proteção"
+              className="block w-full border border-dashed border-ring bg-background"
+            />
+          </div>
         </div>
       </Block>
 

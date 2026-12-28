@@ -67,7 +67,7 @@ function Field({
   )
 }
 
-function Color({
+function SelectState({
   state,
   className,
   disabled,
@@ -130,12 +130,12 @@ export function Componentes() {
 
       <Block title="Select">
         <Row>
-          <Color state="Sem escolha" placeholder />
-          <Color state="Preenchido" />
-          <Color state="Hover (igual ao normal)" />
-          <Color state="Foco" className={FOCUS} />
-          <Color state="Desabilitado" disabled />
-          <Color state="Erro" invalid />
+          <SelectState state="Sem escolha" placeholder />
+          <SelectState state="Preenchido" />
+          <SelectState state="Hover (igual ao normal)" />
+          <SelectState state="Foco" className={FOCUS} />
+          <SelectState state="Desabilitado" disabled />
+          <SelectState state="Erro" invalid />
           <State label="Lista aberta (representação estática)">
             <div className="w-44 rounded-md border border-border bg-popover p-1 text-sm text-popover-foreground shadow-md">
               <div className="rounded-sm bg-accent px-2 py-1.5 text-accent-foreground">Branca</div>
