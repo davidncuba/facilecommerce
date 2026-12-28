@@ -64,7 +64,10 @@ medusaIntegrationTestRunner({
         fields: ["id", "variants.inventory_items.inventory_item_id"],
         filters: { handle: "ficticio-caixa-8x8x3" },
       })
-      const inventoryItemId = product.variants[0].inventory_items[0].inventory_item_id
+      const inventoryItemId = product.variants?.[0]?.inventory_items?.[0]?.inventory_item_id
+      if (!inventoryItemId) {
+        throw new Error("variante do produto fictício sem item de estoque")
+      }
 
       // Simula uma execução que parou depois de criar o produto.
       const inventory = container.resolve(Modules.INVENTORY)

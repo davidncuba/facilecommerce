@@ -1,15 +1,26 @@
 import type { SearchTypes } from "@medusajs/framework/types";
 import { QueryContext, search } from "@medusajs/framework/utils";
 
+import { validateEnv } from "../../lib/config/env";
+import { loadStoreProfile } from "../../lib/store-profile";
+
 /**
- * The currencies the index holds prices in. Each gets its own set of price
- * fields, so filtering and sorting work per currency. Adding one is a schema
- * change: the module reindexes on the next boot. Keep in sync with the
+ * The currencies the index holds prices in: the store profile's one. Each gets
+ * its own set of price fields. A change is a schema change: run
+ * `medusa db:migrate` (it runs the search migration step) to build the new
+ * index version, which the next boot fills. Keep in sync with the
  * storefront's `SEARCH_PRICE_CURRENCIES`.
  */
-export const PRICE_CURRENCIES = ["brl", "eur", "usd"] as const;
+export const priceCurrencies = (profilePath: string): string[] => [
+  loadStoreProfile(profilePath).currency,
+];
 
-export type PriceCurrency = (typeof PRICE_CURRENCIES)[number];
+// Computed once: the index schema below is built at module load.
+export const PRICE_CURRENCIES = priceCurrencies(
+  validateEnv(process.env).storeProfilePath,
+);
+
+export type PriceCurrency = string;
 
 // Read once per currency, since the Pricing Module calculates for a single
 // currency per query.
