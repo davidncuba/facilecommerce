@@ -53,3 +53,25 @@ it("valida o valor de atributo", () => {
   expect(attributeValueInputSchema.safeParse({ kind: "size", label: "Kraft" }).success).toBe(false)
   expect(attributeValueInputSchema.safeParse({ kind: "color", label: "  " }).success).toBe(false)
 })
+
+describe("specInputSchema: limites", () => {
+  it.each([
+    ["assembled_length_cm"],
+    ["assembled_width_cm"],
+    ["assembled_height_cm"],
+  ])("limita %s a 9999.99", (field) => {
+    expect(specInputSchema.safeParse({ [field]: 9999.99 }).success).toBe(true)
+    expect(specInputSchema.safeParse({ [field]: 10000 }).success).toBe(false)
+  })
+
+  it.each([
+    ["grammage_gsm"],
+    ["min_quantity"],
+    ["step_quantity"],
+    ["production_days"],
+  ])("limita %s a 100000", (field) => {
+    expect(specInputSchema.safeParse({ [field]: 100000 }).success).toBe(true)
+    expect(specInputSchema.safeParse({ [field]: 100001 }).success).toBe(false)
+    expect(specInputSchema.safeParse({ [field]: 1e12 }).success).toBe(false)
+  })
+})

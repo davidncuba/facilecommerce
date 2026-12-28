@@ -1,4 +1,4 @@
-import { MedusaService } from "@medusajs/framework/utils"
+import { MedusaError, MedusaService } from "@medusajs/framework/utils"
 import AttributeValue from "./models/attribute-value"
 import ProductSpec from "./models/product-spec"
 import VariantSpec from "./models/variant-spec"
@@ -6,11 +6,19 @@ import { slugifyAttribute } from "./validation"
 
 type Write = (data: unknown, context?: unknown) => Promise<unknown>
 
-/** O slug é sempre derivado do rótulo. */
-const withSlug = <T extends object>(data: T): T =>
-  "label" in data && typeof data.label === "string"
-    ? { ...data, slug: slugifyAttribute(data.label) }
-    : data
+/** O slug é sempre derivado do rótulo; um slug avulso é recusado. */
+const withSlug = <T extends object>(data: T): T => {
+  if ("label" in data && typeof data.label === "string") {
+    return { ...data, slug: slugifyAttribute(data.label) }
+  }
+  if ("slug" in data && data.slug !== undefined) {
+    throw new MedusaError(
+      MedusaError.Types.INVALID_DATA,
+      "O slug é derivado do rótulo e não pode ser gravado sozinho."
+    )
+  }
+  return data
+}
 
 const withSlugs = (input: any): any => {
   if (Array.isArray(input)) {
@@ -36,9 +44,9 @@ class ProductSpecsModuleService extends MedusaService({
     const update = this.updateAttributeValues.bind(this) as Write
     // `Object.assign` porque os métodos gerados são tipados como somente leitura.
     Object.assign(this, {
-      createAttributeValues: (data: unknown, context?: unknown) =>
+      createAttributeValues: async (data: unknown, context?: unknown) =>
         create(withSlugs(data), context),
-      updateAttributeValues: (data: unknown, context?: unknown) =>
+      updateAttributeValues: async (data: unknown, context?: unknown) =>
         update(withSlugs(data), context),
     })
   }

@@ -38,6 +38,31 @@ medusaIntegrationTestRunner({
       expect(renamed).toMatchObject({ slug: "papel-cartao" })
     })
 
+    it("deriva o slug na atualização por selector e recusa slug avulso", async () => {
+      const value = await specs().createAttributeValues({ kind: "material", label: "Kraft" })
+
+      await specs().updateAttributeValues({
+        selector: { kind: "material" },
+        data: { label: "Papel Cartão" },
+      })
+      expect(await specs().retrieveAttributeValue(value.id)).toMatchObject({
+        slug: "papel-cartao",
+      })
+
+      await expect(
+        specs().updateAttributeValues({ id: value.id, slug: "qualquer" })
+      ).rejects.toThrow("slug")
+      await expect(
+        specs().updateAttributeValues({
+          selector: { id: value.id },
+          data: { slug: "qualquer" },
+        })
+      ).rejects.toThrow("slug")
+      expect(await specs().retrieveAttributeValue(value.id)).toMatchObject({
+        slug: "papel-cartao",
+      })
+    })
+
     it("recusa o mesmo kind e slug, mas aceita o slug em outro kind", async () => {
       await specs().createAttributeValues({ kind: "material", label: "Kraft" })
       await expect(
