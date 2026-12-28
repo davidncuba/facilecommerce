@@ -1,0 +1,19 @@
+{
+  "$schema": "https://ui.shadcn.com/schema.json",
+  "style": "new-york",
+  "rsc": true,
+  "tsx": true,
+  "tailwind": {
+    "config": "",
+    "css": "src/styles/base.css",
+    "baseColor": "neutral",
+    "cssVariables": true
+  },
+  "iconLibrary": "lucide",
+  "aliases": {
+    "components": "@facilecommerce/ui/components",
+    "ui": "@facilecommerce/ui/components",
+    "utils": "@facilecommerce/ui/lib/utils",
+    "lib": "@facilecommerce/ui/lib"
+  }
+}
