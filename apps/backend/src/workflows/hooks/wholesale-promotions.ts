@@ -42,11 +42,17 @@ async function findWholesaleLines(
   cart: { currency_code?: string; items?: Line[] | null }
 ) {
   const result = new Map<string, number>()
+  const profile = loadCurrentStoreProfile()
+  // Desligado, nenhuma linha está em atacado, mesmo que um preço de faixa
+  // ainda não tenha sido apagado pelo recálculo da subida.
+  if (!profile.features.wholesale) {
+    return result
+  }
   const lines = (cart.items ?? []).filter(
     (line) => line.variant_id && !line.is_custom_price
   )
   // As faixas são gravadas só na moeda da loja.
-  if (!lines.length || cart.currency_code !== loadCurrentStoreProfile().currency) {
+  if (!lines.length || cart.currency_code !== profile.currency) {
     return result
   }
   const prices = await loadVariantPrices(container, [
@@ -73,6 +79,10 @@ const saveMarkers = (container: MedusaContainer, changes: MarkerChange[]) =>
       metadata: { [WHOLESALE_TIER_KEY]: value },
     }))
   )
+
+// Este arquivo é o handler de `updateCartPromotionsWorkflow.hooks.setPromotionContext`.
+// Cada hook de workflow aceita um único handler: para mudar o contexto das
+// promoções, estenda este handler em vez de registrar outro.
 
 /**
  * Todo fluxo que muda preço ou quantidade de linha termina no workflow de

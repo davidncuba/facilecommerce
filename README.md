@@ -79,7 +79,7 @@ Separadamente: `pnpm backend:dev` e `pnpm store:dev`.
 
 **Dados técnicos.** No admin, a página do produto tem o painel de dados técnicos: padrão do produto e o que cada variante sobrescreve (material, gramatura, cor, visor, medidas montadas, quantidade mínima, múltiplo, prazo). As listas de material, cor e visor ficam em **Atributos**. Peso e medidas de expedição são os campos nativos da variante.
 
-**Atacado.** A página **Atacado** define as faixas da loja (quantidade e % de desconto) e lista as sobrescritas em R$ por variante. Os preços de faixa são recalculados quando as faixas, as sobrescritas ou o preço base mudam; preço com quantidade mínima editado à mão é substituído. `features.wholesale` no `profile.json` liga e desliga o atacado.
+**Atacado.** A página **Atacado** define as faixas da loja (quantidade e % de desconto) e lista as sobrescritas em R$ por variante. Os preços de faixa são recalculados quando as faixas, as sobrescritas ou o preço base mudam; preço com quantidade mínima editado à mão é substituído. `features.wholesale` no `profile.json` liga e desliga o atacado; a troca vale no próximo deploy ou reinício, quando o backend recalcula todas as faixas na subida.
 
 **No carrinho**, o servidor recusa quantidade abaixo do mínimo ou fora do múltiplo. Atacado e promoção não se somam.
 

@@ -48,6 +48,8 @@ medusaIntegrationTestRunner({
 
       expect(await cartUnitPrice(api, fixture, 49)).toBe(2.5)
       expect(await cartUnitPrice(api, fixture, 50)).toBe(2.25)
+      // O `max_quantity` do Medusa é inclusivo: 199 ainda está na faixa de 50.
+      expect(await cartUnitPrice(api, fixture, 199)).toBe(2.25)
       expect(await cartUnitPrice(api, fixture, 200)).toBe(2.05)
     })
 

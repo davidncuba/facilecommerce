@@ -17,6 +17,7 @@ import {
   releaseWholesaleLocksStep,
   resolveWholesaleTargetsStep,
 } from "./steps/wholesale-locks"
+import { RECALCULATE_WHOLESALE_PRICES_WORKFLOW } from "./workflow-ids"
 
 export type { RecalculateWholesalePricesInput }
 
@@ -30,7 +31,7 @@ export const WHOLESALE_PRICES_RECALCULATED = "wholesale.prices_recalculated"
  * price list e de outras moedas não são tocados.
  */
 export const recalculateWholesalePricesWorkflow = createWorkflow(
-  "recalculate-wholesale-prices",
+  RECALCULATE_WHOLESALE_PRICES_WORKFLOW,
   function (input: RecalculateWholesalePricesInput) {
     // Uma trava por variante: duas execuções sobre a mesma variante leriam o
     // mesmo price set e gravariam as faixas em dobro. A execução completa trava

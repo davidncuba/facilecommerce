@@ -48,7 +48,7 @@ Fluxos:
 - **Carrinho** (`workflows/hooks/validate-cart-quantity.ts`): mínimo e múltiplo sobre o total da variante, ao criar o carrinho, adicionar, alterar e concluir.
 - **Promoções** (`workflows/hooks/wholesale-promotions.ts`): entre price list e faixa, o Medusa cobra o menor; linha cobrada em preço de faixa não recebe desconto do módulo Promotion e leva `metadata.wholesale_tier_min_quantity`.
 
-Com `features.wholesale = false`, o recálculo só remove preços de faixa, a loja recebe faixas vazias e as gravações de atacado no admin respondem 409.
+Com `features.wholesale = false`, o recálculo só remove preços de faixa, a loja recebe faixas vazias, nenhuma linha do carrinho é marcada como atacado (o cupom vale) e as gravações de atacado no admin respondem 409. Como o perfil só muda com deploy ou reinício, o módulo `wholesale` roda o recálculo completo em toda subida (`__hooks.onApplicationStart`, `lib/wholesale/recalculate-on-boot.ts`, 3 tentativas, falha só vai para o log): desligar o atacado apaga as faixas gravadas e religá-lo as recria.
 
 ## Desvios do starter
 
