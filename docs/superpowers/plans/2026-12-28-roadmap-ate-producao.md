@@ -25,6 +25,28 @@ Legenda: 🛑 = ponto que exige aprovação/insumo do responsável antes de segu
 - **Tela "Atacado"** no admin: faixas padrão da loja (% sobre o preço base) + sobrescrita por variante; workflow grava preços nativos `min_quantity`/`max_quantity`. Flag para desligar por loja.
 - Exibição de faixas no produto/carrinho ("faltam N para o atacado"); validação de mínimo/múltiplo no backend.
 - Busca e filtros (categoria, medida, material, cor, visor); SEO (metadata, canonical, sitemap, robots, JSON-LD Product/Offer); imagens otimizadas.
+**Feito:** identidade visual e design system (`packages/ui`, logo em vetor, manual em `docs/brand/`, loja no Tailwind 4 com tema, fontes, cabeçalho e rodapé). Ver `docs/superpowers/plans/2026-12-28-identidade-visual.md`.
+**Herdado da identidade visual (resolver nas páginas da Fase 2):**
+- `ProductCard`: trocar `<a>`/`<img>` por Next `Link`/`Image` (prop `linkComponent` ou `asChild`) e mostrar o placeholder quando a imagem falhar (`onError`).
+- `WholesaleProgress`: não renderizar nada quando todas as faixas têm o mesmo preço. Hoje diz "melhor preço de atacado" sem desconto real.
+- `QuantitySelector` com carrinho assíncrono: estado pendente ou desabilitado para não voltar ao valor antigo nem repetir cliques.
+- `Button`: o estado `aria-invalid` não aparece nas variantes primary e destructive.
+- Link (`text-ring`) só sobre fundos brancos ou `muted`. Sobre `secondary`/`accent` o contraste é ~4,25:1: criar token de link mais escuro se precisar.
+- Sonner: `{...props}` sobrescreve `style`/`className` do tema. Fazer o merge.
+- Remover as telas e os componentes do starter (country-select, language-select, `@medusajs/ui-preset` e o `@config` legado) conforme as páginas forem refeitas, e os 38 avisos de lint do starter.
+- Painel do carrinho: o deslocamento `top-[calc(100%+13px)]` é fixo e depende da altura do cabeçalho.
+- `build:brand`: tirar a limpeza única dos arquivos do starter (`rmSync`).
+- `pnpm backend:dev` (turbo) não repassa variáveis do shell (ex.: `STORE_CORS`) para subir a loja em outra porta. Documentar no README.
+**Antes da loja UK (Fase 7):**
+- Renomear as escalas `green`/`blue`/`neutral` do schema e da base para nomes de papel (`brand`/`info`/`neutral`).
+- Textos pt-BR fixos nos componentes compartilhados ("Faltam", "caixas", aria-labels): prop de rótulos ou i18n.
+- Testes de tokens e contraste percorrerem todos os `tokens/*.json`. Erro para `name` duplicado no gerador.
+- Escala tipográfica e papéis de cor nos tokens (hoje escritos à mão no manual e no README).
+- Tema importado fora de `layer(...)`: documentar no `docs/brand/README.md`. Opcional: `:where(:root)` no tema gerado.
+- Plugin `react-hooks` no ESLint do `packages/ui` (dependência faltando no `useEffect` do `QuantitySelector`).
+- Testes de marca: cores que não sejam hex, `<path>` sem `fill`, teste de drift dos SVGs e ICO com 16/32/48.
+- `manifest.ts`: `theme_color` fixo (`#0D843B`). Ler dos tokens.
+
 **Aceite:** `YESPACK_PROJETO.md` Fase 2 — no celular, encontrar produto, escolher quantidade, ver preço correto por faixa e adicionar ao carrinho sem violar regras; preço adulterado no browser é ignorado pelo servidor.
 **🛑 Do responsável:** logotipo, cores, tipografia e fotos (pode seguir com placeholders identificados como fictícios até chegarem).
 
