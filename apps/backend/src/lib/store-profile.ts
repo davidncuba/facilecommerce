@@ -2,23 +2,26 @@ import { readFileSync } from "fs"
 import { resolve } from "path"
 import { z } from "zod"
 
-export const StoreProfileSchema = z.object({
-  slug: z.string().regex(/^[a-z0-9-]+$/),
-  storeName: z.string(),
-  locale: z.string(),
-  currency: z.string().regex(/^[a-z]{3}$/),
-  region: z.object({
-    name: z.string(),
-    countries: z.array(z.string().regex(/^[a-z]{2}$/)).min(1),
+const text = z.string().trim().min(1)
+const countryCode = text.regex(/^[a-z]{2}$/)
+
+export const StoreProfileSchema = z.strictObject({
+  slug: text.regex(/^[a-z0-9-]+$/),
+  storeName: text,
+  locale: text,
+  currency: text.regex(/^[a-z]{3}$/),
+  region: z.strictObject({
+    name: text,
+    countries: z.array(countryCode).min(1),
     automaticTaxes: z.boolean(),
   }),
-  salesChannel: z.object({ name: z.string() }),
-  stockLocation: z.object({
-    name: z.string(),
-    address: z.object({ city: z.string(), countryCode: z.string() }),
+  salesChannel: z.strictObject({ name: text }),
+  stockLocation: z.strictObject({
+    name: text,
+    address: z.strictObject({ city: text, countryCode }),
   }),
-  publishableKeyTitle: z.string(),
-  features: z.object({ wholesale: z.boolean() }),
+  publishableKeyTitle: text,
+  features: z.strictObject({ wholesale: z.boolean() }),
 })
 
 export type StoreProfile = z.infer<typeof StoreProfileSchema>

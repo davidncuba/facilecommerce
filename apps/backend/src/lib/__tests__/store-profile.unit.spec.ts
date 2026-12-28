@@ -27,4 +27,14 @@ describe("loadStoreProfile", () => {
     const p = write("cur.json", JSON.stringify({ ...require("../../../../../stores/yespack/profile.json"), currency: "BRL" }))
     expect(() => loadStoreProfile(p)).toThrow(/currency/)
   })
+  it("falha citando o caminho do campo aninhado e o arquivo", () => {
+    const base = require("../../../../../stores/yespack/profile.json")
+    const p = write("nested.json", JSON.stringify({ ...base, region: { ...base.region, countries: ["BRA"] } }))
+    expect(() => loadStoreProfile(p)).toThrow("region.countries.0")
+    expect(() => loadStoreProfile(p)).toThrow(p)
+  })
+  it("rejeita chave desconhecida", () => {
+    const p = write("extra.json", JSON.stringify({ ...require("../../../../../stores/yespack/profile.json"), extra: true }))
+    expect(() => loadStoreProfile(p)).toThrow(/extra"/)
+  })
 })
