@@ -53,5 +53,46 @@ medusaIntegrationTestRunner({
       expect(prices.map((p: any) => Number(p.amount))).toEqual([2.5])
       expect(await cartUnitPrice(api, fixture, 100)).toBe(2.5)
     })
+
+    it("atacado desligado: o admin recusa com 409 e a loja recebe listas vazias", async () => {
+      const container = getContainer()
+      const fixture = await setupWholesaleFixture(container, profile)
+
+      const posts: [string, unknown][] = [
+        ["/admin/wholesale/tiers", { tiers: TIERS }],
+        [
+          `/admin/wholesale/overrides/${fixture.variantId}`,
+          { overrides: [{ tier_min_quantity: 50, unit_amount: 2 }] },
+        ],
+        [
+          `/admin/products/${fixture.productId}/wholesale/apply-to-all`,
+          { from_variant_id: fixture.variantId },
+        ],
+      ]
+      for (const [url, body] of posts) {
+        const res = await api
+          .post(url, body, fixture.admin)
+          .catch((e: any) => e.response)
+        expect(res.status).toBe(409)
+        expect(res.data.message).toBe("Atacado desligado para esta loja.")
+      }
+
+      // Mesmo com um preço de faixa gravado, a loja não o mostra.
+      const { priceSetId } = await variantPrices(container, fixture.variantId)
+      await container.resolve(Modules.PRICING).addPrices({
+        priceSetId,
+        prices: [{ currency_code: profile.currency, amount: 2, min_quantity: 50 }],
+      })
+      const { data } = await api.get(
+        `/store/wholesale/variants?ids=${fixture.variantId}`,
+        fixture.store
+      )
+      expect(data).toEqual({
+        variants: [{ variant_id: fixture.variantId, tiers: [] }],
+      })
+      expect((await api.get("/admin/wholesale/tiers", fixture.admin)).data.enabled).toBe(
+        false
+      )
+    })
   },
 })

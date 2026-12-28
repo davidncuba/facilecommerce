@@ -59,3 +59,70 @@ export const tiersInputSchema = z
   })
 
 export type TiersInput = z.infer<typeof tiersInputSchema>
+
+/** Teto do preço unitário: folga sobre qualquer uso real. */
+export const UNIT_AMOUNT_MAX = 999_999.99
+
+const overrideInputSchema = z.strictObject({
+  tier_min_quantity: quantity,
+  // null apaga a sobrescrita da faixa.
+  unit_amount: z
+    .number()
+    .positive()
+    .max(UNIT_AMOUNT_MAX)
+    .multipleOf(0.01)
+    .nullable(),
+})
+
+export const overridesBodySchema = z.strictObject({
+  overrides: z.array(overrideInputSchema).superRefine((overrides, ctx) => {
+    const seen = new Set<number>()
+    for (const { tier_min_quantity } of overrides) {
+      if (seen.has(tier_min_quantity)) {
+        ctx.addIssue({
+          code: "custom",
+          message: `A faixa ${tier_min_quantity} foi enviada mais de uma vez.`,
+        })
+      }
+      seen.add(tier_min_quantity)
+    }
+  }),
+})
+
+export type OverridesInput = z.infer<typeof overridesBodySchema>
+
+export const tiersBodySchema = z.strictObject({ tiers: tiersInputSchema })
+
+export type TiersBody = z.infer<typeof tiersBodySchema>
+
+export const applyToAllBodySchema = z.strictObject({
+  from_variant_id: z.string().min(1),
+})
+
+export type ApplyToAllBody = z.infer<typeof applyToAllBodySchema>
+
+export const overridesQuerySchema = z.object({
+  orphaned: z.enum(["true", "false"]).optional(),
+})
+
+export type OverridesQuery = z.infer<typeof overridesQuerySchema>
+
+export const STORE_IDS_MAX = 100
+
+/** `ids=a,b` (ou `ids` repetido), sem vazios nem repetidos. */
+export const storeVariantsQuerySchema = z.object({
+  ids: z
+    .union([z.string(), z.array(z.string())])
+    .transform((value) => [
+      ...new Set(
+        [value]
+          .flat()
+          .flatMap((part) => part.split(","))
+          .map((id) => id.trim())
+          .filter(Boolean)
+      ),
+    ])
+    .pipe(z.array(z.string()).min(1).max(STORE_IDS_MAX)),
+})
+
+export type StoreVariantsQuery = z.infer<typeof storeVariantsQuerySchema>

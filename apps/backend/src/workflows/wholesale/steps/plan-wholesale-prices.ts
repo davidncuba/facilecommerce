@@ -1,7 +1,12 @@
 import { createStep, StepResponse } from "@medusajs/framework/workflows-sdk"
-import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
-import type { PriceDTO } from "@medusajs/framework/types"
+import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import { computeTierPrices, TierPrice } from "../../../lib/wholesale/compute"
+import {
+  findBase,
+  isTierPrice,
+  listStorePrices,
+  quantity,
+} from "../../../lib/wholesale/load"
 import { loadCurrentStoreProfile } from "../../../lib/store-profile"
 import { WHOLESALE_MODULE } from "../../../modules/wholesale"
 import WholesaleModuleService from "../../../modules/wholesale/service"
@@ -27,28 +32,6 @@ export type TierPriceChange = {
   add: TierPrice[]
 }
 
-/** Campos que a listagem devolve e o `PriceDTO` não declara. */
-type ListedPrice = PriceDTO & { price_set_id?: string; rules_count?: number }
-
-const quantity = (value: unknown): number | null =>
-  value === null || value === undefined ? null : Number(value)
-
-/** Preço de faixa: `min_quantity` > 1. O preço base não tem mínimo (ou é 1). */
-const isTierPrice = (price: ListedPrice) => (quantity(price.min_quantity) ?? 0) > 1
-
-/**
- * Base: preço na moeda da loja, sem mínimo, sem regra e fora de price list
- * (a listagem já exclui price lists). Prefere o que também não tem máximo.
- */
-const findBase = (prices: ListedPrice[]) =>
-  prices
-    .filter((price) => !isTierPrice(price) && !price.rules_count)
-    .sort(
-      (a, b) =>
-        Number(quantity(a.max_quantity) !== null) -
-        Number(quantity(b.max_quantity) !== null)
-    )[0]
-
 const key = (price: Pick<TierPrice, "min_quantity" | "max_quantity" | "amount">) =>
   `${price.min_quantity}|${price.max_quantity ?? ""}|${Number(price.amount)}`
 
@@ -71,7 +54,6 @@ export const planWholesalePricesStep = createStep(
     const profile = loadCurrentStoreProfile()
     const currency = profile.currency
     const query = container.resolve(ContainerRegistrationKeys.QUERY)
-    const pricing = container.resolve(Modules.PRICING)
     const wholesale = container.resolve<WholesaleModuleService>(WHOLESALE_MODULE)
 
     if (input.variant_ids && !input.variant_ids.length) {
@@ -88,16 +70,11 @@ export const planWholesalePricesStep = createStep(
     }
 
     const [prices, tiers, overrides] = await Promise.all([
-      pricing.listPrices(
-        // `price_list_id: null` (fora de price list) funciona no filtro, mas o
-        // tipo só declara listas de ids.
-        {
-          price_set_id: priced.map((variant) => variant.price_set!.id),
-          currency_code: currency,
-          price_list_id: null,
-        } as unknown as Parameters<typeof pricing.listPrices>[0],
-        { take: null, relations: ["price_rules"] }
-      ) as Promise<ListedPrice[]>,
+      listStorePrices(
+        container,
+        priced.map((variant) => variant.price_set!.id),
+        currency
+      ),
       profile.features.wholesale
         ? wholesale.listWholesaleTiers({}, { take: null })
         : Promise.resolve([]),
