@@ -1,0 +1,92 @@
+import type { MedusaContainer } from "@medusajs/framework/types"
+import { MedusaError, Modules } from "@medusajs/framework/utils"
+import {
+  addToCartWorkflow,
+  createCartWorkflow,
+  updateLineItemInCartWorkflow,
+} from "@medusajs/medusa/core-flows"
+import { loadResolvedVariantSpecs } from "../../lib/product-specs/load"
+import { validateQuantity } from "../../lib/product-specs/validate-quantity"
+
+type Item = { variant_id?: string | null; quantity?: unknown }
+
+const listCartLines = (
+  container: MedusaContainer,
+  cartId: string,
+  filters: { variant_id?: string[] } = {}
+) =>
+  container.resolve(Modules.CART).listLineItems(
+    { cart_id: cartId, ...filters },
+    // Sem `take` o módulo devolve só a primeira página.
+    { select: ["id", "variant_id", "quantity"], take: null }
+  )
+
+/**
+ * Valida o total de cada variante de `items`, somando todas as linhas dela:
+ * o core junta linhas iguais, mas metadata diferente cria outra linha.
+ */
+async function assertCartQuantities(container: MedusaContainer, items: Item[]) {
+  const totals = new Map<string, number>()
+  for (const item of items) {
+    if (item.variant_id) {
+      totals.set(
+        item.variant_id,
+        (totals.get(item.variant_id) ?? 0) + Number(item.quantity ?? 1)
+      )
+    }
+  }
+  if (!totals.size) {
+    return
+  }
+
+  const specs = await loadResolvedVariantSpecs(container, [...totals.keys()])
+  for (const [variantId, total] of totals) {
+    const spec = specs.get(variantId)
+    // Variante inexistente: o próprio core recusa.
+    if (!spec) {
+      continue
+    }
+    const result = validateQuantity(total, spec)
+    if ("message" in result) {
+      throw new MedusaError(MedusaError.Types.INVALID_DATA, result.message)
+    }
+  }
+}
+
+addToCartWorkflow.hooks.validate(async ({ input }, { container }) => {
+  const added: Item[] = input.items ?? []
+  const variantIds = added.flatMap((item) => item.variant_id ?? [])
+  if (!variantIds.length) {
+    return
+  }
+  const existing = await listCartLines(container, input.cart_id, {
+    variant_id: variantIds,
+  })
+  await assertCartQuantities(container, [...existing, ...added])
+})
+
+updateLineItemInCartWorkflow.hooks.validate(
+  async ({ input }, { container }) => {
+    const quantity = Number(input.update.quantity ?? 0)
+    // Zero remove a linha, o que é sempre permitido.
+    if (!quantity) {
+      return
+    }
+    const lines = await listCartLines(container, input.cart_id)
+    const line = lines.find((l) => l.id === input.item_id)
+    if (!line?.variant_id) {
+      return
+    }
+    await assertCartQuantities(container, [
+      ...lines.filter(
+        (l) => l.id !== line.id && l.variant_id === line.variant_id
+      ),
+      { variant_id: line.variant_id, quantity },
+    ])
+  }
+)
+
+// `POST /store/carts` também aceita itens e não passa pelos hooks acima.
+createCartWorkflow.hooks.validate(async ({ cart }, { container }) => {
+  await assertCartQuantities(container, cart.items ?? [])
+})

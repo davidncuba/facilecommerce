@@ -364,6 +364,29 @@ medusaIntegrationTestRunner({
         })
       })
 
+      it("devolve mínimo e passo 1 para produto sem especificação", async () => {
+        const product = await createProduct()
+
+        const res = await readStore(product.id)
+
+        expect(res.status).toBe(200)
+        expect(res.data.variants).toHaveLength(2)
+        for (const variant of res.data.variants) {
+          expect(variant.spec).toEqual({
+            material: null,
+            color: null,
+            window_type: null,
+            grammage_gsm: null,
+            assembled_length_cm: null,
+            assembled_width_cm: null,
+            assembled_height_cm: null,
+            min_quantity: 1,
+            step_quantity: 1,
+            production_days: null,
+          })
+        }
+      })
+
       it("exige a chave publicável", async () => {
         const product = await createProduct()
         const res = await readStore(product.id, {})

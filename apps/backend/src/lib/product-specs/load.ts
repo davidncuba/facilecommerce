@@ -70,3 +70,26 @@ export async function loadAdminProductSpecs(
     }),
   }
 }
+
+/** Especificação resolvida de cada variante, por id. */
+export async function loadResolvedVariantSpecs(
+  container: MedusaContainer,
+  variantIds: string[]
+) {
+  const query = container.resolve(ContainerRegistrationKeys.QUERY)
+  const { data } = await query.graph({
+    entity: "product_variant",
+    fields: ["id", "variant_spec.*", "product.product_spec.*"],
+    filters: { id: variantIds },
+  })
+  // Os campos dos links não aparecem nos tipos gerados do query.graph.
+  return new Map(
+    (data as any[]).map((variant) => [
+      variant.id as string,
+      resolveVariantSpec(
+        toSpecFields(variant.product?.product_spec),
+        toSpecFields(variant.variant_spec)
+      ),
+    ])
+  )
+}
