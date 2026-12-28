@@ -2,6 +2,15 @@ import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 import { seedStore } from "../../src/lib/seed/seed-store"
 import { seedDemoCatalog } from "../../src/lib/seed/seed-demo-catalog"
 import { loadStoreProfile } from "../../src/lib/store-profile"
+import seedDemoProducts from "../../src/scripts/seed-demo-products"
+import { PRODUCT_SPECS_MODULE } from "../../src/modules/product-specs"
+import ProductSpecsModuleService from "../../src/modules/product-specs/service"
+import { WHOLESALE_MODULE } from "../../src/modules/wholesale"
+import WholesaleModuleService from "../../src/modules/wholesale/service"
+import { upsertProductSpecsWorkflow } from "../../src/workflows/product-specs/upsert-product-specs"
+import { saveWholesaleTiersWorkflow } from "../../src/workflows/wholesale/save-tiers"
+import { updateProductVariantsWorkflow } from "@medusajs/medusa/core-flows"
+import { TIERS, tierPrices } from "../helpers/wholesale"
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 
 jest.setTimeout(120_000)
@@ -93,15 +102,21 @@ medusaIntegrationTestRunner({
       const query = container.resolve(ContainerRegistrationKeys.QUERY)
       const { data: variants } = await query.graph({
         entity: "product_variant",
-        fields: ["sku", "prices.amount", "prices.currency_code"],
+        fields: ["sku", "prices.amount", "prices.currency_code", "prices.min_quantity"],
       })
       const bySku = Object.fromEntries(
-        variants.map((v: any) => [v.sku, v.prices.map((p: any) => [p.currency_code, Number(p.amount)])])
+        variants.map((v: any) => [
+          v.sku,
+          v.prices
+            .map((p: any) => [p.currency_code, Number(p.amount), p.min_quantity === null ? null : Number(p.min_quantity)])
+            .sort((a: any, b: any) => (a[2] ?? 0) - (b[2] ?? 0)),
+        ])
       )
+      // Preço base e as duas faixas de atacado de demonstração (-10% e -18%).
       expect(bySku).toEqual({
-        "FICT-0808-03": [["brl", 1.2]],
-        "FICT-1512-04": [["brl", 2.5]],
-        "FICT-1915-06": [["brl", 3.9]],
+        "FICT-0808-03": [["brl", 1.2, null], ["brl", 1.08, 50], ["brl", 0.98, 200]],
+        "FICT-1512-04": [["brl", 2.5, null], ["brl", 2.25, 50], ["brl", 2.05, 200]],
+        "FICT-1915-06": [["brl", 3.9, null], ["brl", 3.51, 50], ["brl", 3.2, 200]],
       })
 
       // A Store API (o que a vitrine exibe) devolve o mesmo valor em reais.
@@ -113,6 +128,126 @@ medusaIntegrationTestRunner({
       const price = res.data.products[0].variants[0].calculated_price
       expect(price.currency_code).toBe("brl")
       expect(price.calculated_amount).toBe(1.2)
+    })
+
+    describe("seed:demo com dados técnicos e atacado", () => {
+      const seedDemo = () => seedDemoProducts({ container: getContainer(), args: [] })
+      const specsService = () => getContainer().resolve<ProductSpecsModuleService>(PRODUCT_SPECS_MODULE)
+      const wholesaleService = () => getContainer().resolve<WholesaleModuleService>(WHOLESALE_MODULE)
+
+      const demoVariant = async (sku: string) => {
+        const query = getContainer().resolve(ContainerRegistrationKeys.QUERY)
+        const { data: [variant] } = await query.graph({
+          entity: "product_variant",
+          fields: ["id", "product_id", "weight", "length", "width", "height"],
+          filters: { sku },
+        })
+        return variant as any
+      }
+
+      const storeHeaders = async () => {
+        const { publishableKey } = await seedStore(getContainer(), profile)
+        return { headers: { "x-publishable-api-key": publishableKey } }
+      }
+
+      const storeSpec = async (sku: string) => {
+        const variant = await demoVariant(sku)
+        const res = await api.get(`/store/products/${variant.product_id}/specs`, await storeHeaders())
+        return res.data.variants.find((v: any) => v.variant_id === variant.id)
+      }
+
+      it("grava atributos, especificações, medidas de expedição e faixas", async () => {
+        const logger = getContainer().resolve(ContainerRegistrationKeys.LOGGER)
+        const info = jest.spyOn(logger, "info")
+        await seedDemo()
+        expect(info).toHaveBeenCalledWith("Faixas de atacado [FICTÍCIO] — substitua no admin.")
+        info.mockRestore()
+
+        const attributes = await specsService().listAttributeValues({}, { take: null })
+        expect(attributes.map((a) => [a.kind, a.label, a.status]).sort()).toEqual([
+          ["color", "Branca [FICTÍCIO]", "active"],
+          ["material", "Kraft [FICTÍCIO]", "active"],
+          ["material", "Papel cartão [FICTÍCIO]", "active"],
+          ["window_type", "Sem visor [FICTÍCIO]", "active"],
+        ])
+
+        for (const sku of ["FICT-0808-03", "FICT-1512-04", "FICT-1915-06"]) {
+          const { spec, weight, length, width, height } = await storeSpec(sku)
+          expect(spec).toMatchObject({ min_quantity: 10, step_quantity: 5, production_days: 3 })
+          expect(spec.material.label).toMatch(/\[FICTÍCIO\]$/)
+          expect(spec.color.label).toBe("Branca [FICTÍCIO]")
+          expect(spec.window_type.label).toBe("Sem visor [FICTÍCIO]")
+          for (const value of [spec.assembled_length_cm, spec.assembled_width_cm, spec.assembled_height_cm, weight, length, width, height]) {
+            expect(value).toBeGreaterThan(0)
+          }
+        }
+        // Só uma variante sobrescreve a gramatura do produto.
+        expect((await storeSpec("FICT-0808-03")).spec.grammage_gsm).toBe(300)
+        expect((await storeSpec("FICT-1915-06")).spec.grammage_gsm).toBe(350)
+
+        const variant = await demoVariant("FICT-0808-03")
+        const res = await api.get(`/store/wholesale/variants?ids=${variant.id}`, await storeHeaders())
+        expect(res.data.variants[0].tiers).toEqual([
+          { min_quantity: 50, max_quantity: 199, amount: 1.08 },
+          { min_quantity: 200, max_quantity: null, amount: 0.98 },
+        ])
+      })
+
+      it("um segundo seed:demo não duplica nada", async () => {
+        await seedDemo()
+        await seedDemo()
+        expect(await specsService().listAttributeValues({}, { take: null })).toHaveLength(4)
+        expect(await specsService().listProductSpecs({}, { take: null })).toHaveLength(3)
+        expect(await specsService().listVariantSpecs({}, { take: null })).toHaveLength(1)
+        expect(await wholesaleService().listWholesaleTiers({}, { take: null })).toHaveLength(2)
+        const variant = await demoVariant("FICT-0808-03")
+        expect(await tierPrices(getContainer(), variant.id)).toHaveLength(2)
+      })
+
+      it("rodar de novo não sobrescreve o que foi editado no admin e repõe medidas ausentes", async () => {
+        await seedDemo()
+        const variant = await demoVariant("FICT-0808-03")
+        await upsertProductSpecsWorkflow(getContainer()).run({
+          input: { product_id: variant.product_id, product: { min_quantity: 20 } },
+        })
+        const ownTiers = [{ ...TIERS[0], max_quantity: null, discount_percent: 5 }]
+        await saveWholesaleTiersWorkflow(getContainer()).run({ input: { tiers: ownTiers } })
+        // Produto criado pelo seed antigo: sem medidas de expedição.
+        const other = await demoVariant("FICT-1512-04")
+        await updateProductVariantsWorkflow(getContainer()).run({
+          input: { product_variants: [{ id: other.id, weight: null, length: null, width: null, height: null }] },
+        })
+        const edited = await demoVariant("FICT-1915-06")
+        await updateProductVariantsWorkflow(getContainer()).run({
+          input: { product_variants: [{ id: edited.id, weight: 999 }] },
+        })
+
+        await seedDemo()
+
+        expect((await storeSpec("FICT-0808-03")).spec.min_quantity).toBe(20)
+        expect(await tierPrices(getContainer(), variant.id)).toEqual([
+          { min_quantity: 50, max_quantity: null, amount: 1.14 },
+        ])
+        expect(Number((await demoVariant("FICT-1512-04")).weight)).toBe(other.weight)
+        expect(Number((await demoVariant("FICT-1915-06")).weight)).toBe(999)
+      })
+
+      it("continua recusando NODE_ENV=production", async () => {
+        const saved = { ...process.env }
+        // Configuração válida de produção: a recusa tem de ser a do seed.
+        Object.assign(process.env, {
+          NODE_ENV: "production",
+          REDIS_URL: "redis://localhost:6380/0",
+          JWT_SECRET: "x".repeat(48),
+          COOKIE_SECRET: "y".repeat(48),
+        })
+        try {
+          await expect(seedDemo()).rejects.toThrow("seed:demo recusado")
+        } finally {
+          Object.assign(process.env, saved)
+        }
+        expect(await specsService().listAttributeValues({}, { take: null })).toHaveLength(0)
+      })
     })
   },
 })

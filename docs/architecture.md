@@ -30,6 +30,26 @@ Fases: 1 base, 2 catálogo e UX, 3 checkout e logística, 4 FacilWork, 5 infra e
 | Moeda do índice de busca vem do perfil | Trocar a moeda muda o schema do índice: rodar `medusa db:migrate`. Na loja, `SEARCH_PRICE_CURRENCIES` (`src/lib/search-client.ts`) precisa bater com o perfil. |
 | Sem opções de frete no seed | Entram na Fase 3, com o Melhor Envio. |
 
+## Dados de produto e atacado (Fase 2, parte 1)
+
+Campos, tipos e rotas: [`contratos/produto-especificacoes.md`](contratos/produto-especificacoes.md). Caminhos relativos a `apps/backend/src`.
+
+| Módulo | Modelos | Ligação |
+|---|---|---|
+| `productSpecs` (`modules/product-specs`) | `attribute_value`, `product_spec`, `variant_spec` | links com `product` e `product_variant` (`links/`), com exclusão em cascata |
+| `wholesale` (`modules/wholesale`) | `wholesale_tier`, `wholesale_override` | link somente leitura por `variant_id`; a sobrescrita de variante excluída é apagada no próximo salvamento |
+
+Peso e medidas de expedição são campos nativos da variante. Os preços de faixa são preços nativos do Medusa com `min_quantity`/`max_quantity`; o módulo `wholesale` só guarda as regras.
+
+Fluxos:
+
+- **Dados técnicos:** `upsertProductSpecsWorkflow` valida a entrada inteira (inclusive a regra do múltiplo sobre os valores herdados) antes de gravar. A herança é resolvida na leitura (`lib/product-specs/resolve.ts`).
+- **Recálculo de atacado:** `recalculateWholesalePricesWorkflow` trava por variante, compara as faixas gravadas com as calculadas e troca só o que mudou. É chamado por `saveWholesaleTiersWorkflow` (todas as variantes), pelos workflows de sobrescrita e pelo subscriber de `product-variant.created`/`updated` (3 tentativas). Grava pelo módulo de pricing, que não emite esses eventos.
+- **Carrinho** (`workflows/hooks/validate-cart-quantity.ts`): mínimo e múltiplo sobre o total da variante, ao criar o carrinho, adicionar, alterar e concluir.
+- **Promoções** (`workflows/hooks/wholesale-promotions.ts`): entre price list e faixa, o Medusa cobra o menor; linha cobrada em preço de faixa não recebe desconto do módulo Promotion e leva `metadata.wholesale_tier_min_quantity`.
+
+Com `features.wholesale = false`, o recálculo só remove preços de faixa, a loja recebe faixas vazias e as gravações de atacado no admin respondem 409.
+
 ## Desvios do starter
 
 - `apps/storefront` renomeado para `apps/store-yespack`; pacotes `@facilecommerce/*`.

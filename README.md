@@ -40,7 +40,7 @@ docker compose -f infra/docker/compose.dev.yml exec postgres createdb -U fc outr
 ```bash
 cd apps/backend
 pnpm medusa db:migrate   # migrations, configuração da loja pelo perfil e índice de busca
-pnpm seed:demo           # 3 produtos [FICTÍCIO]; pode rodar várias vezes
+pnpm seed:demo           # 3 produtos [FICTÍCIO] com dados técnicos e atacado; pode rodar várias vezes
 pnpm medusa user -e admin@yespack.test -p troque-esta-senha
 cd ../..
 ```
@@ -75,6 +75,18 @@ pnpm dev
 
 Separadamente: `pnpm backend:dev` e `pnpm store:dev`.
 
+## Atacado e dados técnicos
+
+**Dados técnicos.** No admin, a página do produto tem o painel de dados técnicos: padrão do produto e o que cada variante sobrescreve (material, gramatura, cor, visor, medidas montadas, quantidade mínima, múltiplo, prazo). As listas de material, cor e visor ficam em **Atributos**. Peso e medidas de expedição são os campos nativos da variante.
+
+**Atacado.** A página **Atacado** define as faixas da loja (quantidade e % de desconto) e lista as sobrescritas em R$ por variante. Os preços de faixa são recalculados quando as faixas, as sobrescritas ou o preço base mudam; preço com quantidade mínima editado à mão é substituído. `features.wholesale` no `profile.json` liga e desliga o atacado.
+
+**No carrinho**, o servidor recusa quantidade abaixo do mínimo ou fora do múltiplo. Atacado e promoção não se somam.
+
+O `seed:demo` cria exemplos `[FICTÍCIO]` (mínimo 10, múltiplo 5, faixas de 10% a partir de 50 e 18% a partir de 200). Ele só grava o que falta; se a loja ficar sem nenhuma faixa, recria as de demonstração. **Os percentuais não são reais: troque no admin.** Num banco anterior a estes módulos, rode `pnpm medusa db:migrate` antes.
+
+Campos e rotas: [`docs/contratos/produto-especificacoes.md`](docs/contratos/produto-especificacoes.md).
+
 ## Verificações e testes
 
 | Comando (na raiz) | O que faz |
@@ -83,7 +95,7 @@ Separadamente: `pnpm backend:dev` e `pnpm store:dev`.
 | `pnpm typecheck` | TypeScript; no backend são duas passadas, porque `src/admin` (Vite) tem `tsconfig.json` próprio |
 | `pnpm --filter @facilecommerce/backend test:unit` | testes unitários |
 | `pnpm --filter @facilecommerce/backend test:integration:http` | integração HTTP (precisa do Postgres no ar) |
-| `pnpm --filter @facilecommerce/backend test:integration:modules` | testes de módulos próprios; ainda não há módulos, então hoje sai com "No tests found" |
+| `pnpm --filter @facilecommerce/backend test:integration:modules` | testes em `src/modules/*/__tests__` (hoje, só a validação do `product-specs`) |
 | `pnpm build` | build do backend e da loja (**a loja precisa do backend no ar**, veja abaixo) |
 
 Os testes de integração criam um banco temporário e não precisam de `.env`: os padrões estão em `apps/backend/integration-tests/test-env.js` e usam módulos em memória (não o Redis local).
@@ -103,6 +115,8 @@ O CI (`.github/workflows/ci.yml`) roda lint, typecheck, testes e os dois builds 
 apps/
   backend/         Medusa: um código para todas as lojas
     src/lib/         configuração (env), perfil de loja e seed
+    src/modules/     módulos próprios (product-specs, wholesale)
+    src/workflows/   regras de negócio e hooks de carrinho
     src/admin/       extensões do admin
     src/search/      índice de busca de produtos
   store-yespack/   loja Next.js da Yespack

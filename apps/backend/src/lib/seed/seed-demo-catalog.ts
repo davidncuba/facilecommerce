@@ -8,8 +8,27 @@ import {
   createInventoryLevelsWorkflow,
   createProductsWorkflow,
   linkProductsToSalesChannelWorkflow,
+  updateProductVariantsWorkflow,
 } from "@medusajs/medusa/core-flows"
+import { PRODUCT_SPECS_MODULE } from "../../modules/product-specs"
+import ProductSpecsModuleService from "../../modules/product-specs/service"
+import { slugifyAttribute } from "../../modules/product-specs/validation"
+import { WHOLESALE_MODULE } from "../../modules/wholesale"
+import WholesaleModuleService from "../../modules/wholesale/service"
+import { createAttributeValueWorkflow } from "../../workflows/product-specs/attribute-values"
+import { upsertProductSpecsWorkflow } from "../../workflows/product-specs/upsert-product-specs"
+import { recalculateWholesalePricesWorkflow } from "../../workflows/wholesale/recalculate-wholesale-prices"
+import { saveWholesaleTiersWorkflow } from "../../workflows/wholesale/save-tiers"
+import { loadProductWithSpecs } from "../product-specs/load"
 import type { StoreProfile } from "../store-profile"
+
+/** Valores fictícios das listas de material, cor e visor. */
+const DEMO_ATTRIBUTES = {
+  cardboard: { kind: "material", label: "Papel cartão [FICTÍCIO]" },
+  kraft: { kind: "material", label: "Kraft [FICTÍCIO]" },
+  white: { kind: "color", label: "Branca [FICTÍCIO]" },
+  noWindow: { kind: "window_type", label: "Sem visor [FICTÍCIO]" },
+} as const
 
 type DemoProduct = {
   handle: string
@@ -17,23 +36,191 @@ type DemoProduct = {
   sku: string
   /** Valor decimal na moeda do perfil (Medusa guarda preços como estão, sem centavos). */
   price: number
+  material: "cardboard" | "kraft"
+  /** Caixa montada, em cm: comprimento, largura e altura. */
+  assembled: [number, number, number]
+  /** Medidas nativas de expedição: peso em g e dimensões em cm. */
+  shipping: { weight: number; length: number; width: number; height: number }
+  /** Gramatura que a variante sobrescreve sobre a do produto. */
+  variantGrammage?: number
 }
 
 /** Produtos de demonstração, sempre marcados como fictícios no título. */
 export const DEMO_PRODUCTS: readonly DemoProduct[] = [
-  { handle: "ficticio-caixa-8x8x3", title: "[FICTÍCIO] Caixa 8×8×3 cm", sku: "FICT-0808-03", price: 1.2 },
-  { handle: "ficticio-caixa-15x12x4", title: "[FICTÍCIO] Caixa 15×12×4 cm", sku: "FICT-1512-04", price: 2.5 },
-  { handle: "ficticio-caixa-19x15x6", title: "[FICTÍCIO] Caixa 19×15×6 cm", sku: "FICT-1915-06", price: 3.9 },
+  {
+    handle: "ficticio-caixa-8x8x3",
+    title: "[FICTÍCIO] Caixa 8×8×3 cm",
+    sku: "FICT-0808-03",
+    price: 1.2,
+    material: "cardboard",
+    assembled: [8, 8, 3],
+    shipping: { weight: 20, length: 9, width: 9, height: 4 },
+  },
+  {
+    handle: "ficticio-caixa-15x12x4",
+    title: "[FICTÍCIO] Caixa 15×12×4 cm",
+    sku: "FICT-1512-04",
+    price: 2.5,
+    material: "cardboard",
+    assembled: [15, 12, 4],
+    shipping: { weight: 45, length: 16, width: 13, height: 5 },
+  },
+  {
+    handle: "ficticio-caixa-19x15x6",
+    title: "[FICTÍCIO] Caixa 19×15×6 cm",
+    sku: "FICT-1915-06",
+    price: 3.9,
+    material: "kraft",
+    assembled: [19, 15, 6],
+    shipping: { weight: 80, length: 20, width: 16, height: 7 },
+    variantGrammage: 350,
+  },
+]
+
+/** Regras de venda comuns aos três produtos. */
+const DEMO_SPEC = {
+  grammage_gsm: 300,
+  min_quantity: 10,
+  step_quantity: 5,
+  production_days: 3,
+}
+
+/** Faixas padrão de demonstração: não são valores reais de atacado. */
+const DEMO_TIERS = [
+  { min_quantity: 50, max_quantity: 199, discount_percent: 10 },
+  { min_quantity: 200, max_quantity: null, discount_percent: 18 },
 ]
 
 const DEMO_STOCK = 1000
 const OPTION_TITLE = "Modelo"
 const OPTION_VALUE = "Padrão"
 
+type AttributeKey = keyof typeof DEMO_ATTRIBUTES
+
+/** Cria os valores das listas que faltarem e devolve os ids. */
+async function ensureDemoAttributes(
+  container: MedusaContainer
+): Promise<Record<AttributeKey, string>> {
+  const service =
+    container.resolve<ProductSpecsModuleService>(PRODUCT_SPECS_MODULE)
+  const ids = {} as Record<AttributeKey, string>
+  for (const [key, { kind, label }] of Object.entries(DEMO_ATTRIBUTES)) {
+    const [existing] = await service.listAttributeValues({
+      kind,
+      slug: slugifyAttribute(label),
+    })
+    ids[key as AttributeKey] =
+      existing?.id ??
+      (
+        await createAttributeValueWorkflow(container).run({
+          input: { kind, label },
+        })
+      ).result.id
+  }
+  return ids
+}
+
+/**
+ * Completa especificações e medidas de expedição dos produtos de demonstração,
+ * inclusive dos criados antes delas existirem. Só grava o que falta: o que foi
+ * editado no admin fica como está.
+ */
+async function ensureDemoSpecs(
+  container: MedusaContainer,
+  products: { id: string; handle: string }[]
+) {
+  const attributes = await ensureDemoAttributes(container)
+
+  for (const demo of DEMO_PRODUCTS) {
+    const found = products.find((p) => p.handle === demo.handle)
+    if (!found) {
+      continue
+    }
+    const product = await loadProductWithSpecs(container, found.id)
+
+    // Os produtos de demonstração nascem com uma única variante.
+    const [variant] = product.variants
+    if (!variant) {
+      continue
+    }
+
+    const [length, width, height] = demo.assembled
+    const productSpec = product.product_spec
+      ? undefined
+      : {
+          ...DEMO_SPEC,
+          material_id: attributes[demo.material],
+          color_id: attributes.white,
+          window_type_id: attributes.noWindow,
+          assembled_length_cm: length,
+          assembled_width_cm: width,
+          assembled_height_cm: height,
+        }
+    const variantSpecs =
+      demo.variantGrammage && !variant.variant_spec
+        ? [
+            {
+              variant_id: variant.id as string,
+              spec: { grammage_gsm: demo.variantGrammage },
+            },
+          ]
+        : []
+    if (productSpec || variantSpecs.length) {
+      await upsertProductSpecsWorkflow(container).run({
+        input: {
+          product_id: found.id,
+          product: productSpec,
+          variants: variantSpecs,
+        },
+      })
+    }
+
+    const unmeasured = [
+      variant.weight,
+      variant.length,
+      variant.width,
+      variant.height,
+    ].every((value) => value === null || value === undefined)
+    if (unmeasured) {
+      await updateProductVariantsWorkflow(container).run({
+        input: {
+          product_variants: [{ id: variant.id, ...demo.shipping }],
+        },
+      })
+    }
+  }
+}
+
+/**
+ * Cria as faixas de demonstração quando a loja não tem nenhuma e recalcula os
+ * preços das variantes de demonstração.
+ */
+async function ensureDemoWholesale(
+  container: MedusaContainer,
+  profile: StoreProfile,
+  variantIds: string[]
+) {
+  const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
+  const service = container.resolve<WholesaleModuleService>(WHOLESALE_MODULE)
+  if (
+    profile.features.wholesale &&
+    !(await service.listWholesaleTiers({}, { take: 1 })).length
+  ) {
+    await saveWholesaleTiersWorkflow(container).run({
+      input: { tiers: DEMO_TIERS },
+    })
+    logger.info("Faixas de atacado [FICTÍCIO] — substitua no admin.")
+  }
+  await recalculateWholesalePricesWorkflow(container).run({
+    input: { variant_ids: variantIds },
+  })
+}
+
 /**
  * Cria os produtos fictícios publicados no canal do perfil, com estoque no
- * local do perfil. Idempotente pelo `handle`; reruns recriam estoque e vínculo
- * de canal que faltarem. Requer `seedStore` antes.
+ * local do perfil, com dados técnicos, medidas de expedição e faixas de atacado
+ * de demonstração. Idempotente pelo `handle`; reruns recriam o que faltar
+ * (estoque, vínculo de canal, especificações, faixas). Requer `seedStore` antes.
  */
 export async function seedDemoCatalog(
   container: MedusaContainer,
@@ -95,6 +282,7 @@ export async function seedDemoCatalog(
               title: OPTION_VALUE,
               sku: p.sku,
               manage_inventory: true,
+              ...p.shipping,
               options: { [OPTION_TITLE]: OPTION_VALUE },
               prices: [{ amount: p.price, currency_code: profile.currency }],
             },
@@ -109,7 +297,13 @@ export async function seedDemoCatalog(
   // vínculo com o canal. Toda execução confere e completa o que faltar.
   const { data: products } = await query.graph({
     entity: "product",
-    fields: ["id", "sales_channels.id", "variants.inventory_items.inventory_item_id"],
+    fields: [
+      "id",
+      "handle",
+      "sales_channels.id",
+      "variants.id",
+      "variants.inventory_items.inventory_item_id",
+    ],
     filters: { handle: handles },
   })
 
@@ -156,6 +350,13 @@ export async function seedDemoCatalog(
       logger.info(`Catálogo fictício: estoque recriado para ${unstocked.length} item(ns).`)
     }
   }
+
+  await ensureDemoSpecs(container, products)
+  await ensureDemoWholesale(
+    container,
+    profile,
+    products.flatMap((product) => product.variants.map((variant) => variant.id))
+  )
 
   logger.info(`Catálogo fictício: ${missing.length} criado(s), ${skipped} já existente(s).`)
   return { created: missing.length, skipped }
