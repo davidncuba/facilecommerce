@@ -1,5 +1,5 @@
-/** Ponto de milhar sem vírgula: grupos de três, como em "1.000". */
-const GROUPED = /^\d{1,3}(\.\d{3})+$/
+/** Milhar sem vírgula, como em "1.000"; zero à esquerda ("0.500") é decimal. */
+const GROUPED = /^[1-9]\d{0,2}(\.\d{3})+$/
 
 /**
  * Número digitado em pt-BR. Com vírgula, ela é o decimal e os pontos são de
