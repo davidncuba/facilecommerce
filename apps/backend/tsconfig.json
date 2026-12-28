@@ -17,7 +17,8 @@
     "forceConsistentCasingInFileNames": true,
     "resolveJsonModule": true,
     "checkJs": false,
-    "strictNullChecks": true
+    "strict": true,
+    "types": ["jest", "node"]
   },
   "ts-node": {
     "swc": true
@@ -32,5 +33,7 @@
     ".medusa/admin",
     ".cache",
     "eslint.config.*",
+    // Admin é empacotado pelo Vite e tem tsconfig próprio (ver script "typecheck").
+    "src/admin",
   ]
 }

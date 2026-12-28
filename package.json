@@ -10,6 +10,7 @@
     "build": "pnpm -r build",
     "start": "turbo start",
     "lint": "turbo lint",
+    "typecheck": "turbo typecheck",
     "test": "turbo test",
     "backend:seed": "turbo seed:demo --filter=@facilecommerce/backend",
     "backend:dev": "turbo dev --filter=@facilecommerce/backend",
