@@ -97,7 +97,7 @@ export const planApplyToAllStep = createStep(
         `Produto ${input.product_id} não encontrado.`
       )
     }
-    const variantIds: string[] = product.variants.map((variant) => variant.id)
+    const variantIds: string[] = product.variants.map((variant: { id: string }) => variant.id)
     if (!variantIds.includes(input.from_variant_id)) {
       throw new MedusaError(
         MedusaError.Types.INVALID_DATA,

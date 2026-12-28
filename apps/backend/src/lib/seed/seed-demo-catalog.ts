@@ -355,7 +355,7 @@ export async function seedDemoCatalog(
   await ensureDemoWholesale(
     container,
     profile,
-    products.flatMap((product) => product.variants.map((variant) => variant.id))
+    products.flatMap((product) => product.variants.map((variant: { id: string }) => variant.id))
   )
 
   logger.info(`Catálogo fictício: ${missing.length} criado(s), ${skipped} já existente(s).`)
