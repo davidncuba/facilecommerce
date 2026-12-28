@@ -103,6 +103,14 @@ describe("Badge", () => {
   })
 })
 
+describe("icones", () => {
+  it("Badge usa icone de 16px", () => {
+    render(<Badge>selo</Badge>)
+
+    expect(classesOf(screen.getByText("selo"))).toContain("[&>svg]:size-4")
+  })
+})
+
 describe("campos", () => {
   it("Input invalido recebe a borda destrutiva", () => {
     render(<Input aria-invalid="true" aria-label="CEP" />)
@@ -176,10 +184,12 @@ describe("marca", () => {
     expect(files.length).toBeGreaterThanOrEqual(8)
   })
 
-  it.each(files)("%s so usa tokens semanticos", (file) => {
+  it.each(files)("%s usa tokens semanticos e icones 16/20/24", (file) => {
     const source = readFileSync(path.join(root, file), "utf8")
 
     expect(source).not.toMatch(/#[0-9a-f]{3,8}\b/i)
     expect(source).not.toMatch(/(green|blue|neutral)-/)
+    // icones so em 16/20/24px (size-4/5/6)
+    expect(source).not.toMatch(/size-3(\.5)?(?![\w.])/)
   })
 })
