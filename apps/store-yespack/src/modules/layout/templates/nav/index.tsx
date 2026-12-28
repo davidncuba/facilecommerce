@@ -1,5 +1,6 @@
 import { Suspense } from "react"
 
+import { Button } from "@facilecommerce/ui/components/button"
 import { UserRound } from "lucide-react"
 
 import LocalizedClientLink from "@modules/common/components/localized-client-link"
@@ -9,9 +10,6 @@ import Logo from "@modules/layout/components/logo"
 import Search from "@modules/layout/components/search"
 import SideMenu from "@modules/layout/components/side-menu"
 import { STORE_SECTIONS } from "@modules/layout/nav-items"
-
-const iconLink =
-  "inline-flex size-10 items-center justify-center rounded-md text-foreground transition-colors hover:bg-accent outline-none focus-visible:ring-2 focus-visible:ring-ring"
 
 export default function Nav() {
   return (
@@ -43,14 +41,20 @@ export default function Nav() {
 
           <div className="ml-auto flex items-center gap-1">
             <Search />
-            <LocalizedClientLink
-              href="/account"
-              aria-label="Minha conta"
-              className={`${iconLink} hidden lg:inline-flex`}
-              data-testid="nav-account-link"
+            <Button
+              asChild
+              variant="ghost"
+              size="icon"
+              className="hidden lg:inline-flex"
             >
-              <UserRound className="size-5" aria-hidden />
-            </LocalizedClientLink>
+              <LocalizedClientLink
+                href="/account"
+                aria-label="Minha conta"
+                data-testid="nav-account-link"
+              >
+                <UserRound className="size-5" aria-hidden />
+              </LocalizedClientLink>
+            </Button>
             <Suspense fallback={<CartTrigger count={0} />}>
               <CartButton />
             </Suspense>

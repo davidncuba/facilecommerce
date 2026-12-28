@@ -1,5 +1,6 @@
 "use client"
 
+import { Button } from "@facilecommerce/ui/components/button"
 import { Search as SearchIcon } from "lucide-react"
 import Link from "next/link"
 import { useParams } from "next/navigation"
@@ -122,18 +123,19 @@ const Search = () => {
   return (
     <>
       {/* A real link so search works without JavaScript; with JS it opens the drawer instead. */}
-      <Link
-        href={`/${countryCode}/search`}
-        onClick={(event) => {
-          event.preventDefault()
-          open()
-        }}
-        aria-label="Buscar produtos"
-        className="inline-flex size-10 items-center justify-center rounded-md text-foreground transition-colors hover:bg-accent outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        data-testid="nav-search-button"
-      >
-        <SearchIcon className="size-6" aria-hidden />
-      </Link>
+      <Button asChild variant="ghost" size="icon">
+        <Link
+          href={`/${countryCode}/search`}
+          onClick={(event) => {
+            event.preventDefault()
+            open()
+          }}
+          aria-label="Buscar produtos"
+          data-testid="nav-search-button"
+        >
+          <SearchIcon className="size-6" aria-hidden />
+        </Link>
+      </Button>
 
       <SearchDrawer isOpen={isOpen} close={close}>
         <InstantSearch

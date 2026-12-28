@@ -9,6 +9,8 @@ import { retrieveCart } from "@lib/data/cart"
 import { CART_UPDATED_EVENT } from "@lib/util/cart-events"
 import { convertToLocale } from "@lib/util/money"
 import { HttpTypes } from "@medusajs/types"
+import { Badge } from "@facilecommerce/ui/components/badge"
+import { Button as UiButton } from "@facilecommerce/ui/components/button"
 import { ShoppingCart } from "lucide-react"
 import { Button } from "@modules/common/components/ui"
 import DeleteButton from "@modules/common/components/delete-button"
@@ -23,22 +25,23 @@ const countItems = (cart?: HttpTypes.StoreCart | null) =>
   cart?.items?.reduce((acc, item) => acc + item.quantity, 0) || 0
 
 export const CartTrigger = ({ count }: { count: number }) => (
-  <LocalizedClientLink
-    href="/cart"
-    aria-label={`Carrinho, ${count} ${count === 1 ? "item" : "itens"}`}
-    className="relative inline-flex size-10 items-center justify-center rounded-md text-foreground transition-colors hover:bg-accent outline-none focus-visible:ring-2 focus-visible:ring-ring"
-    data-testid="nav-cart-link"
-  >
-    <ShoppingCart className="size-6" aria-hidden />
-    {count > 0 && (
-      <span
-        className="absolute right-0 top-0 inline-flex min-w-5 h-5 items-center justify-center rounded-full bg-primary px-1 text-xs font-semibold tabular-nums text-primary-foreground"
-        data-testid="nav-cart-count"
-      >
-        {count > 99 ? "99+" : count}
-      </span>
-    )}
-  </LocalizedClientLink>
+  <UiButton asChild variant="ghost" size="icon" className="relative">
+    <LocalizedClientLink
+      href="/cart"
+      aria-label={`Carrinho, ${count} ${count === 1 ? "item" : "itens"}`}
+      data-testid="nav-cart-link"
+    >
+      <ShoppingCart className="size-6" aria-hidden />
+      {count > 0 && (
+        <Badge
+          className="absolute right-0 top-0 h-5 min-w-5 rounded-full px-1 font-semibold tabular-nums"
+          data-testid="nav-cart-count"
+        >
+          {count > 99 ? "99+" : count}
+        </Badge>
+      )}
+    </LocalizedClientLink>
+  </UiButton>
 )
 
 const CartDropdown = ({

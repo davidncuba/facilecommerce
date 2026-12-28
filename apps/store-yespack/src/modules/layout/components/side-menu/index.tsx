@@ -7,6 +7,7 @@ import {
   Transition,
   TransitionChild,
 } from "@headlessui/react"
+import { Button } from "@facilecommerce/ui/components/button"
 import { Menu, X } from "lucide-react"
 import { Fragment } from "react"
 
@@ -21,23 +22,21 @@ const MENU_ITEMS: NavItem[] = [
   { label: "Carrinho", href: "/cart" },
 ]
 
-const iconButton =
-  "inline-flex size-10 items-center justify-center rounded-md text-foreground transition-colors hover:bg-accent outline-none focus-visible:ring-2 focus-visible:ring-ring"
-
 const SideMenu = () => {
   const { state: isOpen, open, close } = useToggleState()
 
   return (
     <>
-      <button
+      <Button
         type="button"
+        variant="ghost"
+        size="icon"
         onClick={open}
         aria-label="Abrir menu"
-        className={iconButton}
         data-testid="nav-menu-button"
       >
         <Menu className="size-6" aria-hidden />
-      </button>
+      </Button>
 
       <Transition show={isOpen} as={Fragment}>
         <Dialog as="div" className="relative z-[75]" onClose={close}>
@@ -74,15 +73,16 @@ const SideMenu = () => {
                   <DialogTitle className="font-heading text-lg font-bold">
                     Menu
                   </DialogTitle>
-                  <button
+                  <Button
                     type="button"
+                    variant="ghost"
+                    size="icon"
                     onClick={close}
                     aria-label="Fechar menu"
-                    className={iconButton}
                     data-testid="close-menu-button"
                   >
                     <X className="size-6" aria-hidden />
-                  </button>
+                  </Button>
                 </div>
                 <nav aria-label="Menu" className="flex-1 overflow-y-auto p-2">
                   <ul className="flex flex-col">
