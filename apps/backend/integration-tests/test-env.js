@@ -21,3 +21,10 @@ process.env.DB_HOST ??= "localhost"
 process.env.DB_PORT ??= "5432"
 process.env.DB_USERNAME ??= "fc"
 process.env.DB_PASSWORD ??= "fc_dev_password"
+
+// Testes nunca usam o Redis local (compartilhado com o `pnpm dev`). O
+// jest.config.js e o medusa-config chamam loadEnv, que sempre carrega o .env
+// (com REDIS_URL). Uma string vazia não basta: o dotenv-expand trata "" como
+// não definido e a sobrescreve com o valor do .env. Um espaço é preservado, e o
+// validateEnv apara o valor e o trata como ausente (módulos em memória).
+process.env.REDIS_URL = " "

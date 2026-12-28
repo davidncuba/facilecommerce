@@ -7,6 +7,7 @@ import {
 import {
   createInventoryLevelsWorkflow,
   createProductsWorkflow,
+  linkProductsToSalesChannelWorkflow,
 } from "@medusajs/medusa/core-flows"
 import type { StoreProfile } from "../store-profile"
 
@@ -31,7 +32,8 @@ const OPTION_VALUE = "Padrão"
 
 /**
  * Cria os produtos fictícios publicados no canal do perfil, com estoque no
- * local do perfil. Idempotente pelo `handle`. Requer `seedStore` antes.
+ * local do perfil. Idempotente pelo `handle`; reruns recriam estoque e vínculo
+ * de canal que faltarem. Requer `seedStore` antes.
  */
 export async function seedDemoCatalog(
   container: MedusaContainer,
@@ -67,62 +69,92 @@ export async function seedDemoCatalog(
     data: [shippingProfile],
   } = await query.graph({ entity: "shipping_profile", fields: ["id"] })
 
+  const handles = DEMO_PRODUCTS.map((p) => p.handle)
   const { data: existing } = await query.graph({
     entity: "product",
     fields: ["handle"],
-    filters: { handle: DEMO_PRODUCTS.map((p) => p.handle) },
+    filters: { handle: handles },
   })
   const taken = new Set(existing.map((p) => p.handle))
   const missing = DEMO_PRODUCTS.filter((p) => !taken.has(p.handle))
   const skipped = DEMO_PRODUCTS.length - missing.length
 
-  if (!missing.length) {
-    logger.info("Catálogo fictício já existe. Nada a fazer.")
-    return { created: 0, skipped }
+  if (missing.length) {
+    await createProductsWorkflow(container).run({
+      input: {
+        products: missing.map((p) => ({
+          title: p.title,
+          handle: p.handle,
+          description: "Produto fictício para demonstração. Não está à venda.",
+          status: ProductStatus.PUBLISHED,
+          ...(shippingProfile ? { shipping_profile_id: shippingProfile.id } : {}),
+          sales_channels: [{ id: salesChannel.id }],
+          options: [{ title: OPTION_TITLE, values: [OPTION_VALUE] }],
+          variants: [
+            {
+              title: OPTION_VALUE,
+              sku: p.sku,
+              manage_inventory: true,
+              options: { [OPTION_TITLE]: OPTION_VALUE },
+              prices: [{ amount: p.price, currency_code: profile.currency }],
+            },
+          ],
+        })),
+      },
+    })
   }
 
-  const { result: products } = await createProductsWorkflow(container).run({
-    input: {
-      products: missing.map((p) => ({
-        title: p.title,
-        handle: p.handle,
-        description: "Produto fictício para demonstração. Não está à venda.",
-        status: ProductStatus.PUBLISHED,
-        ...(shippingProfile ? { shipping_profile_id: shippingProfile.id } : {}),
-        sales_channels: [{ id: salesChannel.id }],
-        options: [{ title: OPTION_TITLE, values: [OPTION_VALUE] }],
-        variants: [
-          {
-            title: OPTION_VALUE,
-            sku: p.sku,
-            manage_inventory: true,
-            options: { [OPTION_TITLE]: OPTION_VALUE },
-            prices: [{ amount: p.price, currency_code: profile.currency }],
-          },
-        ],
-      })),
-    },
+  // Reparo: criar produtos e estoque são workflows separados, então uma
+  // execução interrompida pode deixar produto sem estoque no local ou sem
+  // vínculo com o canal. Toda execução confere e completa o que faltar.
+  const { data: products } = await query.graph({
+    entity: "product",
+    fields: ["id", "sales_channels.id", "variants.inventory_items.inventory_item_id"],
+    filters: { handle: handles },
   })
 
-  const { data: variants } = await query.graph({
-    entity: "product_variant",
-    fields: ["inventory_items.inventory_item_id"],
-    filters: { product_id: products.map((p) => p.id) },
+  const unlinked = products
+    .filter((p) => {
+      const channels: ({ id: string } | null)[] = p.sales_channels ?? []
+      return !channels.some((c) => c?.id === salesChannel.id)
+    })
+    .map((p) => p.id)
+  if (unlinked.length) {
+    await linkProductsToSalesChannelWorkflow(container).run({
+      input: { id: salesChannel.id, add: unlinked },
+    })
+    logger.info(`Catálogo fictício: ${unlinked.length} produto(s) religado(s) ao canal.`)
+  }
+
+  type VariantRow = { inventory_items?: ({ inventory_item_id: string } | null)[] | null } | null
+  const inventoryItemIds = products.flatMap((product) => {
+    const variants: VariantRow[] = product.variants ?? []
+    return variants.flatMap((variant) =>
+      (variant?.inventory_items ?? []).flatMap((item) => (item ? [item.inventory_item_id] : []))
+    )
   })
-  const inventoryItemIds = variants.flatMap((variant) => {
-    const items: ({ inventory_item_id: string } | null)[] = variant.inventory_items ?? []
-    return items.flatMap((item) => (item ? [item.inventory_item_id] : []))
-  })
-  if (inventoryItemIds.length) {
+  const { data: levels } = inventoryItemIds.length
+    ? await query.graph({
+        entity: "inventory_level",
+        fields: ["inventory_item_id"],
+        filters: { inventory_item_id: inventoryItemIds, location_id: stockLocation.id },
+      })
+    : { data: [] }
+  const stocked = new Set(levels.map((level) => level.inventory_item_id))
+  const unstocked = inventoryItemIds.filter((id) => !stocked.has(id))
+  if (unstocked.length) {
     await createInventoryLevelsWorkflow(container).run({
       input: {
-        inventory_levels: inventoryItemIds.map((inventory_item_id) => ({
+        inventory_levels: unstocked.map((inventory_item_id) => ({
           inventory_item_id,
           location_id: stockLocation.id,
           stocked_quantity: DEMO_STOCK,
         })),
       },
     })
+    if (!missing.length) {
+      logger.info(`Catálogo fictício: estoque recriado para ${unstocked.length} item(ns).`)
+    }
   }
 
   logger.info(`Catálogo fictício: ${missing.length} criado(s), ${skipped} já existente(s).`)
