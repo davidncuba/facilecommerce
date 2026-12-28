@@ -60,6 +60,14 @@ Legenda: 🛑 = ponto que exige aprovação/insumo do responsável antes de segu
 - Sentry (backend + loja), logs estruturados sem dados pessoais.
 - `docs/runbook.md`: deploy, rollback, restauração de backup, rotação de segredos.
 **Aceite:** loja de teste criada só com script + doc, sem tocar no código; backup do RDS restaurado com sucesso.
+**Herdado da Fase 1 (obrigatório):**
+- `STORE_PROFILE_PATH` absoluto e o perfil montado ou copiado na imagem (o servidor do build roda de `.medusa/server`; `stores/` não é copiado).
+- A validação de ambiente não pode bloquear o build da imagem (`NODE_ENV=production` só em runtime, ou pular as checagens no build).
+- Tornar `NODE_ENV` obrigatório e rejeitar CORS em forma de regex que aceite qualquer origem.
+- Job de CI que sobe `medusa start` a partir do build com `NODE_ENV=production`.
+- Triagem do `pnpm audit` (1 crítica, 32 altas) antes do deploy e, na Fase 3, antes de ativar pagamentos.
+- Script `seed:store` re-executável e seguro em produção, com busca por `metadata.profile_slug`.
+
 **🛑 Do responsável:** aprovar criação dos recursos AWS (custo ~US$ 35/mês); acesso à zona DNS na Cloudflare; e-mails autorizados no Access.
 
 ## Fase 6 — Lançamento Yespack

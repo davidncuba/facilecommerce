@@ -20,6 +20,8 @@ Fases: 1 base, 2 catálogo e UX, 3 checkout e logística, 4 FacilWork, 5 infra e
 |---|---|
 | Base: `medusajs/dtc-starter` fixado no commit `2d111f3` (Medusa 2.25.5, Next.js 16.5.1) | Ponto de partida reprodutível; atualizações são manuais e revisadas. |
 | Perfil de loja (`stores/<slug>/profile.json`) + ambiente validado (`apps/backend/src/lib/config/env.ts`) | O backend não sobe sem configuração válida; chaves desconhecidas no perfil são erro. Com `NODE_ENV=production`, recusa segredos fracos ou de exemplo, CORS `*` e falta de `REDIS_URL`. |
+| `STORE_SLUG` precisa ser igual ao `slug` do perfil | O backend e os scripts recusam subir com o perfil de outra loja. |
+| `seed:demo` recusa `NODE_ENV=production` | Produtos fictícios publicados nunca entram em produção. |
 | Seed idempotente e auto-reparável (`src/lib/seed/`) | Pode rodar várias vezes; recria estoque e vínculo de canal que faltarem. Entidades existentes são achadas pelo nome. |
 | TypeScript `strict`; o `typecheck` do backend roda duas vezes | `src/admin` é empacotado pelo Vite (ESNext, resolução "bundler", DOM) e tem `tsconfig.json` próprio; o principal (Node16) o exclui. |
 | Módulos Redis condicionais (`src/lib/config/modules.ts`) | Com `REDIS_URL`: event bus, workflow engine, locking e cache em Redis. Sem: versões em memória. |

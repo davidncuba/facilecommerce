@@ -45,10 +45,10 @@ pnpm medusa user -e admin@yespack.test -p troque-esta-senha
 cd ../..
 ```
 
-O `db:migrate` (e o `seed:demo`) imprimem no log a linha `Chave publicável: pk_...`. Guarde essa chave para o próximo passo. Para vê-la de novo:
+O `db:migrate` (e o `seed:demo`) imprimem no log a linha `Loja "<nome>" pronta. Chave publicável: pk_...`. Guarde essa chave para o próximo passo. Para vê-la de novo:
 
 ```bash
-cd apps/backend && pnpm medusa exec ./src/scripts/print-publishable-key.ts
+(cd apps/backend && pnpm medusa exec ./src/scripts/print-publishable-key.ts)
 ```
 
 ### 4. Ambiente da loja
@@ -95,7 +95,7 @@ pnpm --filter @facilecommerce/backend build            # precisa do apps/backend
 pnpm --filter @facilecommerce/store-yespack build      # precisa do backend no ar e do .env.local
 ```
 
-O CI (`.github/workflows/ci.yml`) roda lint, typecheck, testes e os dois builds em todo push e pull request.
+O CI (`.github/workflows/ci.yml`) roda lint, typecheck, testes e os dois builds em todo pull request e em push na `main`.
 
 ## Estrutura do monorepo
 
