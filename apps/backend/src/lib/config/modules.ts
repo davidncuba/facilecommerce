@@ -2,17 +2,21 @@ import type { AppEnv } from "./env"
 
 type ModuleConfig = { resolve: string; options?: Record<string, unknown> }
 
+/** Módulos próprios da plataforma, registrados com ou sem Redis. */
+const customModules: ModuleConfig[] = [{ resolve: "./src/modules/product-specs" }]
+
 /**
  * Sem Redis, `defineConfig` já registra as versões em memória. Com Redis, cada
- * entrada abaixo substitui o módulo padrão de mesma chave.
+ * entrada de infraestrutura abaixo substitui o módulo padrão de mesma chave.
  */
 export function buildModules(env: AppEnv): ModuleConfig[] {
   const { redisUrl } = env
   if (!redisUrl) {
-    return []
+    return customModules
   }
 
   return [
+    ...customModules,
     {
       resolve: "@medusajs/medusa/event-bus-redis",
       options: { redisUrl },

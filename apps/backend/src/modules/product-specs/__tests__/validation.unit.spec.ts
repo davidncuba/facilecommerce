@@ -1,0 +1,55 @@
+import {
+  attributeValueInputSchema,
+  slugifyAttribute,
+  specInputSchema,
+} from "../validation"
+
+const errors = (input: unknown) =>
+  specInputSchema.safeParse(input).error?.issues.map((i) => i.message).join(" ") ?? ""
+
+it("gera o slug sem acento, minúsculo e com hífens", () => {
+  expect(slugifyAttribute("Papel Cartão")).toBe("papel-cartao")
+  expect(slugifyAttribute("  Azul   Céu ")).toBe("azul-ceu")
+})
+it("aceita mínimo múltiplo do passo", () => {
+  expect(specInputSchema.safeParse({ min_quantity: 10, step_quantity: 5 }).success).toBe(true)
+})
+it("recusa mínimo que não é múltiplo do passo", () => {
+  expect(errors({ min_quantity: 10, step_quantity: 4 })).toContain("múltiplo")
+})
+it("recusa números fora das regras", () => {
+  for (const input of [
+    { min_quantity: 0 },
+    { step_quantity: 1.5 },
+    { grammage_gsm: -1 },
+    { production_days: 0 },
+    { assembled_length_cm: 0 },
+    { assembled_width_cm: 1.234 },
+  ]) {
+    expect(specInputSchema.safeParse(input).success).toBe(false)
+  }
+})
+it("aceita medidas com até 2 casas", () => {
+  const input = { assembled_length_cm: 10.25, assembled_width_cm: 0.07, assembled_height_cm: 3 }
+  expect(specInputSchema.safeParse(input).data).toEqual(input)
+})
+it("aceita tudo null", () => {
+  const input = {
+    material_id: null,
+    color_id: null,
+    window_type_id: null,
+    grammage_gsm: null,
+    assembled_length_cm: null,
+    assembled_width_cm: null,
+    assembled_height_cm: null,
+    min_quantity: null,
+    step_quantity: null,
+    production_days: null,
+  }
+  expect(specInputSchema.safeParse(input).data).toEqual(input)
+})
+it("valida o valor de atributo", () => {
+  expect(attributeValueInputSchema.safeParse({ kind: "material", label: "Kraft" }).success).toBe(true)
+  expect(attributeValueInputSchema.safeParse({ kind: "size", label: "Kraft" }).success).toBe(false)
+  expect(attributeValueInputSchema.safeParse({ kind: "color", label: "  " }).success).toBe(false)
+})
