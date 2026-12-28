@@ -1,0 +1,26 @@
+{
+  "skills": {
+    "building-with-medusa": {
+      "commit": "e56ec9fdccfe1431f1a8625d80ba19b6ad5739c0",
+      "computedHash": "4c4a92bb0e7b7706861f8c55b133b2f1abfb9bacbc66d73420b3bdbf74448997",
+      "skillPath": "plugins/medusa-dev/skills/building-with-medusa/SKILL.md",
+      "source": "medusajs/medusa-agent-skills",
+      "sourceType": "github"
+    },
+    "learning-medusa": {
+      "commit": "e56ec9fdccfe1431f1a8625d80ba19b6ad5739c0",
+      "computedHash": "117d4a8bad26aaff9b6843087e209ee24a307b2f7e379ef7a3d57ec39df6b4db",
+      "skillPath": "plugins/learn-medusa/skills/learning-medusa/SKILL.md",
+      "source": "medusajs/medusa-agent-skills",
+      "sourceType": "github"
+    },
+    "storefront-best-practices": {
+      "commit": "e56ec9fdccfe1431f1a8625d80ba19b6ad5739c0",
+      "computedHash": "d4be3550480827899368f5982bc79c373d31fa20a560e4ce5450b4d5fc14ac09",
+      "skillPath": "plugins/ecommerce-storefront/skills/storefront-best-practices/SKILL.md",
+      "source": "medusajs/medusa-agent-skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
