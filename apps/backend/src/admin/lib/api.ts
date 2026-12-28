@@ -110,15 +110,6 @@ export function toastSaveError(error: unknown, fallback: string) {
 export const RECALCULATION_ERROR =
   "Não foi possível recalcular os preços. Tente de novo."
 
-/** Aceita vírgula ou ponto decimal. Vazio é null; texto inválido é NaN. */
-export function parseNumber(value: string): number | null {
-  const text = value.trim().replace(",", ".")
-  if (!text) {
-    return null
-  }
-  return Number(text)
-}
-
 export const formatNumber = (value: number) =>
   value.toLocaleString("pt-BR", {
     useGrouping: false,

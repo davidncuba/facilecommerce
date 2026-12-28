@@ -6,13 +6,13 @@ import {
   formatNumber,
   OVERRIDES_KEY,
   parseIssues,
-  parseNumber,
   RECALCULATION_ERROR,
   Tier,
   TIERS_KEY,
   TiersResponse,
   toastSaveError,
 } from "../lib/api"
+import { parseNumber } from "../lib/parse-number"
 import { sdk } from "../lib/sdk"
 
 type Row = {

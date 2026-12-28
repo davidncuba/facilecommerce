@@ -17,8 +17,8 @@ import {
   errorStatus,
   formatNumber,
   parseIssues,
-  parseNumber,
 } from "../lib/api"
+import { parseNumber } from "../lib/parse-number"
 import { sdk } from "../lib/sdk"
 
 type AttrRef = { id: string; label: string; slug: string }
