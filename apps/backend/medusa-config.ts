@@ -1,16 +1,28 @@
 import { loadEnv, defineConfig } from '@medusajs/framework/utils'
+import { validateEnv } from './src/lib/config/env'
+import { buildModules } from './src/lib/config/modules'
+import { loadStoreProfile } from './src/lib/store-profile'
 
 loadEnv(process.env.NODE_ENV || 'development', process.cwd())
 
+const env = validateEnv(process.env)
+
+// Falha cedo: a instância não sobe sem um perfil de loja válido.
+loadStoreProfile(env.storeProfilePath)
+
 module.exports = defineConfig({
   projectConfig: {
-    databaseUrl: process.env.DATABASE_URL,
+    databaseUrl: env.databaseUrl,
+    redisUrl: env.redisUrl,
+    workerMode: env.workerMode,
     http: {
-      storeCors: process.env.STORE_CORS!,
-      adminCors: process.env.ADMIN_CORS!,
-      authCors: process.env.AUTH_CORS!,
-      jwtSecret: process.env.JWT_SECRET,
-      cookieSecret: process.env.COOKIE_SECRET,
-    }
-  }
+      storeCors: env.storeCors,
+      adminCors: env.adminCors,
+      authCors: env.authCors,
+      jwtSecret: env.jwtSecret,
+      cookieSecret: env.cookieSecret,
+    },
+  },
+  admin: { disable: env.adminDisabled },
+  modules: buildModules(env),
 })

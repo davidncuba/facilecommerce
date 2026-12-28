@@ -1,0 +1,131 @@
+import { z } from "zod"
+
+export type AppEnv = {
+  nodeEnv: "development" | "test" | "production"
+  storeSlug: string
+  storeProfilePath: string
+  databaseUrl: string
+  redisUrl?: string
+  jwtSecret: string
+  cookieSecret: string
+  storeCors: string
+  adminCors: string
+  authCors: string
+  workerMode: "shared" | "server" | "worker"
+  adminDisabled: boolean
+}
+
+export class EnvError extends Error {
+  name = "EnvError"
+}
+
+const required = z
+  .string({ error: "é obrigatória" })
+  .trim()
+  .min(1, "é obrigatória")
+
+/** Variável vazia (`CHAVE=`) conta como não informada. */
+const optional = <T extends z.ZodType>(schema: T) =>
+  z.preprocess(
+    (value) =>
+      typeof value === "string" ? value.trim() || undefined : value,
+    schema
+  )
+
+const EnvSchema = z.object({
+  NODE_ENV: optional(
+    z
+      .enum(["development", "test", "production"], {
+        error: "deve ser development, test ou production",
+      })
+      .default("development")
+  ),
+  STORE_SLUG: required,
+  STORE_PROFILE_PATH: required,
+  DATABASE_URL: required,
+  REDIS_URL: optional(z.string().optional()),
+  JWT_SECRET: required,
+  COOKIE_SECRET: required,
+  STORE_CORS: required,
+  ADMIN_CORS: required,
+  AUTH_CORS: required,
+  MEDUSA_WORKER_MODE: optional(
+    z
+      .enum(["shared", "server", "worker"], {
+        error: "deve ser shared, server ou worker",
+      })
+      .default("shared")
+  ),
+  ADMIN_DISABLED: optional(
+    z
+      .enum(["true", "false"], { error: "deve ser true ou false" })
+      .default("false")
+  ),
+})
+
+const SECRET_KEYS = ["JWT_SECRET", "COOKIE_SECRET"] as const
+const CORS_KEYS = ["STORE_CORS", "ADMIN_CORS", "AUTH_CORS"] as const
+const MIN_SECRET_LENGTH = 32
+
+function productionIssues(data: z.infer<typeof EnvSchema>): string[] {
+  const issues: string[] = []
+
+  if (!data.REDIS_URL) {
+    issues.push("REDIS_URL: é obrigatória em produção")
+  }
+
+  for (const key of SECRET_KEYS) {
+    if (data[key] === "supersecret" || data[key].length < MIN_SECRET_LENGTH) {
+      issues.push(
+        `${key}: em produção precisa de ao menos ${MIN_SECRET_LENGTH} caracteres e não pode ser "supersecret"`
+      )
+    }
+  }
+
+  for (const key of CORS_KEYS) {
+    if (data[key].split(",").some((origin) => origin.includes("*"))) {
+      issues.push(`${key}: curinga "*" não é permitido em produção`)
+    }
+  }
+
+  return issues
+}
+
+const envError = (issues: string[]) =>
+  new EnvError(
+    `Variáveis de ambiente inválidas:\n${issues.map((i) => `- ${i}`).join("\n")}`
+  )
+
+export function validateEnv(env: Record<string, string | undefined>): AppEnv {
+  const result = EnvSchema.safeParse(env)
+  if (!result.success) {
+    throw envError(
+      result.error.issues.map(
+        (issue) => `${issue.path.join(".")}: ${issue.message}`
+      )
+    )
+  }
+
+  const data = result.data
+  if (data.NODE_ENV === "production") {
+    const issues = productionIssues(data)
+    if (issues.length) {
+      throw envError(issues)
+    }
+  }
+
+  return {
+    nodeEnv: data.NODE_ENV,
+    storeSlug: data.STORE_SLUG,
+    storeProfilePath: data.STORE_PROFILE_PATH,
+    databaseUrl: data.DATABASE_URL,
+    redisUrl: data.REDIS_URL,
+    jwtSecret: data.JWT_SECRET,
+    cookieSecret: data.COOKIE_SECRET,
+    storeCors: data.STORE_CORS,
+    adminCors: data.ADMIN_CORS,
+    authCors: data.AUTH_CORS,
+    workerMode: data.MEDUSA_WORKER_MODE,
+    adminDisabled: data.ADMIN_DISABLED === "true",
+  }
+}
