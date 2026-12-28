@@ -19,7 +19,9 @@ export default defineConfig([
       ],
     },
   },
-  // Pre-existing errors in dtc-starter@2d111f3; keep new code strict.
+  // dtc-starter@2d111f3 ships lint errors in these two files. These 3 rules are
+  // downgraded to warnings for both whole files (new code in them included),
+  // pending real fixes.
   {
     files: [
       "src/lib/data/cart.ts",
