@@ -42,7 +42,7 @@ const fromLookup = (cep: Found): Record<LookupField, string> => ({
 /**
  * Aplica a consulta sem apagar o que o cliente digitou: cada campo só muda se
  * estiver vazio ou ainda tiver o valor da consulta anterior. O código IBGE
- * vale só com a cidade da consulta.
+ * vale só com a cidade e a UF da consulta.
  */
 export function applyLookup(
   form: AddressFormValues,
@@ -58,7 +58,11 @@ export function applyLookup(
     }
   }
 
-  next.ibge_code = next.city === found.city ? cep.ibge_code : ""
+  // `found.province` já vem em maiúsculas, como a UF do formulário.
+  next.ibge_code =
+    next.city === found.city && next.province === found.province
+      ? cep.ibge_code
+      : ""
 
   return next
 }
