@@ -7,6 +7,7 @@ import { Modules } from "@medusajs/framework/utils"
 import {
   acquireLockStep,
   createRemoteLinkStep,
+  emitEventStep,
   releaseLockStep,
 } from "@medusajs/medusa/core-flows"
 import { PRODUCT_SPECS_MODULE } from "../../modules/product-specs"
@@ -16,6 +17,9 @@ import {
 } from "./steps/plan-product-specs"
 import { upsertProductSpecStep } from "./steps/upsert-product-spec"
 import { upsertVariantSpecsStep } from "./steps/upsert-variant-specs"
+
+/** Payload `{ id }` com o produto (ou lista de produtos) cuja ficha mudou. */
+export const PRODUCT_SPEC_UPDATED = "product-spec.updated"
 
 /**
  * Alteração parcial: campo ausente é mantido e null volta a herdar. Variantes
@@ -55,6 +59,12 @@ export const upsertProductSpecsWorkflow = createWorkflow(
     createRemoteLinkStep(links)
 
     releaseLockStep({ key: lockKey })
+
+    // O índice de busca reindexa o produto.
+    const eventData = transform({ input }, ({ input }) => ({
+      id: input.product_id,
+    }))
+    emitEventStep({ eventName: PRODUCT_SPEC_UPDATED, data: eventData })
 
     return new WorkflowResponse(void 0)
   }

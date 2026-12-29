@@ -9,6 +9,11 @@ import {
 import { ProductOptionRow, toOptionValues } from "./helpers/option-values";
 import { loadPricing, priceFields, toProductPricing } from "./helpers/pricing";
 import { resolveProductIds } from "./helpers/resolve-product-ids";
+import {
+  SPEC_GRAPH_FIELDS,
+  SpecFacetsRow,
+  toSpecFacets,
+} from "./helpers/spec-facets";
 
 const PRODUCT_GRAPH_FIELDS = [
   "id",
@@ -23,9 +28,10 @@ const PRODUCT_GRAPH_FIELDS = [
   "tags.value",
   "options.title",
   "options.values.value",
+  ...SPEC_GRAPH_FIELDS,
 ];
 
-type ProductRow = {
+type ProductRow = SpecFacetsRow & {
   id: string;
   title?: string | null;
   description?: string | null;
@@ -60,6 +66,13 @@ const productFields = search.define({
     .filterable()
     .facetable()
     .retrievable(),
+  // Technical data: attribute slugs and `LxWxH` size keys in cm.
+  material: search.keyword().array().filterable().facetable().retrievable(),
+  color: search.keyword().array().filterable().facetable().retrievable(),
+  window_type: search.keyword().array().filterable().facetable().retrievable(),
+  size: search.keyword().array().filterable().facetable().retrievable(),
+  // The attribute labels, so "kraft com visor" matches as text.
+  spec_labels: search.text().searchable({ weight: 2 }),
   ...priceFields,
 });
 
@@ -93,6 +106,7 @@ function toDocument(
     category,
     labels,
     option_values: toOptionValues(product.options),
+    ...toSpecFacets(product),
     ...toProductPricing(pricing),
   };
 }
@@ -145,6 +159,8 @@ const PRODUCT_EVENTS = [
   "product-category.updated",
   "product-category.deleted",
   "sales-channel.deleted",
+  // Emitted by the product-specs workflows with the affected product ids.
+  "product-spec.updated",
 ];
 
 export default defineSearchIndex({

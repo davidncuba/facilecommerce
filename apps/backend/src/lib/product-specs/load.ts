@@ -5,7 +5,8 @@ import {
 } from "@medusajs/framework/utils"
 import { resolveVariantSpec, toSpecFields } from "./resolve"
 
-const specFields = (prefix: string) => [
+/** Campos de `query.graph` de uma ficha e dos Atributos dela. */
+export const specFields = (prefix: string) => [
   `${prefix}.*`,
   `${prefix}.material.*`,
   `${prefix}.color.*`,

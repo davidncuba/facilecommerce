@@ -1,6 +1,10 @@
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
-import { Modules, ProductStatus } from "@medusajs/framework/utils"
-import { createProductsWorkflow } from "@medusajs/medusa/core-flows"
+import { generateJwtToken, Modules, ProductStatus } from "@medusajs/framework/utils"
+import {
+  createProductsWorkflow,
+  createSalesChannelsWorkflow,
+} from "@medusajs/medusa/core-flows"
+import reindexProducts from "../../src/jobs/reindex-products"
 import { seedStore } from "../../src/lib/seed/seed-store"
 import { loadStoreProfile } from "../../src/lib/store-profile"
 
@@ -81,6 +85,189 @@ medusaIntegrationTestRunner({
         expect(await titles("colhér")).toEqual([OVO])
         expect(await titles("brigadero")).toEqual([])
         expect(await titles("brigadero", true)).toEqual([BRIGADEIRO])
+      })
+    })
+    describe("filtros e contagens", () => {
+      let store: { headers: Record<string, string> }
+      let admin: { headers: Record<string, string> }
+      let attrs: Record<string, { id: string }>
+      let products: Record<string, string>
+
+      const createProduct = async (
+        title: string,
+        salesChannelId: string,
+        status = ProductStatus.PUBLISHED
+      ) => {
+        const { result: [product] } = await createProductsWorkflow(getContainer()).run({
+          input: {
+            products: [
+              {
+                title,
+                status,
+                options: [{ title: "Tamanho", values: ["Único"] }],
+                sales_channels: [{ id: salesChannelId }],
+                variants: [{ title: "Único", options: { Tamanho: "Único" }, prices: [] }],
+              },
+            ],
+          },
+        })
+        return product.id
+      }
+
+      const saveSpecs = async (productId: string, product: Record<string, unknown>) => {
+        const res = await api.post(`/admin/products/${productId}/specs`, { product }, admin)
+        expect(res.status).toBe(200)
+      }
+
+      beforeEach(async () => {
+        const container = getContainer()
+        const seeded = await seedStore(container, profile)
+        store = { headers: { "x-publishable-api-key": seeded.publishableKey } }
+        await container.resolve(Modules.SEARCH).reindex({ index: "product" })
+
+        const user = await container
+          .resolve(Modules.USER)
+          .createUsers({ email: "admin@example.com" })
+        const token = generateJwtToken(
+          { actor_id: user.id, actor_type: "user" },
+          { secret: process.env.JWT_SECRET, expiresIn: "1d" }
+        )
+        admin = { headers: { authorization: `Bearer ${token}` } }
+
+        attrs = {}
+        for (const [kind, label] of [
+          ["material", "Kraft"],
+          ["material", "Duplex"],
+          ["color", "Branco"],
+          ["color", "Preto"],
+          ["window_type", "Com visor"],
+        ]) {
+          const res = await api.post("/admin/attribute-values", { kind, label }, admin)
+          attrs[label] = res.data.attribute_value
+        }
+
+        const {
+          result: [otherChannel],
+        } = await createSalesChannelsWorkflow(container).run({
+          input: { salesChannelsData: [{ name: "Outro canal" }] },
+        })
+
+        products = {
+          P1: await createProduct("P1", seeded.salesChannelId),
+          P2: await createProduct("P2", seeded.salesChannelId),
+          P3: await createProduct("P3", seeded.salesChannelId),
+          P4: await createProduct("P4", seeded.salesChannelId, ProductStatus.DRAFT),
+          P5: await createProduct("P5", otherChannel.id),
+        }
+        await saveSpecs(products.P1, {
+          material_id: attrs.Kraft.id,
+          color_id: attrs.Branco.id,
+          assembled_length_cm: 8,
+          assembled_width_cm: 8,
+          assembled_height_cm: 3,
+        })
+        await saveSpecs(products.P2, {
+          material_id: attrs.Duplex.id,
+          window_type_id: attrs["Com visor"].id,
+          assembled_length_cm: 15.5,
+          assembled_width_cm: 12,
+          assembled_height_cm: 4,
+        })
+        await saveSpecs(products.P3, {
+          material_id: attrs.Kraft.id,
+          window_type_id: attrs["Com visor"].id,
+        })
+        await saveSpecs(products.P4, { material_id: attrs.Kraft.id })
+        await saveSpecs(products.P5, { material_id: attrs.Kraft.id })
+      })
+
+      const search = async (
+        filters: Record<string, unknown>,
+        facets?: string[]
+      ) => {
+        const res = await api.post(
+          "/store/search",
+          {
+            entity: "product",
+            filters,
+            ...(facets ? { search_options: { facets } } : {}),
+          },
+          store
+        )
+        return res.data.results[0]
+      }
+
+      const titles = async (filters: Record<string, unknown>) =>
+        (await search(filters)).hits
+          .map((hit: { document: { title: string } }) => hit.document.title)
+          .sort()
+
+      it("filtra por grupo com \"ou\" dentro e \"e\" entre grupos, e conta", async () => {
+        await eventually(
+          () => titles({ material: { $in: ["kraft"] } }),
+          (found) => expect(found).toEqual(["P1", "P3"])
+        )
+        expect(
+          await titles({
+            material: { $in: ["kraft", "duplex"] },
+            window_type: { $in: ["com-visor"] },
+          })
+        ).toEqual(["P2", "P3"])
+        expect(await titles({ size: { $in: ["15.5x12x4"] } })).toEqual(["P2"])
+        expect(await titles({ size: { $in: ["8x8x3"] } })).toEqual(["P1"])
+
+        const faceted = await search({ window_type: { $in: ["com-visor"] } }, ["material"])
+        const counts = Object.fromEntries(
+          faceted.facets.material.values.map(
+            ({ value, count }: { value: string; count: number }) => [value, count]
+          )
+        )
+        expect(counts).toEqual({ kraft: 1, duplex: 1 })
+      })
+
+      it("reindexa ao gravar a ficha, sem esperar o job", async () => {
+        await eventually(
+          () => titles({ material: { $in: ["duplex"] } }),
+          (found) => expect(found).toEqual(["P2"])
+        )
+        await saveSpecs(products.P2, { color_id: attrs.Preto.id })
+        await eventually(
+          () => titles({ color: { $in: ["preto"] } }),
+          (found) => expect(found).toEqual(["P2"])
+        )
+      })
+
+      it("reindexa quem usa o Atributo renomeado", async () => {
+        await eventually(
+          () => titles({ color: { $in: ["branco"] } }),
+          (found) => expect(found).toEqual(["P1"])
+        )
+        const res = await api.post(
+          `/admin/attribute-values/${attrs.Branco.id}`,
+          { label: "Branco neve" },
+          admin
+        )
+        expect(res.data.attribute_value.slug).toBe("branco-neve")
+
+        await eventually(
+          () => titles({ q: "neve" }),
+          (found) => expect(found).toEqual(["P1"])
+        )
+        expect(await titles({ color: { $in: ["branco-neve"] } })).toEqual(["P1"])
+        expect(await titles({ color: { $in: ["branco"] } })).toEqual([])
+      })
+
+      it("o job reindexa e mantém os produtos", async () => {
+        await eventually(
+          () => titles({}),
+          (found) => expect(found).toEqual(["P1", "P2", "P3"])
+        )
+        await expect(reindexProducts(getContainer())).resolves.toBeUndefined()
+        await eventually(
+          () => titles({ material: { $in: ["kraft"] } }),
+          (found) => expect(found).toEqual(["P1", "P3"])
+        )
+        expect(await titles({})).toEqual(["P1", "P2", "P3"])
       })
     })
   },
