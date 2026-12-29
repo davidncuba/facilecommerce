@@ -85,7 +85,8 @@ async function brasilApi(cep: string, fetcher: typeof fetch) {
       neighborhood: text(body?.neighborhood),
       city: text(body?.city),
       state: text(body?.state),
-      ibge_code: text(body?.city_ibge),
+      // Ausente quando o provedor de origem da BrasilAPI não informa.
+      ibge_code: text((body?.ibge as { city?: unknown } | undefined)?.city),
     },
     cep
   )

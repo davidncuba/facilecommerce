@@ -100,7 +100,7 @@ Empresa não contribuinte:
 | `metadata.neighborhood` | bairro |
 | `metadata.ibge_code` | código IBGE da cidade, 7 dígitos. **Pode faltar** |
 
-**`ibge_code` ausente.** Ele só vem quando a cidade foi preenchida pela consulta de CEP. Falta quando o cliente digitou o endereço à mão (consulta fora do ar, CEP não encontrado) ou trocou a cidade ou a UF depois da consulta. O FacilWork resolve o código a partir de cidade e UF (ou do CEP) na Fase 4, antes de emitir a nota.
+**`ibge_code` ausente.** Ele só vem quando a cidade foi preenchida pela consulta de CEP. Falta quando o cliente digitou o endereço à mão (consulta fora do ar, CEP não encontrado), quando a consulta passou pelo serviço reserva (BrasilAPI) e ele não devolveu o código, ou quando o cliente trocou a cidade ou a UF depois da consulta. O FacilWork resolve o código a partir de cidade e UF (ou do CEP) na Fase 4, antes de emitir a nota.
 
 ## O que o backend não garante
 

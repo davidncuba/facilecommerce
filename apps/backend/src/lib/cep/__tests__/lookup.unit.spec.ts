@@ -15,10 +15,12 @@ const viaCepBody = {
 }
 const brasilApiBody = {
   cep: "01310100",
-  street: "Avenida Paulista",
-  neighborhood: "Bela Vista",
-  city: "São Paulo",
   state: "SP",
+  city: "São Paulo",
+  neighborhood: "Bela Vista",
+  street: "Avenida Paulista",
+  service: "open-cep",
+  ibge: { city: "3550308", state: "35" },
 }
 
 const reply = async (value: Reply) => {
@@ -99,21 +101,20 @@ describe("lookupCep", () => {
       neighborhood: "Bela Vista",
       city: "São Paulo",
       state: "SP",
-      ibge_code: "",
+      ibge_code: "3550308",
     })
     expect(fetch.mock.calls[1][0]).toBe(
       `https://brasilapi.com.br/api/cep/v1/${cep}`
     )
   })
 
-  it("aproveita o city_ibge da BrasilAPI quando vem", async () => {
-    const fetch = fakeFetch(
-      { status: 500 },
-      { body: { ...brasilApiBody, city_ibge: "3550308" } }
-    )
+  it("deixa o ibge_code vazio quando a BrasilAPI não manda o ibge", async () => {
+    const { ibge: _ibge, ...semIbge } = brasilApiBody
+    const fetch = fakeFetch({ status: 500 }, { body: semIbge })
 
     expect(await lookupCep(newCep(), { fetch })).toMatchObject({
-      ibge_code: "3550308",
+      city: "São Paulo",
+      ibge_code: "",
     })
   })
 
