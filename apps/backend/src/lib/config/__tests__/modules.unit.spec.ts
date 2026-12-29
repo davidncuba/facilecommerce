@@ -1,15 +1,32 @@
 import { buildModules } from "../modules"
 import { validateEnv } from "../env"
-const env = (extra = {}) => validateEnv({ NODE_ENV: "development", STORE_SLUG: "yespack", STORE_PROFILE_PATH: "x.json",
+const env = (extra = {}) => validateEnv({ NODE_ENV: "development", STORE_SLUG: "yespack",
+  STORE_PROFILE_PATH: `${__dirname}/../../../../../../stores/yespack/profile.json`,
   DATABASE_URL: "postgres://a@b/c", JWT_SECRET: "j".repeat(32), COOKIE_SECRET: "c".repeat(32),
   STORE_CORS: "a", ADMIN_CORS: "a", AUTH_CORS: "a", ...extra })
 
-it("sem redis registra só os módulos próprios", () =>
+const searchModule = {
+  resolve: "@medusajs/medusa/search",
+  options: {
+    providers: [
+      {
+        resolve: "@medusajs/medusa/search-postgres",
+        id: "postgres",
+        options: { engine: "native", language: "portuguese" },
+      },
+    ],
+  },
+}
+
+it("sem redis registra os módulos próprios e a busca em português", () =>
   expect(buildModules(env())).toEqual([
     { resolve: "./src/modules/product-specs" },
     { resolve: "./src/modules/wholesale" },
     { resolve: "./src/modules/custom-quote" },
+    searchModule,
   ]))
+it("com redis registra a busca em português", () =>
+  expect(buildModules(env({ REDIS_URL: "redis://r:6379/0" }))).toContainEqual(searchModule))
 it("com redis mantém os módulos próprios", () => {
   expect(buildModules(env({ REDIS_URL: "redis://r:6379/0" }))).toEqual(expect.arrayContaining(buildModules(env())))
 })

@@ -1,4 +1,6 @@
 import type { AppEnv } from "./env"
+import { searchLanguage } from "../search/language"
+import { loadStoreProfile } from "../store-profile"
 
 type ModuleConfig = { resolve: string; options?: Record<string, unknown> }
 
@@ -10,17 +12,38 @@ const customModules: ModuleConfig[] = [
 ]
 
 /**
+ * Substitui o Search padrão do `defineConfig` (mesmo provider e engine) para
+ * indexar na língua da loja.
+ */
+const searchModule = (env: AppEnv): ModuleConfig => ({
+  resolve: "@medusajs/medusa/search",
+  options: {
+    providers: [
+      {
+        resolve: "@medusajs/medusa/search-postgres",
+        id: "postgres",
+        options: {
+          engine: "native",
+          language: searchLanguage(loadStoreProfile(env.storeProfilePath).locale),
+        },
+      },
+    ],
+  },
+})
+
+/**
  * Sem Redis, `defineConfig` já registra as versões em memória. Com Redis, cada
  * entrada de infraestrutura abaixo substitui o módulo padrão de mesma chave.
  */
 export function buildModules(env: AppEnv): ModuleConfig[] {
   const { redisUrl } = env
+  const modules = [...customModules, searchModule(env)]
   if (!redisUrl) {
-    return customModules
+    return modules
   }
 
   return [
-    ...customModules,
+    ...modules,
     {
       resolve: "@medusajs/medusa/event-bus-redis",
       options: { redisUrl },
