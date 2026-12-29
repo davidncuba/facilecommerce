@@ -10,12 +10,24 @@
 @source "../lib";
 @source "../modules";
 
+/* O `text-3xl` da loja sempre foi 2rem (vinha da config antiga); o padrão do
+   Tailwind é 1.875rem. A entrelinha segue a do Tailwind (1.2). */
+@theme {
+  --text-3xl: 2rem;
+}
+
 @layer base {
   /* Toda borda usa a cor do tema (o padrão do Tailwind é a cor do texto). */
   html *,
   html ::before,
   html ::after {
     border-color: var(--border);
+  }
+
+  /* Mãozinha nos botões, como o preset antigo fazia: o Tailwind 4 não põe. */
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
   }
 
   body {
