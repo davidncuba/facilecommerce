@@ -205,5 +205,31 @@ medusaIntegrationTestRunner({
         expect(again.data.order.id).toBe(orderId)
       }
     )
+
+    it("concluir duas vezes seguidas devolve o mesmo pedido", async () => {
+      const cartId = await prepare(PF, ADDRESS.phone)
+
+      const first = await complete(cartId)
+      const second = await complete(cartId)
+
+      expect(first.status).toBe(200)
+      expect(second.status).toBe(200)
+      expect(second.data.type).toBe("order")
+      expect(second.data.order.id).toBe(first.data.order.id)
+    })
+
+    it("duas conclusões ao mesmo tempo criam um pedido só", async () => {
+      const cartId = await prepare(PF, ADDRESS.phone)
+
+      const results = await Promise.all([complete(cartId), complete(cartId)])
+
+      expect(results.map((res) => [res.status, res.data.type])).toEqual([
+        [200, "order"],
+        [200, "order"],
+      ])
+      expect(results[1].data.order.id).toBe(results[0].data.order.id)
+      const orders = await getContainer().resolve(Modules.ORDER).listOrders({})
+      expect(orders).toHaveLength(1)
+    })
   },
 })
