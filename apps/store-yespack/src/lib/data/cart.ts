@@ -382,14 +382,12 @@ export async function placeOrder(cartId?: string) {
     .catch(medusaError)
 
   if (cartRes?.type === "order") {
-    const countryCode =
-      cartRes.order.shipping_address?.country_code?.toLowerCase()
-
     const orderCacheTag = await getCacheTag("orders")
     revalidateTag(orderCacheTag, { expire: 0 })
 
-    removeCartId()
-    redirect(`/${countryCode}/order/${cartRes?.order.id}/confirmed`)
+    await removeCartId()
+    // Loja sem país na URL: a página do pedido é `/pedido/:id/confirmado`.
+    redirect(`/pedido/${cartRes.order.id}/confirmado`)
   }
 
   return cartRes.cart

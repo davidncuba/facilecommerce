@@ -7,14 +7,13 @@ import { retrieveCart } from "@lib/data/cart"
 import { listProducts } from "@lib/data/products"
 import { STORE_COUNTRY } from "@lib/yespack/region-constants"
 import { getProductSpecs, type VariantSpecView } from "@lib/yespack/specs"
-import { quantityInCart, variantAvailable } from "@lib/yespack/stock"
 import { getVariantStock } from "@lib/yespack/variant-stock"
 import { getVariantTiers } from "@lib/yespack/wholesale"
 import CartLine, { type CartLineItem } from "@modules/yespack/cart/cart-line"
 import CartTotals from "@modules/yespack/cart/cart-totals"
 import CouponForm from "@modules/yespack/cart/coupon-form"
-import { lineMax } from "@modules/yespack/cart/line-max"
 import { basePrice } from "@modules/yespack/catalog/product-card-data"
+import { cartLineMax } from "@modules/yespack/checkout/readiness"
 import { withBaseTier } from "@modules/yespack/product/buy-state"
 
 export const metadata: Metadata = {
@@ -142,14 +141,8 @@ export default async function Carrinho() {
       spec,
       tiers:
         price === null ? [] : withBaseTier(tiers.get(variantId) ?? [], price),
-      max: lineMax({
-        available: stock.has(variantId)
-          ? stock.get(variantId) ?? null
-          : variantAvailable(item.variant ?? {}),
-        otherLines: quantityInCart(cart, variantId) - item.quantity,
-        min: spec?.minQuantity ?? 1,
-        step: spec?.stepQuantity ?? 1,
-      }),
+      // A mesma conta que libera o checkout.
+      max: cartLineMax(cart, item, { stock, specs }),
     }
   })
 

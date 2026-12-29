@@ -1,8 +1,8 @@
 "use server"
 
 import { sdk } from "@lib/config"
-import { headers } from "next/headers"
 
+import { clientIp } from "./client-ip"
 import {
   fieldErrorsFromMessage,
   validateQuote,
@@ -15,17 +15,6 @@ const CHECK_FIELDS = "Confira os campos destacados."
 const CHECK_FORM = "Confira os dados do formulário e tente de novo."
 const TOO_MANY =
   "Muitos envios em pouco tempo. Tente de novo em alguns minutos."
-
-/**
- * IP de quem preencheu, para o limite de envios do backend. A chamada sai do
- * servidor da loja; sem repassar, todo pedido viria do mesmo IP.
- */
-async function clientIp(): Promise<string | null> {
-  const incoming = await headers()
-  const forwarded = incoming.get("x-forwarded-for")?.split(",")[0]?.trim()
-
-  return forwarded || incoming.get("x-real-ip")?.trim() || null
-}
 
 const errorStatus = (error: unknown): number | undefined =>
   typeof error === "object" && error !== null && "status" in error

@@ -20,6 +20,9 @@ export const listCartShippingMethods = async (cartId: string) => {
         method: "GET",
         query: {
           cart_id: cartId,
+          // O prazo de entrega da opção fica em `metadata.delivery_days`, que
+          // a Store API só devolve quando pedido.
+          fields: "+metadata",
         },
         headers,
         next,

@@ -60,6 +60,23 @@ describe("cartErrorMessage", () => {
   ])("usa a mensagem genérica para %s", (error) => {
     expect(cartErrorMessage(error)).toBe(GENERIC)
   })
+
+  it.each(["CPF inválido. Confira o número.", "Informe um telefone com DDD."])(
+    "tira o prefixo do medusaError da recusa em pt-BR: %s",
+    (message) => {
+      expect(
+        cartErrorMessage(
+          new Error(`Error setting up the request: ${message}.`)
+        )
+      ).toBe(message)
+    }
+  )
+
+  it("sem texto aproveitável, usa a mensagem pedida", () => {
+    expect(cartErrorMessage(new Error("Something exploded"), "Outra.")).toBe(
+      "Outra."
+    )
+  })
 })
 
 describe("hasWholesale", () => {
