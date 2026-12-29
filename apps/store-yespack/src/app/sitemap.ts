@@ -6,6 +6,7 @@ import type { MetadataRoute } from "next"
 const STATIC_PATHS = [
   "",
   "/produtos",
+  "/atacado",
   "/personalizadas",
   "/sobre",
   "/politicas/privacidade",

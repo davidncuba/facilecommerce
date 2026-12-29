@@ -27,7 +27,7 @@ Fases: 1 base, 2 catálogo e UX, 3 checkout e logística, 4 FacilWork, 5 infra e
 | Módulos Redis condicionais (`src/lib/config/modules.ts`) | Com `REDIS_URL`: event bus, workflow engine, locking e cache em Redis. Sem: versões em memória. |
 | Redis local na porta **6380** | A 6379 costuma estar ocupada. |
 | Testes usam módulos em memória e não usam `.env.test` | `integration-tests/test-env.js` (jest `setupFiles`) define os padrões e força `REDIS_URL=" "`, para não dividir o Redis com o `pnpm dev`. |
-| Moeda do índice de busca vem do perfil | Trocar a moeda muda o schema do índice: rodar `medusa db:migrate`. Na loja, `SEARCH_PRICE_CURRENCIES` (`src/lib/search-client.ts`) precisa bater com o perfil. |
+| Moeda do índice de busca vem do perfil | Trocar a moeda muda o schema do índice: rodar `medusa db:migrate`. |
 | Sem opções de frete no seed | Entram na Fase 3, com o Melhor Envio. |
 
 ## Dados de produto e atacado (Fase 2, parte 1)
@@ -50,12 +50,38 @@ Fluxos:
 
 Com `features.wholesale = false`, o recálculo só remove preços de faixa, a loja recebe faixas vazias, nenhuma linha do carrinho é marcada como atacado (o cupom vale) e as gravações de atacado no admin respondem 409. Como o perfil só muda com deploy ou reinício, o módulo `wholesale` roda o recálculo completo em toda subida (`__hooks.onApplicationStart`, `lib/wholesale/recalculate-on-boot.ts`, 3 tentativas, falha só vai para o log): desligar o atacado apaga as faixas gravadas e religá-lo as recria.
 
+## Loja e Personalizadas (Fase 2, parte 2)
+
+Plano: [`superpowers/plans/2026-12-29-fase-2b-paginas-loja.md`](superpowers/plans/2026-12-29-fase-2b-paginas-loja.md).
+
+**Loja** (`apps/store-yespack/src`):
+
+| Onde | O quê |
+|---|---|
+| `app/(loja)/` | rotas em português, sem país na URL: `/`, `/produtos`, `/categoria/[slug]`, `/produto/[slug]`, `/carrinho`, `/atacado`, `/personalizadas`, `/sobre`, `/politicas/[slug]` |
+| `app/[countryCode]/` | checkout, pedido e conta do starter, em `/br/...` até a Fase 3 |
+| `modules/yespack/` | telas da loja (home, catálogo, produto, carrinho, atacado, orçamento, institucional, cabeçalho e rodapé), com os componentes de `packages/ui` |
+| `lib/yespack/` | região fixa (`region-constants.ts`), leitura de faixas e especificações, regras de quantidade e estoque, mensagens do carrinho, envio do orçamento, redirects |
+| `content/` | textos `[FICTÍCIO]` de Sobre, Políticas e diferenciais |
+
+- **Região fixa:** Brasil, `pt-BR`, BRL. O `middleware.ts` responde com 308 aos endereços antigos do starter (`/br/store`, `/br/products/...`, `/br/cart`, `/cart`...) e põe `/br` na frente de checkout, pedido e conta.
+- **Preço:** o servidor decide. A página do produto mostra uma estimativa pela faixa; o carrinho mostra o que o Medusa cobrou. Mínimo, múltiplo e estoque limitam o seletor, e as mensagens de quantidade são as do backend.
+- **Cache:** leituras de catálogo, atacado e especificações revalidam em 5 minutos (`lib/yespack/cache.ts`).
+- **Atacado desligado** (`features.wholesale = false`): as faixas vêm vazias e a loja não mostra nada de atacado; `/atacado` só oferece o orçamento.
+- **Removido do starter:** UCP (`/ucp`, `/.well-known/ucp`), `/buy`, `/llms.txt`, as rotas `cart/add` e `cart/resume` (só os agentes da UCP usavam), Adyen, busca (InstantSearch), seletores de país e idioma do cabeçalho e o aviso de onboarding. O checkout continua com Stripe e pagamento manual.
+
+**Personalizadas** (módulo `customQuote`, `apps/backend/src/modules/custom-quote`):
+
+- Modelo `custom_quote`: nome, telefone, e-mail, empresa, finalidade, medida aproximada, quantidade, com marca, data desejada, mensagem e status (`novo`, `em_contato`, `fechado`, `perdido`). Validação em `validation.ts`; gravação por workflows (`workflows/custom-quote`).
+- `POST /store/custom-quotes`: a loja envia pelo servidor (server action em `lib/yespack/quote.ts`) e repassa o IP do cliente em `x-forwarded-for`. Limite de 5 envios por IP a cada 10 minutos (`lib/rate-limit.ts`), no Redis do projeto quando há `REDIS_URL` e em memória quando não há; se o Redis falhar, o envio passa. Campo isca (`website`) preenchido responde sucesso sem gravar.
+- Admin: página **Personalizadas** (`admin/routes/custom-quotes`) lista os pedidos e troca o status (`GET /admin/custom-quotes`, `POST /admin/custom-quotes/:id`).
+
 ## Desvios do starter
 
 - `apps/storefront` renomeado para `apps/store-yespack`; pacotes `@facilecommerce/*`.
 - Seed original (região europeia) substituído pelo seed por perfil: Brasil, BRL, `pt-BR`, catálogo fictício marcado `[FICTÍCIO]`.
 - Workflow `update.yaml` (auto-atualização do starter) removido.
-- Lint: três regras rebaixadas para aviso em dois arquivos da loja que já chegam com erros do starter (`src/lib/data/cart.ts` e `src/modules/layout/components/language-select/index.tsx`), até serem corrigidos.
+- Lint: três regras rebaixadas para aviso em `src/lib/data/cart.ts`, que já chega com erros do starter, até ser corrigido.
 
 ## CI
 

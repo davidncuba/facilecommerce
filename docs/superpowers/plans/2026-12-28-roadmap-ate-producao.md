@@ -27,22 +27,22 @@ Legenda: 🛑 = ponto que exige aprovação/insumo do responsável antes de segu
 - Busca e filtros (categoria, medida, material, cor, visor); SEO (metadata, canonical, sitemap, robots, JSON-LD Product/Offer); imagens otimizadas.
 **Feito:** identidade visual e design system (`packages/ui`, logo em vetor, manual em `docs/brand/`, loja no Tailwind 4 com tema, fontes, cabeçalho e rodapé). Ver `docs/superpowers/plans/2026-12-28-identidade-visual.md`.
 **Herdado da identidade visual (resolver nas páginas da Fase 2):**
-- `ProductCard`: trocar `<a>`/`<img>` por Next `Link`/`Image` (prop `linkComponent` ou `asChild`) e mostrar o placeholder quando a imagem falhar (`onError`).
-- `WholesaleProgress`: não renderizar nada quando todas as faixas têm o mesmo preço. Hoje diz "melhor preço de atacado" sem desconto real.
-- `QuantitySelector` com carrinho assíncrono: estado pendente ou desabilitado para não voltar ao valor antigo nem repetir cliques.
+- ~~`ProductCard`: trocar `<a>`/`<img>` por Next `Link`/`Image` (prop `linkComponent` ou `asChild`) e mostrar o placeholder quando a imagem falhar (`onError`).~~ Resolvido na parte 2.
+- ~~`WholesaleProgress`: não renderizar nada quando todas as faixas têm o mesmo preço. Hoje diz "melhor preço de atacado" sem desconto real.~~ Resolvido na parte 2.
+- ~~`QuantitySelector` com carrinho assíncrono: estado pendente ou desabilitado para não voltar ao valor antigo nem repetir cliques.~~ Resolvido na parte 2.
 - `Button`: o estado `aria-invalid` não aparece nas variantes primary e destructive.
 - Link (`text-ring`) só sobre fundos brancos ou `muted`. Sobre `secondary`/`accent` o contraste é ~4,25:1: criar token de link mais escuro se precisar.
-- Sonner: `{...props}` sobrescreve `style`/`className` do tema. Fazer o merge.
-- Remover as telas e os componentes do starter (country-select, language-select, `@medusajs/ui-preset` e o `@config` legado) conforme as páginas forem refeitas, e os 38 avisos de lint do starter.
-- Painel do carrinho: o deslocamento `top-[calc(100%+13px)]` é fixo e depende da altura do cabeçalho.
+- ~~Sonner: `{...props}` sobrescreve `style`/`className` do tema. Fazer o merge.~~ Resolvido na parte 2.
+- Remover as telas e os componentes do starter (country-select, language-select, `@medusajs/ui-preset` e o `@config` legado) conforme as páginas forem refeitas, e os 38 avisos de lint do starter. Parte 2: saíram os seletores de país e idioma do cabeçalho, a busca e o que sobrou sem uso; ficam o `@medusajs/ui-preset`, o `@config` e 17 avisos, nas telas de checkout, pedido e conta (Fase 3).
+- ~~Painel do carrinho: o deslocamento `top-[calc(100%+13px)]` é fixo e depende da altura do cabeçalho.~~ Resolvido na parte 2 (o cabeçalho novo não tem painel).
 - `build:brand`: tirar a limpeza única dos arquivos do starter (`rmSync`).
 - `pnpm backend:dev` (turbo) não repassa variáveis do shell (ex.: `STORE_CORS`) para subir a loja em outra porta. Documentar no README.
 **Feito:** parte 1, dados de produto e admin (módulos `product-specs` e `wholesale`, validação no carrinho, atacado contra promoções, telas do admin, seed demo, contrato `docs/contratos/produto-especificacoes.md`). Ver `docs/superpowers/plans/2026-12-28-fase-2a-produtos-admin.md`.
 **Herdado da parte 1 (Fase 2a):**
 - **Decidido (2026-12-28): fazer na parte 3 (busca e filtros).** Quando cor ou visor são opção da variante, conferir os valores contra as listas de Atributos (spec da 2a, linha 53): validação no backend + seletor no admin. Até lá, digitar os valores iguais aos da página Atributos.
 - Loja (parte 2):
-  - Mostrar "cupom não se aplica a itens em atacado" quando um código enviado some de `cart.promotions`. O cupom não volta sozinho se a quantidade cair abaixo da faixa.
-  - O selo de atacado vem de `metadata.wholesale_tier_min_quantity` da linha.
+  - ~~Mostrar "cupom não se aplica a itens em atacado" quando um código enviado some de `cart.promotions`. O cupom não volta sozinho se a quantidade cair abaixo da faixa.~~ Resolvido na parte 2.
+  - ~~O selo de atacado vem de `metadata.wholesale_tier_min_quantity` da linha.~~ Resolvido na parte 2.
 - Admin:
   - Confirmar antes de salvar a lista de faixas vazia (apaga todos os preços de atacado).
   - Mostrar erro quando a consulta de faixas ou sobrescritas falha (hoje fica em branco).
@@ -73,6 +73,7 @@ Legenda: 🛑 = ponto que exige aprovação/insumo do responsável antes de segu
   - SKU novo em produto existente (variante nova?) ainda está em aberto no contrato.
   - O relatório de simulação (spec da plataforma :183) ainda diz "criado/alterado".
 - Pagamento (Fase 3): recusar a quantidade na conclusão depois de um pagamento capturado gera estorno.
+**Feito:** parte 2, páginas da loja (rotas em português com região fixa no Brasil, home, catálogo, categoria, produto com faixas e estoque, carrinho com atacado e cupom, atacado, Personalizadas com o módulo `custom-quote` e a página no admin, sobre e políticas `[FICTÍCIO]`, redirects do starter e limpeza do starter). Ver `docs/superpowers/plans/2026-12-29-fase-2b-paginas-loja.md`.
 **Antes da loja UK (Fase 7):**
 - Renomear as escalas `green`/`blue`/`neutral` do schema e da base para nomes de papel (`brand`/`info`/`neutral`).
 - Textos pt-BR fixos nos componentes compartilhados ("Faltam", "caixas", aria-labels): prop de rótulos ou i18n.

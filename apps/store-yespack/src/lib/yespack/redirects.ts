@@ -51,6 +51,12 @@ export function legacyRedirect(pathname: string): string | null {
     .split("/")
     .filter((segment) => segment !== "")
 
+  // O carrinho do starter sem país (o checkout e o retorno do pagamento ainda
+  // mandam para `/cart`).
+  if (country === "cart" && segments.length === 0) {
+    return `/carrinho${query}`
+  }
+
   if (!country || !COUNTRY.test(country)) {
     return null
   }

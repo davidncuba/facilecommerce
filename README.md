@@ -71,7 +71,7 @@ pnpm dev
 |---|---|
 | Admin | http://localhost:9000/app (usuário criado no passo 3) |
 | API | http://localhost:9000 (`/health`) |
-| Loja | http://localhost:8000/br/store |
+| Loja | http://localhost:8000 (ou 8100, veja [Problemas comuns](#problemas-comuns)) |
 
 Separadamente: `pnpm backend:dev` e `pnpm store:dev`.
 
@@ -87,11 +87,41 @@ O `seed:demo` cria exemplos `[FICTÍCIO]` (mínimo 10, múltiplo 5, faixas de 10
 
 Campos e rotas: [`docs/contratos/produto-especificacoes.md`](docs/contratos/produto-especificacoes.md).
 
+## Loja (`apps/store-yespack`)
+
+**Região fixa.** A loja vende só no Brasil, em pt-BR e BRL: o país não aparece na URL e fica em `src/lib/yespack/region-constants.ts` (`br`, `pt-BR`, `brl`).
+
+**Rotas:**
+
+| Rota | Página |
+|---|---|
+| `/` | home |
+| `/produtos` | catálogo |
+| `/categoria/[slug]` | categoria (slug = `handle` da categoria) |
+| `/produto/[slug]` | produto (slug = `handle` do produto) |
+| `/carrinho` | carrinho |
+| `/atacado` | condições de atacado (sem faixas quando `features.wholesale` está desligada) |
+| `/personalizadas` | formulário de orçamento de caixa personalizada |
+| `/sobre` | sobre a empresa |
+| `/politicas/[slug]` | `privacidade`, `entregas`, `trocas` e `condicoes` |
+
+Checkout, pedido e conta continuam com o país na URL (`/br/checkout`, `/br/order/...`, `/br/account`) até a Fase 3. Os endereços antigos do starter (`/br/store`, `/br/products/...`, `/br/cart`, `/cart`...) redirecionam com 308 para as rotas novas (`src/lib/yespack/redirects.ts`, aplicado no `src/middleware.ts`).
+
+O catálogo (produtos, categorias, atacado e especificações) fica em cache por 5 minutos: o que muda no admin chega à loja nesse prazo. Os textos de Sobre, Políticas e diferenciais (`src/content/`) são `[FICTÍCIO]`.
+
+**Testes** (Vitest, `src/**/*.test.{ts,tsx}`):
+
+```bash
+pnpm --filter @facilecommerce/store-yespack test
+pnpm --filter @facilecommerce/ui test        # componentes de packages/ui
+```
+
 ## Verificações e testes
 
 | Comando (na raiz) | O que faz |
 |---|---|
 | `pnpm lint` | lint do backend e da loja |
+| `pnpm test` | testes da loja e do `packages/ui` (Vitest) |
 | `pnpm typecheck` | TypeScript; no backend são duas passadas, porque `src/admin` (Vite) tem `tsconfig.json` próprio |
 | `pnpm --filter @facilecommerce/backend test:unit` | testes unitários |
 | `pnpm --filter @facilecommerce/backend test:integration:http` | integração HTTP (precisa do Postgres no ar) |
@@ -115,11 +145,18 @@ O CI (`.github/workflows/ci.yml`) roda lint, typecheck, testes e os dois builds 
 apps/
   backend/         Medusa: um código para todas as lojas
     src/lib/         configuração (env), perfil de loja e seed
-    src/modules/     módulos próprios (product-specs, wholesale)
+    src/modules/     módulos próprios (product-specs, wholesale, custom-quote)
     src/workflows/   regras de negócio e hooks de carrinho
     src/admin/       extensões do admin
     src/search/      índice de busca de produtos
   store-yespack/   loja Next.js da Yespack
+    src/app/(loja)/          rotas da loja em português
+    src/app/[countryCode]/   checkout, pedido e conta do starter (até a Fase 3)
+    src/modules/yespack/     telas da loja (home, catálogo, produto, carrinho...)
+    src/lib/yespack/         região fixa, atacado, regras de quantidade, redirects
+    src/content/             textos de Sobre, Políticas e diferenciais
+packages/
+  ui/              design system (shadcn, tema e componentes da Yespack)
 stores/
   yespack/         profile.json (região, moeda, canal...) e .env.example
 infra/docker/      Postgres e Redis para desenvolvimento
@@ -136,9 +173,9 @@ O procedimento automatizado é da Fase 5. Hoje, à mão:
 2. **Ambiente:** copie `stores/yespack/.env.example` para `stores/<slug>/.env.example`; troque `STORE_SLUG`, `STORE_PROFILE_PATH`, o banco em `DATABASE_URL`, o número do banco no `REDIS_URL` (ex.: `/1`) e os segredos.
 3. **Banco:** `docker compose -f infra/docker/compose.dev.yml exec postgres createdb -U fc fc_<slug>`.
 4. **Instância:** `cp stores/<slug>/.env.example apps/backend/.env` e repita o passo 3 da primeira execução. O backend lê um `.env` por vez.
-5. **Frontend:** um app próprio em `apps/store-<slug>` (pode partir de `store-yespack`), com nome de pacote próprio, a chave da loja no `.env.local`, `NEXT_PUBLIC_DEFAULT_REGION` do país e `SEARCH_PRICE_CURRENCIES` em `src/lib/search-client.ts` igual à moeda do perfil.
+5. **Frontend:** um app próprio em `apps/store-<slug>` (pode partir de `store-yespack`), com nome de pacote próprio, a chave da loja no `.env.local` e o país, o locale e a moeda do perfil em `src/lib/yespack/region-constants.ts`.
 
-**Trocar a moeda de uma loja** exige rodar `pnpm medusa db:migrate` de novo (o índice de busca muda) e ajustar `SEARCH_PRICE_CURRENCIES`. O seed não converte região nem preços que já existem; em desenvolvimento, o mais simples é começar com um banco novo.
+**Trocar a moeda de uma loja** exige rodar `pnpm medusa db:migrate` de novo (o índice de busca muda) e ajustar `STORE_CURRENCY` na loja. O seed não converte região nem preços que já existem; em desenvolvimento, o mais simples é começar com um banco novo.
 
 ## Produção
 
@@ -148,7 +185,7 @@ O deploy é da Fase 5. Já vale: defina `NODE_ENV=production` (sem isso o backen
 
 **Porta 6379 ocupada.** Por isso o Redis do projeto usa a **6380** (`REDIS_URL=redis://localhost:6380/0`). Se a 5432 ou a 6380 estiverem ocupadas, pare o outro serviço ou mude a porta em `infra/docker/compose.dev.yml` e no `.env`.
 
-**Porta 8000 ocupada** (a loja não sobe). Suba a loja em outra porta:
+**Porta 8000 ocupada** (a loja não sobe). No ambiente local atual a 8000 é de outro serviço e a loja roda na **8100**:
 
 ```bash
 pnpm backend:dev

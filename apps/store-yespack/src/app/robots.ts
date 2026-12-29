@@ -10,11 +10,9 @@ export default async function robots(): Promise<MetadataRoute.Robots> {
       allow: "/",
       disallow: [
         "/carrinho",
-        "/*/cart",
         "/*/checkout",
         "/*/account",
         "/*/order/",
-        "/buy/",
       ],
     },
     sitemap: `${origin}/sitemap.xml`,

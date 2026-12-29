@@ -6,9 +6,6 @@ const fetchMock = vi.fn()
 vi.mock("next/headers", () => ({
   headers: () => requestHeaders(),
 }))
-vi.mock("@lib/util/get-locale-header", () => ({
-  getLocaleHeader: async () => ({ "x-medusa-locale": null }),
-}))
 
 vi.stubEnv("NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY", "pk_teste")
 vi.stubGlobal("fetch", fetchMock)

@@ -8,8 +8,7 @@ import { loadStoreProfile } from "../../lib/store-profile";
  * The currencies the index holds prices in: the store profile's one. Each gets
  * its own set of price fields. A change is a schema change: run
  * `medusa db:migrate` (it runs the search migration step) to build the new
- * index version, which the next boot fills. Keep in sync with the
- * storefront's `SEARCH_PRICE_CURRENCIES`.
+ * index version, which the next boot fills.
  */
 export const priceCurrencies = (profilePath: string): string[] => [
   loadStoreProfile(profilePath).currency,

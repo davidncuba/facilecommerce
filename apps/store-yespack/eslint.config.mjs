@@ -19,14 +19,11 @@ export default defineConfig([
       ],
     },
   },
-  // dtc-starter@2d111f3 ships lint errors in these two files. These 3 rules are
-  // downgraded to warnings for both whole files (new code in them included),
+  // dtc-starter@2d111f3 ships lint errors in this file. These 3 rules are
+  // downgraded to warnings for the whole file (new code in it included),
   // pending real fixes.
   {
-    files: [
-      "src/lib/data/cart.ts",
-      "src/modules/layout/components/language-select/index.tsx",
-    ],
+    files: ["src/lib/data/cart.ts"],
     rules: {
       "@typescript-eslint/no-unused-vars": "warn",
       "@typescript-eslint/no-explicit-any": "warn",

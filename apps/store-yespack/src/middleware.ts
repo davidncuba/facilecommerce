@@ -4,8 +4,8 @@ import { legacyRedirect } from "@lib/yespack/redirects"
 import { STORE_COUNTRY } from "@lib/yespack/region-constants"
 
 // Rotas do starter que continuam com país na URL até a Fase 3 (checkout,
-// pedido, conta e as rotas de carrinho usadas pelo checkout e por agentes).
-const COUNTRY_SECTIONS = new Set(["checkout", "order", "account", "cart"])
+// pedido e conta).
+const COUNTRY_SECTIONS = new Set(["checkout", "order", "account"])
 
 const COUNTRY = /^[a-z]{2}$/i
 
@@ -68,6 +68,6 @@ export async function middleware(request: NextRequest) {
 
 export const config = {
   matcher: [
-    "/((?!api/|ucp/|buy/|\\.well-known/|_next/static|_next/image|favicon.ico|images/|assets/|.*\\.(?:png|svg|jpg|jpeg|gif|webp)$).*)",
+    "/((?!api/|\\.well-known/|_next/static|_next/image|favicon.ico|images/|assets/|.*\\.(?:png|svg|jpg|jpeg|gif|webp)$).*)",
   ],
 }

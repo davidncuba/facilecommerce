@@ -104,7 +104,6 @@ jobs:
       - name: Build da loja (com o backend no ar)
         env:
           NEXT_PUBLIC_MEDUSA_BACKEND_URL: http://localhost:9000
-          NEXT_PUBLIC_DEFAULT_REGION: br
           NEXT_PUBLIC_BASE_URL: http://localhost:8000
         run: |
           set -euo pipefail

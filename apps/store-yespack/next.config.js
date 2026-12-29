@@ -15,14 +15,6 @@ const nextConfig = {
   reactStrictMode: true,
   // @facilecommerce/ui exporta o código-fonte (TSX), sem build próprio.
   transpilePackages: ["@facilecommerce/ui"],
-  async headers() {
-    return [
-      {
-        source: "/:path*",
-        headers: [{ key: "Link", value: '</.well-known/ucp>; rel="ucp"' }],
-      },
-    ]
-  },
   logging: {
     fetches: {
       fullUrl: true,
