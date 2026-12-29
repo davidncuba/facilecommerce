@@ -98,22 +98,25 @@ export async function resolveProductIds(
         (row) => [row.product_id],
         deleted,
       );
+    // Options are many-to-many with products since 2.16, through a pivot that
+    // also says which of the option's values each product links.
     case "product-option":
       return relatedProductIds(
         query,
         "product_option",
-        ["product_id"],
+        ["products.id"],
         ids,
-        (row) => [row.product_id],
+        (row) => (row.products ?? []).map((product: any) => product?.id),
         deleted,
       );
     case "product-option-value":
       return relatedProductIds(
         query,
         "product_option_value",
-        ["option.product_id"],
+        ["product_options.product_id"],
         ids,
-        (row) => [row.option?.product_id],
+        (row) =>
+          (row.product_options ?? []).map((link: any) => link?.product_id),
         deleted,
       );
     case "product-tag":

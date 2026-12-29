@@ -270,5 +270,65 @@ medusaIntegrationTestRunner({
         expect(await titles({})).toEqual(["P1", "P2", "P3"])
       })
     })
+
+    describe("opção compartilhada", () => {
+      it("reindexa os produtos ao trocar o valor da opção", async () => {
+        const container = getContainer()
+        const seeded = await seedStore(container, profile)
+        const store = { headers: { "x-publishable-api-key": seeded.publishableKey } }
+        await container.resolve(Modules.SEARCH).reindex({ index: "product" })
+        const user = await container
+          .resolve(Modules.USER)
+          .createUsers({ email: "admin@example.com" })
+        const token = generateJwtToken(
+          { actor_id: user.id, actor_type: "user" },
+          { secret: process.env.JWT_SECRET, expiresIn: "1d" }
+        )
+        const admin = { headers: { authorization: `Bearer ${token}` } }
+
+        // Opção global (não exclusiva), ligada ao produto por id.
+        const [option] = await container
+          .resolve(Modules.PRODUCT)
+          .createProductOptions([{ title: "Tamanho", values: ["Pequeno"] }])
+        await createProductsWorkflow(container).run({
+          input: {
+            products: [
+              {
+                title: "Caixa compartilhada",
+                status: ProductStatus.PUBLISHED,
+                options: [{ id: option.id }],
+                sales_channels: [{ id: seeded.salesChannelId }],
+                variants: [{ title: "Pequeno", options: { Tamanho: "Pequeno" }, prices: [] }],
+              },
+            ],
+          },
+        })
+
+        const titles = async (value: string) =>
+          (
+            await api.post(
+              "/store/search",
+              { entity: "product", filters: { option_values: { $in: [value] } } },
+              store
+            )
+          ).data.results[0].hits.map((hit: { document: { title: string } }) => hit.document.title)
+        await eventually(
+          () => titles("Tamanho:Pequeno"),
+          (found) => expect(found).toEqual(["Caixa compartilhada"])
+        )
+
+        const res = await api.post(
+          `/admin/product-options/${option.id}/values/${option.values[0].id}`,
+          { value: "Gigante" },
+          admin
+        )
+        expect(res.status).toBe(200)
+        await eventually(
+          () => titles("Tamanho:Gigante"),
+          (found) => expect(found).toEqual(["Caixa compartilhada"])
+        )
+        expect(await titles("Tamanho:Pequeno")).toEqual([])
+      })
+    })
   },
 })
