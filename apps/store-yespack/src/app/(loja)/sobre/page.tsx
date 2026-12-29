@@ -9,6 +9,7 @@ import { SOBRE } from "../../../content/sobre"
 export const metadata: Metadata = {
   title: SOBRE.title,
   description: "Fabricação própria, história e contato da Yespack.",
+  alternates: { canonical: "/sobre" },
 }
 
 export default function SobrePage() {

@@ -10,6 +10,8 @@ export default async function robots(): Promise<MetadataRoute.Robots> {
       allow: "/",
       disallow: [
         "/carrinho",
+        // páginas de busca (`?q=`), em qualquer posição da query
+        "/produtos?*q=",
         "/*/checkout",
         "/*/account",
         "/*/order/",

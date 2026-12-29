@@ -6,6 +6,7 @@ export const metadata: Metadata = {
   title: "Personalizadas",
   description:
     "Peça um orçamento de caixas personalizadas Yespack, com a sua marca ou na medida que você precisa.",
+  alternates: { canonical: "/personalizadas" },
 }
 
 export default function PersonalizadasPage() {

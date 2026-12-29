@@ -29,21 +29,33 @@ async function listAll<T>(fetchPage: (offset: number) => Promise<Page<T>>) {
   }
 }
 
-type Entry = { handle?: string | null; updated_at?: string | Date | null }
+type Entry = {
+  handle?: string | null
+  updated_at?: string | Date | null
+  status?: string | null
+  is_active?: boolean | null
+  is_internal?: boolean | null
+}
+
+// A API da loja já devolve só produtos publicados e categorias ativas e
+// públicas; o filtro daqui garante isso no sitemap. A categoria não traz
+// `is_active` na API da loja: só sai a que vier marcada como oculta.
+const isPublished = (product: Entry) =>
+  !product.status || product.status === "published"
+const isVisibleCategory = (category: Entry) =>
+  category.is_active !== false && category.is_internal !== true
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const query = { fields: "handle,updated_at", limit: PAGE_SIZE }
-
   const [origin, products, categories] = await Promise.all([
     getSiteOrigin(),
     listAll<Entry>((offset) =>
       sdk.store.product
-        .list({ ...query, offset })
+        .list({ fields: "handle,updated_at,status", limit: PAGE_SIZE, offset })
         .then((res) => ({ items: res.products, count: res.count }))
     ),
     listAll<Entry>((offset) =>
       sdk.store.category
-        .list({ ...query, offset })
+        .list({ fields: "handle,updated_at", limit: PAGE_SIZE, offset })
         .then((res) => ({ items: res.product_categories, count: res.count }))
     ),
   ])
@@ -58,7 +70,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
   return [
     ...STATIC_PATHS.map((path) => ({ url: `${origin}${path}` })),
-    ...toEntries(origin, "produto", products),
-    ...toEntries(origin, "categoria", categories),
+    ...toEntries(origin, "produto", products.filter(isPublished)),
+    ...toEntries(origin, "categoria", categories.filter(isVisibleCategory)),
   ]
 }

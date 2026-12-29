@@ -21,7 +21,11 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     notFound()
   }
 
-  return { title: politica.title, description: politica.description }
+  return {
+    title: politica.title,
+    description: politica.description,
+    alternates: { canonical: `/politicas/${politica.slug}` },
+  }
 }
 
 export default async function PoliticaPage({ params }: Props) {

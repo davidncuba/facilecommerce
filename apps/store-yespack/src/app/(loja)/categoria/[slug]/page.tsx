@@ -2,7 +2,11 @@ import { Metadata } from "next"
 import { notFound } from "next/navigation"
 
 import { getCategoryByHandle } from "@lib/data/categories"
+import { getBaseURL } from "@lib/util/env"
 import { parseCatalogParams } from "@lib/yespack/search/params"
+import { catalogIndexing } from "@lib/yespack/seo/catalog-metadata"
+import { breadcrumbJsonLd } from "@lib/yespack/seo/json-ld"
+import JsonLd from "@lib/yespack/seo/json-ld-script"
 import { loadFilteredCatalog } from "@modules/yespack/catalog/catalog-page"
 import CatalogView from "@modules/yespack/catalog/catalog-view"
 
@@ -22,7 +26,13 @@ export async function generateMetadata(props: Props): Promise<Metadata> {
 
   return {
     title: category.name,
-    description: category.description || undefined,
+    description:
+      category.description ||
+      `${category.name}: embalagens Yespack para docinhos, ovos de colher e presentes.`,
+    ...catalogIndexing(
+      `/categoria/${category.handle}`,
+      parseCatalogParams(await props.searchParams)
+    ),
   }
 }
 
@@ -44,13 +54,26 @@ export default async function CategoriaPage(props: Props) {
     notFound()
   }
 
+  const origin = getBaseURL().replace(/\/$/, "")
+
   return (
-    <CatalogView
-      title={category.name}
-      description={category.description}
-      basePath={`/categoria/${category.handle}`}
-      result={result}
-      hideCategory
-    />
+    <>
+      <JsonLd
+        data={breadcrumbJsonLd([
+          { name: "Início", url: `${origin}/` },
+          {
+            name: category.name,
+            url: `${origin}/categoria/${category.handle}`,
+          },
+        ])}
+      />
+      <CatalogView
+        title={category.name}
+        description={category.description}
+        basePath={`/categoria/${category.handle}`}
+        result={result}
+        hideCategory
+      />
+    </>
   )
 }

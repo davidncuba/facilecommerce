@@ -4,10 +4,15 @@ import { cache } from "react"
 
 import { retrieveCart } from "@lib/data/cart"
 import { listProducts } from "@lib/data/products"
+import { getBaseURL } from "@lib/util/env"
+import { isSoldOut } from "@lib/yespack/quantity"
 import { STORE_COUNTRY } from "@lib/yespack/region-constants"
+import { breadcrumbJsonLd, productJsonLd } from "@lib/yespack/seo/json-ld"
+import JsonLd from "@lib/yespack/seo/json-ld-script"
 import { getProductSpecs, type VariantSpecView } from "@lib/yespack/specs"
 import { quantityInCart, variantAvailable } from "@lib/yespack/stock"
 import { getVariantStock } from "@lib/yespack/variant-stock"
+import { STORE_NAME } from "@lib/yespack/store-constants"
 import { getVariantTiers } from "@lib/yespack/wholesale"
 import { basePrice } from "@modules/yespack/catalog/product-card-data"
 import BuyBox from "@modules/yespack/product/buy-box"
@@ -18,13 +23,17 @@ import { HttpTypes } from "@medusajs/types"
 
 type Props = { params: Promise<{ slug: string }> }
 
+// Os campos de `listProducts` mais as categorias, para o caminho de migalhas.
+const PRODUCT_FIELDS =
+  "*variants.calculated_price,+variants.inventory_quantity,*variants.images,*variants.options,+metadata,+tags,*categories"
+
 const findProduct = cache(
   async (handle: string): Promise<HttpTypes.StoreProduct | null> => {
     const {
       response: { products },
     } = await listProducts({
       countryCode: STORE_COUNTRY,
-      queryParams: { handle, limit: 1 },
+      queryParams: { handle, limit: 1, fields: PRODUCT_FIELDS },
     })
 
     return products[0] ?? null
@@ -79,10 +88,86 @@ export async function generateMetadata(props: Props): Promise<Metadata> {
     return {}
   }
 
+  // Sem foto do produto, a imagem da loja (`app/opengraph-image.png`): o
+  // `openGraph` daqui substitui o herdado, imagem incluída.
+  const image = galleryImages(product)[0]?.url ?? "/opengraph-image.png"
+  const description =
+    product.subtitle ||
+    product.description ||
+    `${product.title}: embalagem Yespack para docinhos, ovos de colher e presentes.`
+  const path = `/produto/${product.handle}`
+
   return {
     title: product.title,
-    description: product.subtitle || product.description || undefined,
+    description,
+    alternates: { canonical: path },
+    openGraph: {
+      title: product.title,
+      description,
+      url: path,
+      siteName: STORE_NAME,
+      images: [image],
+    },
+    twitter: {
+      card: "summary_large_image",
+      title: product.title,
+      description,
+      images: [image],
+    },
   }
+}
+
+const origin = () => getBaseURL().replace(/\/$/, "")
+
+/**
+ * Dados estruturados com os mesmos números da página: o preço base das
+ * variantes que estão à venda e o estoque que decide o "Esgotado" (sem
+ * descontar o carrinho de quem visita).
+ */
+const productStructuredData = (
+  product: HttpTypes.StoreProduct,
+  variants: BuyVariant[]
+) => {
+  const url = `${origin()}/produto/${product.handle}`
+  const category = product.categories?.find((item) => item.handle)
+  // SKU só quando há uma variante à venda: o produto não tem SKU próprio.
+  const sku =
+    variants.length === 1
+      ? product.variants?.find((variant) => variant.id === variants[0].id)?.sku
+      : null
+
+  return [
+    productJsonLd({
+      name: product.title,
+      description: product.description || product.subtitle,
+      images: galleryImages(product).map((image) => image.url),
+      url,
+      sku,
+      brand: STORE_NAME,
+      prices: variants.map((variant) => variant.price),
+      currency: "BRL",
+      inStock: variants.some(
+        (variant) =>
+          !isSoldOut(
+            variant.available,
+            variant.spec?.minQuantity ?? 1,
+            variant.spec?.stepQuantity ?? 1
+          )
+      ),
+    }),
+    breadcrumbJsonLd([
+      { name: "Início", url: `${origin()}/` },
+      ...(category
+        ? [
+            {
+              name: category.name,
+              url: `${origin()}/categoria/${category.handle}`,
+            },
+          ]
+        : []),
+      { name: product.title, url },
+    ]),
+  ]
 }
 
 export default async function ProdutoPage(props: Props) {
@@ -129,9 +214,14 @@ export default async function ProdutoPage(props: Props) {
   }
 
   return (
-    <div className="content-container grid gap-8 py-6 lg:grid-cols-2 lg:gap-12 lg:py-10">
-      <Gallery images={galleryImages(product)} />
-      <BuyBox title={product.title} variants={variants} />
-    </div>
+    <>
+      {productStructuredData(product, variants).map((data, index) => (
+        <JsonLd key={index} data={data} />
+      ))}
+      <div className="content-container grid gap-8 py-6 lg:grid-cols-2 lg:gap-12 lg:py-10">
+        <Gallery images={galleryImages(product)} />
+        <BuyBox title={product.title} variants={variants} />
+      </div>
+    </>
   )
 }

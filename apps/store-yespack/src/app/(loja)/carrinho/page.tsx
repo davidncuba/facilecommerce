@@ -19,6 +19,8 @@ import { withBaseTier } from "@modules/yespack/product/buy-state"
 
 export const metadata: Metadata = {
   title: "Carrinho",
+  description: "Os produtos que você escolheu na Yespack.",
+  alternates: { canonical: "/carrinho" },
   robots: { index: false },
 }
 

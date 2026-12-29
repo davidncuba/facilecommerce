@@ -1,5 +1,9 @@
 import { Metadata } from "next"
 
+import { getBaseURL } from "@lib/util/env"
+import { organizationJsonLd, websiteJsonLd } from "@lib/yespack/seo/json-ld"
+import JsonLd from "@lib/yespack/seo/json-ld-script"
+import { STORE_NAME } from "@lib/yespack/store-constants"
 import { isWholesaleEnabled } from "@lib/yespack/wholesale"
 import HomeContent from "@modules/yespack/home/home-content"
 import { loadHome } from "@modules/yespack/home/load-home"
@@ -11,13 +15,23 @@ export async function generateMetadata(): Promise<Metadata> {
   const wholesale = await isWholesaleEnabled()
 
   return {
-    title: "Yespack | Embalagens que valorizam o seu produto",
+    // O modelo do título do layout não vale para a página do mesmo segmento.
+    title: `${STORE_NAME} | Embalagens que valorizam o seu produto`,
     description: wholesale
       ? `${DESCRIPTION} Desconto no atacado.`
       : DESCRIPTION,
+    alternates: { canonical: "/" },
   }
 }
 
 export default async function HomePage() {
-  return <HomeContent data={await loadHome()} />
+  const origin = getBaseURL().replace(/\/$/, "")
+
+  return (
+    <>
+      <JsonLd data={organizationJsonLd({ name: STORE_NAME, origin })} />
+      <JsonLd data={websiteJsonLd(origin)} />
+      <HomeContent data={await loadHome()} />
+    </>
+  )
 }

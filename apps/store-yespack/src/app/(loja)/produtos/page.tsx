@@ -2,17 +2,26 @@ import { Metadata } from "next"
 import { notFound } from "next/navigation"
 
 import { parseCatalogParams } from "@lib/yespack/search/params"
+import { catalogIndexing } from "@lib/yespack/seo/catalog-metadata"
 import { loadFilteredCatalog } from "@modules/yespack/catalog/catalog-page"
 import CatalogView from "@modules/yespack/catalog/catalog-view"
 
-export const metadata: Metadata = {
-  title: "Todos os produtos",
-  description: "Embalagens Yespack para docinhos, ovos de colher e presentes.",
+type Props = {
+  searchParams: Promise<Record<string, string | string[] | undefined>>
 }
 
-export default async function ProdutosPage(props: {
-  searchParams: Promise<Record<string, string | string[] | undefined>>
-}) {
+export async function generateMetadata(props: Props): Promise<Metadata> {
+  const filters = parseCatalogParams(await props.searchParams)
+
+  return {
+    title: filters.q ? `Resultados para "${filters.q}"` : "Todos os produtos",
+    description:
+      "Embalagens Yespack para docinhos, ovos de colher e presentes.",
+    ...catalogIndexing("/produtos", filters),
+  }
+}
+
+export default async function ProdutosPage(props: Props) {
   const filters = parseCatalogParams(await props.searchParams)
   const result = await loadFilteredCatalog(filters, {})
 

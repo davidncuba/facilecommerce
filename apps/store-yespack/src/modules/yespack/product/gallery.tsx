@@ -39,7 +39,9 @@ export default function Gallery({ images }: { images: GalleryImage[] }) {
         alt={current.alt}
         width={900}
         height={900}
-        priority
+        // só a primeira foto entra antes (a imagem principal da página);
+        // `preload` é o nome novo do `priority`, obsoleto no Next 16
+        preload={current === shown[0]}
         sizes="(min-width: 1024px) 50vw, 100vw"
         onError={() => setFailed((list) => [...list, current.url])}
         className="aspect-square w-full rounded-lg bg-muted object-cover"
