@@ -9,7 +9,7 @@ export type FakeCall = {
   idempotencyKey?: string
 }
 
-type Failure = { method: string; status: number; times: number }
+type Failure = { method: string; status: number; times: number; skip: number }
 
 const PORT = 9877
 
@@ -56,7 +56,9 @@ export class FakeMercadoPago {
       }
 
       const failure = this.failures.find((f) => f.method === method && f.times > 0)
-      if (failure) {
+      if (failure && failure.skip > 0) {
+        failure.skip--
+      } else if (failure) {
         failure.times--
         return send(failure.status, { code: "fake_failure" })
       }
@@ -110,9 +112,12 @@ export class FakeMercadoPago {
     this.failures = []
   }
 
-  /** As próximas `times` chamadas com `method` devolvem `status`. */
-  fail(method: "GET" | "POST", status: number, times = Infinity): void {
-    this.failures.push({ method, status, times })
+  /**
+   * As próximas `times` chamadas com `method` devolvem `status`, depois de
+   * deixar passar as `skip` primeiras.
+   */
+  fail(method: "GET" | "POST", status: number, times = Infinity, skip = 0): void {
+    this.failures.push({ method, status, times, skip })
   }
 
   /** Uma Order criada fora da loja (para testes de adoção). */

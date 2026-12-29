@@ -30,9 +30,10 @@ type Query = Omit<RemoteQueryFunction, symbol>
 const since = () => new Date(Date.now() - WINDOW_MS)
 
 /**
- * Sessões do MP recentes de carrinhos ainda não concluídos. Além das
- * pendentes, entram as autorizadas cujo Payment o core cancelou numa
- * conclusão que falhou: a Order continua paga e o pedido ainda pode nascer.
+ * Sessões do MP recentes de carrinhos ainda não concluídos e fora de
+ * "Pagamentos sem pedido". Além das pendentes, entram as autorizadas cujo
+ * Payment o core cancelou numa conclusão que falhou: a Order continua paga e
+ * o pedido ainda pode nascer.
  */
 async function openCartWork(query: Query): Promise<Work[]> {
   const { data: sessions } = await query.graph({
@@ -69,10 +70,16 @@ async function openCartWork(query: Query): Promise<Work[]> {
   )
   const { data: openCarts } = await query.graph({
     entity: "cart",
-    fields: ["id"],
+    fields: ["id", "metadata"],
     filters: { id: [...new Set(cartByCollection.values())], completed_at: null },
   })
-  const open = new Set((openCarts as { id: string }[]).map((cart) => cart.id))
+  // Um carrinho já em "Pagamentos sem pedido" não é tentado de novo a cada
+  // rodada: a nova tentativa vem do webhook repetido ou do dono.
+  const open = new Set(
+    (openCarts as { id: string; metadata?: Record<string, unknown> | null }[])
+      .filter((cart) => !cart.metadata?.payment_received)
+      .map((cart) => cart.id)
+  )
 
   return candidates.flatMap((session) => {
     const cartId = cartByCollection.get(session.payment_collection_id)

@@ -7,6 +7,13 @@ export type MpPayment = {
   status_detail: string
 }
 
+export type MpRefund = {
+  id: string
+  transaction_id?: string
+  amount: string
+  status?: string
+}
+
 export type MpOrder = {
   id: string
   status: string
@@ -15,7 +22,7 @@ export type MpOrder = {
   total_amount: string
   total_paid_amount?: string
   checkout_url?: string
-  transactions?: { payments?: MpPayment[] }
+  transactions?: { payments?: MpPayment[]; refunds?: MpRefund[] }
 }
 
 export type MpCreateOrderBody = {

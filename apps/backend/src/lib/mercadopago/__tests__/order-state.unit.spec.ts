@@ -2,6 +2,7 @@ import {
   isApproved,
   isOpen,
   paidBaseCents,
+  refundedCents,
   refundedState,
   sessionStatusFor,
   toCents,
@@ -65,6 +66,35 @@ describe("order-state", () => {
 
   it("é zero sem pagamentos", () => {
     expect(paidBaseCents(order())).toBe(0)
+  })
+
+  it("o valor reembolsado soma os reembolsos da Order", () => {
+    const partial = order({
+      status: "processed",
+      status_detail: "partially_refunded",
+      transactions: {
+        payments: [payment("100.00", "processed")],
+        refunds: [
+          { id: "REF1", transaction_id: "PAY1", amount: "20.50", status: "processed" },
+          { id: "REF2", transaction_id: "PAY1", amount: "4.50", status: "processed" },
+        ],
+      },
+    })
+
+    expect(refundedCents(partial)).toBe(2500)
+  })
+
+  it("sem a lista de reembolsos, o estorno total vale o pagamento", () => {
+    const refunded = order({
+      status: "refunded",
+      status_detail: "refunded",
+      transactions: {
+        payments: [payment("100.00", "refunded", "112.00"), payment("5.00", "failed")],
+      },
+    })
+
+    expect(refundedCents(refunded)).toBe(10000)
+    expect(refundedCents(order())).toBe(0)
   })
 
   it.each([

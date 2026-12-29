@@ -9,6 +9,7 @@ const customModules: ModuleConfig[] = [
   { resolve: "./src/modules/product-specs" },
   { resolve: "./src/modules/wholesale" },
   { resolve: "./src/modules/custom-quote" },
+  { resolve: "./src/modules/payment-incidents" },
 ]
 
 /**

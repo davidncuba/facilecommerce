@@ -40,6 +40,7 @@ import {
 } from '@medusajs/framework/utils'
 import type { IProductModuleService } from '@medusajs/framework/types'
 import { MERCADOPAGO_PROVIDER_ID } from '../modules/mercadopago-payment'
+import { RECEBIDO } from '../lib/mercadopago/flags'
 
 // Responde direto: o tratador de erros do Medusa troca a mensagem dos erros
 // CONFLICT (409) por um texto padrão.
@@ -91,6 +92,35 @@ async function limitMercadoPagoSync(
     return
   }
   next()
+}
+
+/**
+ * Um carrinho pago que não virou pedido ("Pagamentos sem pedido") não aceita
+ * outro pagamento, de nenhum provider: o dono entra em contato. Responde
+ * direto, como `requireWholesale`, para a mensagem chegar à loja.
+ */
+async function refuseReceivedCart(
+  req: MedusaRequest,
+  res: MedusaResponse,
+  next: MedusaNextFunction
+) {
+  try {
+    const query = req.scope.resolve(ContainerRegistrationKeys.QUERY)
+    const {
+      data: [link],
+    } = await query.graph({
+      entity: 'cart_payment_collection',
+      fields: ['cart.metadata'],
+      filters: { payment_collection_id: req.params.id },
+    })
+    if (link?.cart?.metadata?.payment_received) {
+      res.status(409).json({ type: 'conflict', message: RECEBIDO })
+      return
+    }
+    next()
+  } catch (error) {
+    next(error)
+  }
 }
 
 /**
@@ -466,7 +496,7 @@ export default defineMiddlewares({
     {
       method: ['POST'],
       matcher: '/store/payment-collections/:id/payment-sessions',
-      middlewares: [protectMercadoPagoSession],
+      middlewares: [refuseReceivedCart, protectMercadoPagoSession],
     },
     {
       method: ['POST'],

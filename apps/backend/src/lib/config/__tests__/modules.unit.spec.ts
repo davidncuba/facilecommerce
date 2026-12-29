@@ -23,6 +23,7 @@ it("sem redis registra os módulos próprios e a busca em português", () =>
     { resolve: "./src/modules/product-specs" },
     { resolve: "./src/modules/wholesale" },
     { resolve: "./src/modules/custom-quote" },
+    { resolve: "./src/modules/payment-incidents" },
     searchModule,
   ]))
 it("com redis registra a busca em português", () =>

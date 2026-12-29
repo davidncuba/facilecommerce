@@ -226,7 +226,11 @@ medusaIntegrationTestRunner({
         "warn"
       )
       const headers = signedWebhookHeaders(SECRET, mpOrderId)
-      headers["x-signature"] = headers["x-signature"].replace(/v1=\w/, "v1=0")
+      // Troca o primeiro caractere da assinatura por outro (nunca pelo mesmo).
+      headers["x-signature"] = headers["x-signature"].replace(
+        /v1=(\w)/,
+        (_, first: string) => `v1=${first === "0" ? "1" : "0"}`
+      )
 
       await deliver(mpOrderId, headers)
 
@@ -327,7 +331,7 @@ medusaIntegrationTestRunner({
       expect(fake.calls.filter((c) => c.path.endsWith("/cancel"))).toEqual([])
     })
 
-    it("failed completion refunds nothing, and the job still places the order", async () => {
+    it("failed completion refunds nothing, and a repeated webhook still places the order", async () => {
       const { cartId, collectionId, mpOrderId } = await cartWithSession()
       fake.approve(mpOrderId)
       // Falha depois da autorização: o core cancela o Payment na compensação.
@@ -353,9 +357,14 @@ medusaIntegrationTestRunner({
       expect(stale.payment?.canceled_at).toBeTruthy()
       expect(fake.moneyCalls()).toEqual([])
 
-      // A nova tentativa vem do job, que também olha as sessões autorizadas
-      // de Payment cancelado.
+      // O carrinho foi para "Pagamentos sem pedido": o job não tenta de novo a
+      // cada rodada. A nova tentativa vem do webhook repetido (ou do dono), e
+      // adota a Order numa sessão nova, porque o Payment da antiga foi cancelado.
       await reconcileMercadoPagoJob(getContainer())
+      expect(await orderIdOf(cartId)).toBeUndefined()
+      expect((await cartRecord(cartId)).metadata?.payment_received).toBeTruthy()
+
+      await deliver(mpOrderId, signedWebhookHeaders(SECRET, mpOrderId))
 
       const orderId = await orderIdOf(cartId)
       expect(orderId).toBeDefined()

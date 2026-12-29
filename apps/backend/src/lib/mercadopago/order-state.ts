@@ -48,3 +48,25 @@ export function paidBaseCents(o: MpOrder): number {
     .filter((payment) => payment.status === "processed")
     .reduce((total, payment) => total + toCents(payment.amount), 0)
 }
+
+/** Pagamentos que entraram e depois foram devolvidos ou contestados. */
+const RETURNED_PAYMENT_STATUSES = ["processed", "refunded", "charged_back"]
+
+/**
+ * Valor devolvido (ou contestado) da Order: a soma dos reembolsos dela, ou,
+ * sem essa lista, o valor-base dos pagamentos que entraram.
+ */
+export function refundedCents(o: MpOrder): number {
+  const refunds = o.transactions?.refunds ?? []
+  if (refunds.length) {
+    return refunds
+      .filter((refund) => refund.status !== "failed" && refund.status !== "rejected")
+      .reduce((total, refund) => total + toCents(refund.amount), 0)
+  }
+  if (!refundedState(o) || refundedState(o) === "partially_refunded") {
+    return 0
+  }
+  return (o.transactions?.payments ?? [])
+    .filter((payment) => RETURNED_PAYMENT_STATUSES.includes(payment.status))
+    .reduce((total, payment) => total + toCents(payment.amount), 0)
+}

@@ -20,6 +20,7 @@ import type {
   UpdatePaymentOutput,
   WebhookActionResult,
 } from "@medusajs/framework/types"
+import { createHash } from "crypto"
 import {
   AbstractPaymentProvider,
   BigNumber,
@@ -58,6 +59,19 @@ const decimal = (value: number) => (value / 100).toFixed(2)
 
 const text = (value: unknown) =>
   typeof value === "string" && value ? value : undefined
+
+/** O Mercado Pago aceita até 64 caracteres em `X-Idempotency-Key`. */
+const MAX_IDEMPOTENCY_KEY = 64
+
+/**
+ * A chave como está, ou o sha256 dela (64 caracteres hex) quando passa do
+ * limite. Continua determinística, e o carrinho segue dentro do que é hasheado.
+ */
+export function idempotencyKey(raw: string): string {
+  return raw.length <= MAX_IDEMPOTENCY_KEY
+    ? raw
+    : createHash("sha256").update(raw).digest("hex")
+}
 
 function notAllowed(message: string): MedusaError {
   return new MedusaError(MedusaError.Types.NOT_ALLOWED, message)
@@ -142,7 +156,7 @@ export default class MercadoPagoPaymentProviderService extends AbstractPaymentPr
         decimal(cents(amount))
       order = await this.createOrder_(
         { cartId, email, cents: cents(amount) },
-        `${cartId}:${key}`
+        idempotencyKey(`${cartId}:${key}`)
       )
     }
 
@@ -169,7 +183,7 @@ export default class MercadoPagoPaymentProviderService extends AbstractPaymentPr
       const current = await this.client_.getOrder(id)
       const status = sessionStatusFor(current)
       if (isOpen(current)) {
-        await this.client_.cancelOrder(id, `cancel-${id}`)
+        await this.client_.cancelOrder(id, idempotencyKey(`cancel-${id}`))
       } else if (status !== "canceled" && status !== "error") {
         // Paga ou em processamento: a referência a ela não pode se perder.
         return { data }
@@ -268,7 +282,9 @@ export default class MercadoPagoPaymentProviderService extends AbstractPaymentPr
     }
 
     const value = cents(amount)
-    const key = context?.idempotency_key ?? `refund-${id}-${decimal(value)}`
+    const key = idempotencyKey(
+      context?.idempotency_key ?? `refund-${id}-${decimal(value)}`
+    )
     // Pedir mais do que o pago (total divergente) devolve tudo o que foi pago.
     if (value >= paidBaseCents(order)) {
       await this.client_.refundOrder(id, key)
@@ -332,7 +348,7 @@ export default class MercadoPagoPaymentProviderService extends AbstractPaymentPr
     }
     const order = await this.client_.getOrder(id)
     if (isOpen(order)) {
-      await this.client_.cancelOrder(id, `cancel-${id}`)
+      await this.client_.cancelOrder(id, idempotencyKey(`cancel-${id}`))
     }
   }
 }

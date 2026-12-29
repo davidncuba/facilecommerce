@@ -364,3 +364,69 @@ it("getWebhookActionAndData is not supported and does not call the client", asyn
   ).toEqual({ action: "not_supported" })
   expect(client.getOrder).not.toHaveBeenCalled()
 })
+
+describe("idempotency keys", () => {
+  // Ids do Medusa reais têm 26 caracteres depois do prefixo.
+  const cartId = "cart_01JQZ8Y5V3K7N2M4P6R8T0W2X4"
+  const sessionId = "payses_01JQZ8Y5V3K7N2M4P6R8T0W2X4"
+  const mpOrderId = "ORD01JQZ8Y5V3K7N2M4P6R8T0W2X4ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+  const longData = { ...sessionData, mp_order_id: mpOrderId, cart_id: cartId }
+  const longOrder = (extra: Partial<MpOrder> = {}) =>
+    order({ id: mpOrderId, external_reference: cartId, ...extra })
+
+  const keyOf = (call: unknown[] | undefined) => call?.[1] as string
+
+  it("create keys fit in 64 characters, deterministic and per cart", async () => {
+    const { client, provider } = setup()
+    const create = (cart: string) =>
+      provider.initiatePayment(
+        initiate({ email: "a@b.com", cart_id: cart, session_id: sessionId })
+      )
+
+    await create(cartId)
+    await create(cartId)
+    await create(`${cartId}Z`)
+
+    const keys = client.createOrder.mock.calls.map(keyOf)
+    for (const key of keys) {
+      expect(key.length).toBeLessThanOrEqual(64)
+    }
+    expect(keys[0]).toBe(keys[1])
+    expect(keys[2]).not.toBe(keys[0])
+  })
+
+  it("update keys fit in 64 characters", async () => {
+    const { client, provider } = setup(longOrder())
+
+    await provider.updatePayment({
+      amount: 200,
+      currency_code: "brl",
+      data: longData,
+      context: {},
+    })
+
+    expect(keyOf(client.cancelOrder.mock.calls[0]).length).toBeLessThanOrEqual(64)
+    expect(keyOf(client.createOrder.mock.calls[0]).length).toBeLessThanOrEqual(64)
+  })
+
+  it("cancel keys fit in 64 characters", async () => {
+    const { client, provider } = setup(longOrder())
+
+    await provider.cancelPayment({ data: longData })
+
+    expect(keyOf(client.cancelOrder.mock.calls[0]).length).toBeLessThanOrEqual(64)
+  })
+
+  it.each([
+    ["the Medusa key", { idempotency_key: `${"ref_".repeat(10)}${sessionId}` }],
+    ["no Medusa key", {}],
+  ])("refund keys fit in 64 characters (%s)", async (_, context) => {
+    const { client, provider } = setup(
+      approved({ id: mpOrderId, external_reference: cartId })
+    )
+
+    await provider.refundPayment({ data: longData, amount: 20.5, context })
+
+    expect(keyOf(client.refundOrder.mock.calls[0]).length).toBeLessThanOrEqual(64)
+  })
+})
