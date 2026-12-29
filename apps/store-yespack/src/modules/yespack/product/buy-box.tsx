@@ -11,7 +11,7 @@ import { cn } from "@facilecommerce/ui/lib/utils"
 import { notifyCartUpdated } from "@lib/util/cart-events"
 import { cartErrorMessage } from "@lib/yespack/cart-messages"
 import { measureLabel } from "@lib/yespack/measure"
-import { clampQuantity, type ClampedQuantity } from "@lib/yespack/quantity"
+import { clampNotice, clampQuantity } from "@lib/yespack/quantity"
 import { STORE_CURRENCY, STORE_LOCALE } from "@lib/yespack/region-constants"
 import { useRef, useState, useTransition } from "react"
 
@@ -22,23 +22,6 @@ import VariantPicker from "./variant-picker"
 
 const money = (amount: number) =>
   formatMoney(amount, STORE_CURRENCY, STORE_LOCALE)
-
-/** Aviso de quantidade ajustada, com o mesmo texto das recusas do servidor. */
-function clampNotice(
-  { reason, value }: ClampedQuantity,
-  rules: { min: number; step: number }
-): string | null {
-  switch (reason) {
-    case "min":
-      return `A quantidade mínima deste produto é ${rules.min} caixas.`
-    case "step":
-      return `Este produto é vendido em múltiplos de ${rules.step} caixas.`
-    case "max":
-      return `Disponível: ${value} caixas.`
-    default:
-      return null
-  }
-}
 
 const stateOf = (variant: BuyVariant, quantity: number) =>
   buyState(variant, variant.spec, variant.tiers, quantity)

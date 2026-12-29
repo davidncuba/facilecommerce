@@ -64,3 +64,23 @@ export function clampQuantity(
     reason: typed >= opts.min ? "step" : "min",
   }
 }
+
+/**
+ * Aviso de quantidade ajustada, com o mesmo texto das recusas do servidor. No
+ * teto, `{N}` é o máximo vendável.
+ */
+export function clampNotice(
+  { reason, value }: ClampedQuantity,
+  rules: { min: number; step: number }
+): string | null {
+  switch (reason) {
+    case "min":
+      return `A quantidade mínima deste produto é ${rules.min} caixas.`
+    case "step":
+      return `Este produto é vendido em múltiplos de ${rules.step} caixas.`
+    case "max":
+      return `Disponível: ${value} caixas.`
+    default:
+      return null
+  }
+}
