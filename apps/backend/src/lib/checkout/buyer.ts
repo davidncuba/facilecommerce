@@ -1,11 +1,19 @@
-import { isValidCnpj, isValidCpf, onlyDigits } from "./br-documents"
+import {
+  isValidCnpj,
+  isValidCpf,
+  normalizeCnpj,
+  onlyDigits,
+} from "./br-documents"
 
 const ICMS = ["contribuinte", "isento", "nao_contribuinte"] as const
 
 /** Comprador guardado em `cart.metadata.buyer` e copiado para o pedido. */
 export type Buyer = {
   type: "pf" | "pj"
-  /** Só dígitos: CPF na PF, CNPJ na PJ. */
+  /**
+   * Sem pontuação: CPF (11 dígitos) na PF; CNPJ (14 caracteres, letras
+   * maiúsculas nas 12 primeiras posições) na PJ.
+   */
   document: string
   name: string
   company_name?: string
@@ -32,10 +40,12 @@ export function buyerError(value: unknown): string | null {
   if (!isFilled(buyer.name)) {
     return "Informe o nome do comprador."
   }
-  const isValidDocument = type === "pf" ? isValidCpf : isValidCnpj
+  // O documento precisa chegar já normalizado: é o que fica no pedido.
+  const [normalize, isValidDocument] =
+    type === "pf" ? [onlyDigits, isValidCpf] : [normalizeCnpj, isValidCnpj]
   if (
     typeof document !== "string" ||
-    document !== onlyDigits(document) ||
+    document !== normalize(document) ||
     !isValidDocument(document)
   ) {
     return type === "pf"
@@ -65,4 +75,10 @@ export function buyerError(value: unknown): string | null {
   return typeof registration === "string" && STATE_REGISTRATION.test(registration)
     ? null
     : "Informe a inscrição estadual: até 20 números, pontos, traços ou barras."
+}
+
+/** Telefone com DDD: 10 ou 11 dígitos, com ou sem máscara. */
+export function phoneError(value: unknown): string | null {
+  const length = typeof value === "string" ? onlyDigits(value).length : 0
+  return length === 10 || length === 11 ? null : "Informe um telefone com DDD."
 }

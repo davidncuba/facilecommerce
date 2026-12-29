@@ -6,7 +6,7 @@ import {
   createCartWorkflow,
   updateLineItemInCartWorkflow,
 } from "@medusajs/medusa/core-flows"
-import { buyerError } from "../../lib/checkout/buyer"
+import { buyerError, phoneError } from "../../lib/checkout/buyer"
 import { loadResolvedVariantSpecs } from "../../lib/product-specs/load"
 import { validateQuantity } from "../../lib/product-specs/validate-quantity"
 
@@ -97,15 +97,17 @@ createCartWorkflow.hooks.validate(async ({ cart }, { container }) => {
 })
 
 // Na conclusão: linhas podem ter sido removidas, ou a especificação mudou
-// depois que o carrinho foi montado. O comprador também é conferido aqui; o
-// core copia `cart.metadata` para o pedido.
+// depois que o carrinho foi montado. O comprador e o telefone de entrega também
+// são conferidos aqui; o core copia `cart.metadata` para o pedido.
 completeCartWorkflow.hooks.validate(async ({ cart }, { container }) => {
   // Repetir a conclusão devolve o pedido já criado.
   if (cart.completed_at) {
     return
   }
   await assertCartQuantities(container, cart.items ?? [])
-  const message = buyerError(cart.metadata?.buyer)
+  const message =
+    buyerError(cart.metadata?.buyer) ??
+    phoneError(cart.shipping_address?.phone)
   if (message) {
     throw new MedusaError(MedusaError.Types.INVALID_DATA, message)
   }

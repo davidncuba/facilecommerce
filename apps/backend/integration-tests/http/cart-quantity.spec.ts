@@ -168,10 +168,13 @@ medusaIntegrationTestRunner({
       expect((await create([10])).status).toBe(200)
     })
 
-    /** Comprador e sessão de pagamento, exigidos na conclusão. */
+    /** Comprador, telefone e sessão de pagamento, exigidos na conclusão. */
     const complete = async (cartId: string) => {
       const buyer = { type: "pf", document: "52998224725", name: "[FICTÍCIO] Maria" }
-      await post(`/store/carts/${cartId}`, { metadata: { buyer } })
+      await post(`/store/carts/${cartId}`, {
+        metadata: { buyer },
+        shipping_address: { phone: "11987654321" },
+      })
       const { payment_collection } = (
         await post("/store/payment-collections", { cart_id: cartId })
       ).data

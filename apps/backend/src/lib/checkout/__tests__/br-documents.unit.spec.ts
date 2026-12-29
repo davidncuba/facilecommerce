@@ -21,7 +21,22 @@ describe("isValidCnpj", () => {
     expect(isValidCnpj("11.222.333/0001-81")).toBe(true)
   })
 
-  it.each(["11222333000180", "00000000000000"])("recusa %s", (value) => {
+  // Alfanumérico: cada caractere vale o código ASCII menos 48.
+  it.each(["12ABC34501DE35", "12.ABC.345/01DE-35", "12.abc.345/01de-35"])(
+    "aceita o alfanumérico %s",
+    (value) => {
+      expect(isValidCnpj(value)).toBe(true)
+    }
+  )
+
+  it.each([
+    "11222333000180",
+    "00000000000000",
+    "AAAAAAAAAAAAAA",
+    "12ABC34501DE36",
+    "12ABC34501DEA5",
+    "12ABC34501DE35#",
+  ])("recusa %s", (value) => {
     expect(isValidCnpj(value)).toBe(false)
   })
 })

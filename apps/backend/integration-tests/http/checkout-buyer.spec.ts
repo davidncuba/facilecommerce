@@ -115,7 +115,8 @@ medusaIntegrationTestRunner({
     }
 
     /** Carrinho pronto para concluir, com o comprador dado. */
-    const checkout = async (buyer?: object) => {
+    const checkout = async (buyer?: object, phone?: string) => {
+      const address = { ...ADDRESS, phone }
       const { cart } = await ok("/store/carts", { region_id: fixture.regionId })
       await ok(`/store/carts/${cart.id}/line-items`, {
         variant_id: fixture.variantId,
@@ -123,8 +124,8 @@ medusaIntegrationTestRunner({
       })
       await ok(`/store/carts/${cart.id}`, {
         email: "comprador@example.com",
-        shipping_address: ADDRESS,
-        billing_address: ADDRESS,
+        shipping_address: address,
+        billing_address: address,
         ...(buyer && { metadata: { buyer } }),
       })
       await ok(`/store/carts/${cart.id}/shipping-methods`, {
@@ -153,17 +154,31 @@ medusaIntegrationTestRunner({
         "Informe a inscrição estadual: até 20 números, pontos, traços ou barras.",
       ],
     ])("recusa a conclusão %s", async (_case, buyer, message) => {
-      const res = await checkout(buyer)
+      const res = await checkout(buyer, ADDRESS.phone)
 
       expect(res.status).toBe(400)
       expect(res.data.message).toBe(message)
+    })
+
+    it("recusa a conclusão sem telefone", async () => {
+      const res = await checkout(PF)
+
+      expect(res.status).toBe(400)
+      expect(res.data.message).toBe("Informe um telefone com DDD.")
+    })
+
+    it("aceita o telefone com máscara", async () => {
+      const res = await checkout(PF, "(11) 98765-4321")
+
+      expect(res.status).toBe(200)
+      expect(res.data.type).toBe("order")
     })
 
     it.each([
       ["PF", PF],
       ["PJ isento", PJ_ISENTO],
     ])("cria o pedido de %s com o comprador", async (_case, buyer) => {
-      const res = await checkout(buyer)
+      const res = await checkout(buyer, ADDRESS.phone)
 
       expect(res.status).toBe(200)
       expect(res.data.type).toBe("order")
