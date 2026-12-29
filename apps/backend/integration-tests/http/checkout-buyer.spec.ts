@@ -1,4 +1,4 @@
-import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
+import { medusaIntegrationTestRunner, TestEventUtils } from "@medusajs/test-utils"
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import { loadStoreProfile } from "../../src/lib/store-profile"
 import { setupWholesaleFixture } from "../helpers/wholesale"
@@ -18,6 +18,12 @@ const PJ_ISENTO = {
   name: "[FICTÍCIO] João",
   company_name: "[FICTÍCIO] Empresa Ltda",
   icms: "isento",
+}
+
+const PJ_CONTRIBUINTE = {
+  ...PJ_ISENTO,
+  icms: "contribuinte",
+  state_registration: "123.456.789",
 }
 
 const ADDRESS = {
@@ -72,8 +78,8 @@ medusaIntegrationTestRunner({
       return res.data
     }
 
-    /** Carrinho pronto para concluir, com o comprador dado. */
-    const checkout = async (buyer?: object, phone?: string) => {
+    /** Id de um carrinho pronto para concluir, com o comprador dado. */
+    const prepare = async (buyer?: object, phone?: string) => {
       const address = { ...ADDRESS, phone }
       const { cart } = await ok("/store/carts", { region_id: fixture.regionId })
       await ok(`/store/carts/${cart.id}/line-items`, {
@@ -96,7 +102,36 @@ medusaIntegrationTestRunner({
         `/store/payment-collections/${payment_collection.id}/payment-sessions`,
         { provider_id: "pp_system_default" }
       )
-      return post(`/store/carts/${cart.id}/complete`, {})
+      return cart.id as string
+    }
+
+    const complete = (cartId: string) =>
+      post(`/store/carts/${cartId}/complete`, {})
+
+    /** Carrinho pronto para concluir, com o comprador dado, concluído. */
+    const checkout = async (buyer?: object, phone?: string) =>
+      complete(await prepare(buyer, phone))
+
+    /** Conclui o carrinho e espera os subscribers de `order.placed`. */
+    const completeAndSettle = async (cartId: string) => {
+      const placed = TestEventUtils.waitSubscribersExecution(
+        "order.placed",
+        getContainer().resolve(Modules.EVENT_BUS)
+      )
+      const res = await complete(cartId)
+      expect(res.status).toBe(200)
+      expect(res.data.type).toBe("order")
+      await placed
+      return res.data.order.id as string
+    }
+
+    const orderBuyer = async (orderId: string) => {
+      const {
+        data: [order],
+      } = await getContainer()
+        .resolve(ContainerRegistrationKeys.QUERY)
+        .graph({ entity: "order", fields: ["metadata"], filters: { id: orderId } })
+      return order.metadata?.buyer
     }
 
     it.each([
@@ -145,5 +180,30 @@ medusaIntegrationTestRunner({
         .retrieveOrder(res.data.order.id)
       expect(order.metadata?.buyer).toEqual(buyer)
     })
+
+    it.each([
+      ["PF", PF, { type: "pf", document_end: "725" }],
+      ["PJ contribuinte", PJ_CONTRIBUINTE, { type: "pj", document_end: "181" }],
+    ])(
+      "o carrinho concluído de %s guarda só a dica do documento; o pedido, o comprador inteiro",
+      async (_case, buyer, hint) => {
+        const cartId = await prepare(buyer, ADDRESS.phone)
+        const orderId = await completeAndSettle(cartId)
+
+        const res = await api.get(`/store/carts/${cartId}`, fixture.store)
+        expect(res.data.cart.metadata.buyer).toEqual(hint)
+        const served = JSON.stringify(res.data.cart)
+        for (const value of [buyer.document, buyer.name, "123.456.789"]) {
+          expect(served).not.toContain(value)
+        }
+        expect(await orderBuyer(orderId)).toEqual(buyer)
+
+        // Repetir a conclusão do carrinho limpo devolve o mesmo pedido.
+        const again = await complete(cartId)
+        expect(again.status).toBe(200)
+        expect(again.data.type).toBe("order")
+        expect(again.data.order.id).toBe(orderId)
+      }
+    )
   },
 })
