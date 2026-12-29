@@ -1,6 +1,6 @@
 # Fase 2b — Páginas da loja Yespack (design)
 
-**Data:** 2026-12-28 · **Status:** rascunho para aprovação
+**Data:** 2026-12-28 · **Status:** aprovado pelo responsável (2026-12-29)
 **Depende de:** Fase 2a (dados técnicos, faixas de atacado, validação do carrinho) e identidade visual (`packages/ui`).
 **Fontes:** `YESPACK_PROJETO.md` §4, §5 e §10 (Fase 2); `docs/superpowers/plans/2026-12-28-roadmap-ate-producao.md` (Fase 2 e "Herdado da parte 1"); `docs/contratos/produto-especificacoes.md`.
 
