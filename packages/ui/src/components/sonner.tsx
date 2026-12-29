@@ -8,14 +8,15 @@ import {
   TriangleAlertIcon,
 } from "lucide-react"
 import * as React from "react"
+import { cn } from "@facilecommerce/ui/lib/utils"
 import { Toaster as Sonner, type ToasterProps } from "sonner"
 
 // So tema claro: sem next-themes. As cores vem das variaveis do tema da loja.
-function Toaster(props: ToasterProps) {
+function Toaster({ className, style, ...props }: ToasterProps) {
   return (
     <Sonner
       theme="light"
-      className="toaster group"
+      className={cn("toaster group", className)}
       icons={{
         success: <CircleCheckIcon className="size-4 text-success" />,
         info: <InfoIcon className="size-4 text-ring" />,
@@ -30,6 +31,7 @@ function Toaster(props: ToasterProps) {
           "--normal-border": "var(--border)",
           "--border-radius": "var(--radius)",
           fontFamily: "var(--font-body)",
+          ...style,
         } as React.CSSProperties
       }
       {...props}

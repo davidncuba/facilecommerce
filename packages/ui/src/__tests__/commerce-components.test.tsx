@@ -110,6 +110,92 @@ describe("QuantitySelector", () => {
   })
 })
 
+describe("QuantitySelector com teto e pendente", () => {
+  const setup = (props: {
+    value: number
+    max?: number | null
+    pending?: boolean
+  }) => {
+    const onChange = vi.fn()
+    const { container } = render(
+      <QuantitySelector min={10} step={5} onChange={onChange} {...props} />
+    )
+    return {
+      onChange,
+      root: container.firstElementChild!,
+      input: screen.getByRole<HTMLInputElement>("textbox", {
+        name: "Quantidade",
+      }),
+      minus: screen.getByRole<HTMLButtonElement>("button", {
+        name: "Diminuir quantidade",
+      }),
+      plus: screen.getByRole<HTMLButtonElement>("button", {
+        name: "Aumentar quantidade",
+      }),
+    }
+  }
+
+  it("+ fica desabilitado no teto", () => {
+    const { plus } = setup({ value: 95, max: 95 })
+
+    expect(plus.disabled).toBe(true)
+  })
+
+  it.each([95, 97])("digitar 200 com max %i resulta em 95", (max) => {
+    const { input, onChange } = setup({ value: 20, max })
+    fireEvent.change(input, { target: { value: "200" } })
+    fireEvent.blur(input)
+
+    expect(onChange).toHaveBeenCalledWith(95)
+  })
+
+  it("max null nao limita", () => {
+    const { plus, onChange } = setup({ value: 95, max: null })
+    fireEvent.click(plus)
+
+    expect(onChange).toHaveBeenCalledWith(100)
+  })
+
+  it("valor de fora acima do teto nao e ajustado sozinho", () => {
+    const { input, minus, plus, onChange } = setup({ value: 120, max: 95 })
+
+    expect(onChange).not.toHaveBeenCalled()
+    expect(input.value).toBe("120")
+    expect(plus.disabled).toBe(true)
+    fireEvent.click(minus)
+    expect(onChange).toHaveBeenCalledWith(95)
+  })
+
+  it("pending desliga tudo e ignora cliques", () => {
+    const { root, input, minus, plus, onChange } = setup({
+      value: 20,
+      pending: true,
+    })
+    fireEvent.click(plus)
+    fireEvent.click(plus)
+    fireEvent.click(minus)
+    fireEvent.keyDown(input, { key: "Enter" })
+
+    expect([minus.disabled, plus.disabled, input.disabled]).toEqual([
+      true,
+      true,
+      true,
+    ])
+    expect(root.getAttribute("aria-busy")).toBe("true")
+    expect(onChange).not.toHaveBeenCalled()
+  })
+
+  it("so corrige o valor de fora depois que pending termina", () => {
+    const onChange = vi.fn()
+    const props = { value: 12, min: 10, step: 5, onChange }
+    const { rerender } = render(<QuantitySelector {...props} pending />)
+    expect(onChange).not.toHaveBeenCalled()
+    rerender(<QuantitySelector {...props} />)
+
+    expect(onChange).toHaveBeenCalledWith(15)
+  })
+})
+
 describe("Price", () => {
   const props = { currencyCode: "brl", locale: "pt-BR" }
 
@@ -169,6 +255,26 @@ describe("WholesaleProgress", () => {
     )
 
     expect(container.textContent).toBe("")
+  })
+
+  it.each([
+    [
+      "duas faixas",
+      [
+        { minQuantity: 1, maxQuantity: 49, unitAmount: 2 },
+        { minQuantity: 50, maxQuantity: null, unitAmount: 2 },
+      ],
+    ],
+    ["uma faixa", [{ minQuantity: 50, maxQuantity: null, unitAmount: 2 }]],
+  ])("%s de preco igual nao renderiza nada", (_, list) => {
+    for (const quantity of [5, 60]) {
+      const { container } = render(
+        <WholesaleProgress tiers={list} quantity={quantity} />
+      )
+
+      expect(container.innerHTML).toBe("")
+      cleanup()
+    }
   })
 
   it("ignora faixa seguinte que nao e mais barata", () => {
@@ -280,5 +386,63 @@ describe("ProductCard", () => {
     )
 
     expect(text(container)).not.toContain("Atacado")
+  })
+
+  it("usa o linkComponent com href", () => {
+    const Link = (props: React.ComponentProps<"a">) => (
+      <a {...props} data-testid="custom-link" />
+    )
+    render(<ProductCard {...props} title="Caixa" linkComponent={Link} />)
+
+    expect(screen.getByTestId("custom-link").getAttribute("href")).toBe(
+      props.href
+    )
+  })
+
+  it("usa o imageComponent", () => {
+    const Image = (props: React.ComponentProps<"img">) => (
+      <img {...props} data-testid="custom-image" />
+    )
+    render(
+      <ProductCard
+        {...props}
+        title="Caixa"
+        imageUrl="/caixa.jpg"
+        imageComponent={Image}
+      />
+    )
+
+    expect(screen.getByTestId("custom-image").getAttribute("src")).toBe(
+      "/caixa.jpg"
+    )
+  })
+
+  it("imagem que falha mostra o placeholder ate a url mudar", () => {
+    const card = (imageUrl: string) => (
+      <ProductCard {...props} title="Caixa" imageUrl={imageUrl} />
+    )
+    const { rerender } = render(card("/quebrada.jpg"))
+    fireEvent.error(screen.getByRole("img"))
+
+    expect(screen.getByTestId("product-card-placeholder")).toBeTruthy()
+    expect(screen.queryByRole("img")).toBeNull()
+
+    rerender(card("/outra.jpg"))
+    expect(screen.getByRole("img").getAttribute("src")).toBe("/outra.jpg")
+  })
+
+  it("esgotado mostra o selo e esconde o atacado", () => {
+    const { container } = render(
+      <ProductCard
+        {...props}
+        title="Caixa"
+        soldOut
+        wholesaleFromAmount={1.9}
+        wholesaleFromQuantity={100}
+      />
+    )
+
+    expect(screen.getByText("Esgotado").getAttribute("data-slot")).toBe("badge")
+    expect(text(container).toLowerCase()).not.toContain("atacado a partir de")
   })
 })

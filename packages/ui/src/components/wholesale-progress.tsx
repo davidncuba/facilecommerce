@@ -23,6 +23,11 @@ function WholesaleProgress({
   locale?: string
   className?: string
 }) {
+  // sem faixas, ou todas pelo mesmo preço, não há desconto a mostrar
+  if (tiers.every((tier) => tier.unitAmount === tiers[0]?.unitAmount)) {
+    return null
+  }
+
   const active = getActiveTier(tiers, quantity)
   // só incentiva faixas que de fato baixam o preço
   const next = getNextTier(
@@ -31,11 +36,8 @@ function WholesaleProgress({
       : tiers,
     quantity
   )
-  // uma faixa única a partir de 1 é varejo, não atacado
-  const atBest =
-    !next && active !== null && (tiers.length > 1 || active.minQuantity > 1)
-
-  if (!next && !atBest) return null
+  // abaixo da primeira faixa e sem próxima mais barata, não há o que dizer
+  if (!next && !active) return null
 
   return (
     <p

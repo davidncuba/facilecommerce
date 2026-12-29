@@ -172,6 +172,19 @@ describe("avisos", () => {
 
     expect(await screen.findByText("Item adicionado")).toBeTruthy()
   })
+
+  it("Toaster soma className e style aos do tema", async () => {
+    render(<Toaster className="x" style={{ zIndex: 5 }} />)
+    toast("Item atualizado")
+    await screen.findByText("Item atualizado")
+    const list = document.querySelector<HTMLElement>("[data-sonner-toaster]")!
+
+    expect(classesOf(list)).toEqual(
+      expect.arrayContaining(["toaster", "group", "x"])
+    )
+    expect(list.style.zIndex).toBe("5")
+    expect(list.style.getPropertyValue("--normal-bg")).toBe("var(--popover)")
+  })
 })
 
 describe("marca", () => {

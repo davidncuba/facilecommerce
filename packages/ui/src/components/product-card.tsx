@@ -1,3 +1,7 @@
+"use client"
+
+import * as React from "react"
+import { Badge } from "@facilecommerce/ui/components/badge"
 import { Price } from "@facilecommerce/ui/components/price"
 import { formatMoney } from "@facilecommerce/ui/lib/money"
 import { cn } from "@facilecommerce/ui/lib/utils"
@@ -14,6 +18,9 @@ function ProductCard({
   wholesaleFromQuantity,
   currencyCode = "brl",
   locale = "pt-BR",
+  soldOut,
+  linkComponent: Link = "a",
+  imageComponent: Image = "img",
   className,
 }: {
   href: string
@@ -26,10 +33,18 @@ function ProductCard({
   wholesaleFromQuantity?: number
   currencyCode?: string
   locale?: string
+  soldOut?: boolean
+  /** Recebe `href`, `className`, `data-slot` e os filhos. */
+  linkComponent?: React.ElementType
+  /** Recebe `src`, `alt`, `loading`, `className` e `onError` (repassar). */
+  imageComponent?: React.ElementType
   className?: string
 }) {
+  // guarda a url que falhou: uma url nova volta a ser tentada
+  const [failedUrl, setFailedUrl] = React.useState<string | null>(null)
+
   return (
-    <a
+    <Link
       data-slot="product-card"
       href={href}
       className={cn(
@@ -37,11 +52,12 @@ function ProductCard({
         className
       )}
     >
-      {imageUrl ? (
-        <img
+      {imageUrl && imageUrl !== failedUrl ? (
+        <Image
           src={imageUrl}
           alt={imageAlt}
           loading="lazy"
+          onError={() => setFailedUrl(imageUrl)}
           className="aspect-square w-full object-cover"
         />
       ) : (
@@ -61,20 +77,23 @@ function ProductCard({
           <p className="truncate text-xs text-muted-foreground">{subtitle}</p>
         )}
         <Price amount={price} currencyCode={currencyCode} locale={locale} />
-        {wholesaleFromAmount !== undefined && wholesaleFromAmount < price && (
-          <p className="text-xs font-medium text-wholesale tabular-nums">
-            {wholesaleFromQuantity === undefined
-              ? "Atacado: "
-              : `Atacado a partir de ${wholesaleFromQuantity} ${
-                  wholesaleFromQuantity === 1 ? "caixa" : "caixas"
-                }: `}
-            <span className="font-heading">
-              {formatMoney(wholesaleFromAmount, currencyCode, locale)}
-            </span>
-          </p>
-        )}
+        {soldOut && <Badge variant="secondary">Esgotado</Badge>}
+        {!soldOut &&
+          wholesaleFromAmount !== undefined &&
+          wholesaleFromAmount < price && (
+            <p className="text-xs font-medium text-wholesale tabular-nums">
+              {wholesaleFromQuantity === undefined
+                ? "Atacado: "
+                : `Atacado a partir de ${wholesaleFromQuantity} ${
+                    wholesaleFromQuantity === 1 ? "caixa" : "caixas"
+                  }: `}
+              <span className="font-heading">
+                {formatMoney(wholesaleFromAmount, currencyCode, locale)}
+              </span>
+            </p>
+          )}
       </div>
-    </a>
+    </Link>
   )
 }
 

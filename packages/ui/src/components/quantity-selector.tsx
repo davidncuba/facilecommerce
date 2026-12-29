@@ -12,26 +12,38 @@ function QuantitySelector({
   min,
   step,
   onChange,
+  max,
+  pending = false,
   className,
 }: {
   value: number
   min: number
   step: number
   onChange: (value: number) => void
+  /** Teto (estoque); o efetivo é o maior múltiplo de `step` até ele. */
+  max?: number | null
+  /** Alteração em andamento: desliga os controles. */
+  pending?: boolean
   className?: string
 }) {
   // texto em edição; só é normalizado ao confirmar (blur ou Enter)
   const [draft, setDraft] = React.useState<string | null>(null)
   const normalize = (raw: unknown) => normalizeQuantity(raw, { min, step })
+  // o teto só vale para o que o usuário faz aqui: um valor de fora acima dele
+  // continua visível, para quem controla avisar antes de reduzir
   const current = normalize(value)
+  const ceiling =
+    max == null ? Infinity : Math.max(Math.floor(max / step) * step, normalize(0))
+  const clamp = (raw: unknown) => Math.min(normalize(raw), ceiling)
 
   // quem controla o valor não pode ficar com um número diferente do exibido
   React.useEffect(() => {
-    if (current !== value) onChange(current)
-  }, [value, current])
+    if (!pending && current !== value) onChange(current)
+  }, [value, current, pending])
 
   const update = (raw: unknown) => {
-    const next = normalize(raw)
+    if (pending) return
+    const next = clamp(raw)
     setDraft(null)
     if (next !== value) onChange(next)
   }
@@ -43,6 +55,7 @@ function QuantitySelector({
   return (
     <div
       data-slot="quantity-selector"
+      aria-busy={pending || undefined}
       className={cn("inline-flex items-center gap-2", className)}
     >
       <Button
@@ -50,7 +63,7 @@ function QuantitySelector({
         variant="outline"
         size="icon"
         aria-label="Diminuir quantidade"
-        disabled={normalize(current - step) >= current}
+        disabled={pending || clamp(current - step) >= current}
         onClick={() => update(current - step)}
       >
         <Minus aria-hidden />
@@ -61,6 +74,7 @@ function QuantitySelector({
         aria-label="Quantidade"
         className="w-20 text-center tabular-nums"
         value={draft ?? String(current)}
+        disabled={pending}
         onChange={(event) => setDraft(event.target.value)}
         onBlur={commit}
         onKeyDown={(event) => {
@@ -74,6 +88,7 @@ function QuantitySelector({
         variant="outline"
         size="icon"
         aria-label="Aumentar quantidade"
+        disabled={pending || current >= ceiling}
         onClick={() => update(current + step)}
       >
         <Plus aria-hidden />
