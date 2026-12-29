@@ -2,6 +2,7 @@ import type { WholesaleTier } from "@facilecommerce/ui/lib/wholesale"
 import { measureLabel } from "@lib/yespack/measure"
 import { isSoldOut } from "@lib/yespack/quantity"
 import type { VariantSpecView } from "@lib/yespack/specs"
+import { variantAvailable } from "@lib/yespack/stock"
 import { HttpTypes } from "@medusajs/types"
 
 export type ProductCardData = {
@@ -24,12 +25,6 @@ export const basePrice = (
 
   return typeof amount === "number" ? amount : null
 }
-
-/** Disponível para venda; `null` é sem limite (sem controle ou sob encomenda). */
-const available = (variant: HttpTypes.StoreProductVariant): number | null =>
-  variant.manage_inventory === false || variant.allow_backorder
-    ? null
-    : variant.inventory_quantity ?? null
 
 /**
  * Dados do card de lista: o preço é o menor preço base entre as variantes, e a
@@ -65,7 +60,7 @@ export function toCardData(
     const variantSpec = specsByVariant.get(variant.id)
 
     return isSoldOut(
-      available(variant),
+      variantAvailable(variant),
       variantSpec?.minQuantity ?? 1,
       variantSpec?.stepQuantity ?? 1
     )
