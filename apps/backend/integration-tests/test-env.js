@@ -22,6 +22,14 @@ process.env.DB_PORT ??= "5432"
 process.env.DB_USERNAME ??= "fc"
 process.env.DB_PASSWORD ??= "fc_dev_password"
 
+// Mercado Pago de mentira: os testes de integração sobem um servidor falso em
+// MERCADOPAGO_API_URL. Atribuição direta, para o .env local nunca levar um
+// teste à API de verdade.
+process.env.MERCADOPAGO_ACCESS_TOKEN = "test-only-mp-token"
+process.env.MERCADOPAGO_WEBHOOK_SECRET = "test-only-mp-secret"
+process.env.MERCADOPAGO_API_URL = "http://127.0.0.1:9877"
+process.env.STORE_PUBLIC_URL = "http://localhost:8100"
+
 // Testes nunca usam o Redis local (compartilhado com o `pnpm dev`). O
 // jest.config.js e o medusa-config chamam loadEnv, que sempre carrega o .env
 // (com REDIS_URL). Uma string vazia não basta: o dotenv-expand trata "" como

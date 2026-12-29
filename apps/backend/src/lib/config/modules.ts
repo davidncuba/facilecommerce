@@ -31,13 +31,39 @@ const searchModule = (env: AppEnv): ModuleConfig => ({
   },
 })
 
+/** O provider só é registrado com o Mercado Pago configurado. */
+const paymentModules = ({ mercadopago }: AppEnv): ModuleConfig[] => {
+  if (!mercadopago) {
+    return []
+  }
+  const { accessToken, apiUrl, storeUrl } = mercadopago
+  return [
+    {
+      resolve: "@medusajs/medusa/payment",
+      options: {
+        providers: [
+          {
+            resolve: "./src/modules/mercadopago-payment",
+            id: "mercadopago",
+            options: { accessToken, apiUrl, storeUrl },
+          },
+        ],
+      },
+    },
+  ]
+}
+
 /**
  * Sem Redis, `defineConfig` já registra as versões em memória. Com Redis, cada
  * entrada de infraestrutura abaixo substitui o módulo padrão de mesma chave.
  */
 export function buildModules(env: AppEnv): ModuleConfig[] {
   const { redisUrl } = env
-  const modules = [...customModules, searchModule(env)]
+  const modules = [
+    ...customModules,
+    searchModule(env),
+    ...paymentModules(env),
+  ]
   if (!redisUrl) {
     return modules
   }

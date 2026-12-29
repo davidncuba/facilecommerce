@@ -9,7 +9,7 @@ import { WHOLESALE_MODULE } from "../../src/modules/wholesale"
 import WholesaleModuleService from "../../src/modules/wholesale/service"
 import { upsertProductSpecsWorkflow } from "../../src/workflows/product-specs/upsert-product-specs"
 import { saveWholesaleTiersWorkflow } from "../../src/workflows/wholesale/save-tiers"
-import { updateProductsWorkflow, updateProductVariantsWorkflow } from "@medusajs/medusa/core-flows"
+import { updateProductsWorkflow, updateProductVariantsWorkflow, updateRegionsWorkflow } from "@medusajs/medusa/core-flows"
 import { TIERS, tierPrices } from "../helpers/wholesale"
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 
@@ -53,6 +53,49 @@ medusaIntegrationTestRunner({
       expect(await countRows("publishable_api_key_sales_channel", { publishable_key_id: keys[0].id, sales_channel_id: a.salesChannelId })).toBe(1)
       expect(await countRows("sales_channel_stock_location", { stock_location_id: a.stockLocationId, sales_channel_id: a.salesChannelId })).toBe(1)
     })
+    describe("pagamentos da região", () => {
+      const MP = "pp_mercadopago_mercadopago"
+      const providers = async (regionId: string) => {
+        const query = getContainer().resolve(ContainerRegistrationKeys.QUERY)
+        const { data: [region] } = await query.graph({ entity: "region", fields: ["payment_providers.id"], filters: { id: regionId } })
+        return (region.payment_providers ?? []).map((p: any) => p.id).sort()
+      }
+
+      it("liga o Mercado Pago e rodar de novo não duplica", async () => {
+        const { regionId } = await seedStore(getContainer(), profile)
+        await seedStore(getContainer(), profile)
+
+        expect(await providers(regionId)).toEqual([MP, "pp_system_default"])
+        expect(await countRows("region_payment_provider", { region_id: regionId })).toBe(2)
+      })
+
+      it("numa região já existente, liga o que falta e em produção tira o pagamento de teste", async () => {
+        const container = getContainer()
+        const { regionId } = await seedStore(container, profile)
+        await updateRegionsWorkflow(container).run({
+          input: { selector: { id: regionId }, update: { payment_providers: ["pp_system_default"] } },
+        })
+
+        await seedStore(container, profile)
+        expect(await providers(regionId)).toEqual([MP, "pp_system_default"])
+
+        const saved = { ...process.env }
+        Object.assign(process.env, {
+          NODE_ENV: "production",
+          REDIS_URL: "redis://localhost:6380/0",
+          JWT_SECRET: "x".repeat(48),
+          COOKIE_SECRET: "y".repeat(48),
+        })
+        try {
+          await seedStore(container, profile)
+          await seedStore(container, profile)
+        } finally {
+          Object.assign(process.env, saved)
+        }
+        expect(await providers(regionId)).toEqual([MP])
+      })
+    })
+
     describe("entrega de teste", () => {
       const listEntities = async () => {
         const query = getContainer().resolve(ContainerRegistrationKeys.QUERY)

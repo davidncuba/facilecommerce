@@ -1,0 +1,289 @@
+import type {
+  AuthorizePaymentInput,
+  AuthorizePaymentOutput,
+  BigNumberInput,
+  CancelPaymentInput,
+  CancelPaymentOutput,
+  CapturePaymentInput,
+  CapturePaymentOutput,
+  DeletePaymentInput,
+  DeletePaymentOutput,
+  GetPaymentStatusInput,
+  GetPaymentStatusOutput,
+  InitiatePaymentInput,
+  InitiatePaymentOutput,
+  RefundPaymentInput,
+  RefundPaymentOutput,
+  RetrievePaymentInput,
+  RetrievePaymentOutput,
+  UpdatePaymentInput,
+  UpdatePaymentOutput,
+  WebhookActionResult,
+} from "@medusajs/framework/types"
+import {
+  AbstractPaymentProvider,
+  BigNumber,
+  MedusaError,
+} from "@medusajs/framework/utils"
+import { buildCheckoutOrder } from "../../lib/mercadopago/build-order"
+import {
+  createMercadoPagoClient,
+  type MercadoPagoClient,
+} from "../../lib/mercadopago/client"
+import {
+  isOpen,
+  paidBaseCents,
+  sessionStatusFor,
+  toCents,
+} from "../../lib/mercadopago/order-state"
+import type { MpOrder } from "../../lib/mercadopago/types"
+
+export type MercadoPagoProviderOptions = {
+  accessToken: string
+  apiUrl?: string
+  storeUrl: string
+  /** Só para os testes unitários. */
+  client?: MercadoPagoClient
+}
+
+type SessionData = Record<string, unknown> | undefined
+
+/** O Medusa passa valores como número, texto, BigNumber ou `raw_amount`. */
+const cents = (amount: BigNumberInput) => toCents(new BigNumber(amount).numeric)
+
+const decimal = (value: number) => (value / 100).toFixed(2)
+
+const text = (value: unknown) =>
+  typeof value === "string" && value ? value : undefined
+
+function invalid(message: string): MedusaError {
+  return new MedusaError(MedusaError.Types.INVALID_DATA, message)
+}
+
+/**
+ * Checkout Pro pela API de Orders. O provider nunca estorna fora de
+ * `refundPayment` e nunca cancela uma Order paga.
+ */
+export default class MercadoPagoPaymentProviderService extends AbstractPaymentProvider<MercadoPagoProviderOptions> {
+  static identifier = "mercadopago"
+
+  private readonly client_: MercadoPagoClient
+  private readonly storeUrl_: string
+
+  constructor(
+    cradle: Record<string, unknown>,
+    options: MercadoPagoProviderOptions
+  ) {
+    super(cradle, options)
+    this.storeUrl_ = options.storeUrl
+    this.client_ =
+      options.client ??
+      createMercadoPagoClient({
+        accessToken: options.accessToken,
+        baseUrl: options.apiUrl,
+      })
+  }
+
+  /** Com `data.mp_order_id`, adota a Order existente em vez de criar outra. */
+  async initiatePayment({
+    amount,
+    currency_code,
+    data,
+    context,
+  }: InitiatePaymentInput): Promise<InitiatePaymentOutput> {
+    if (currency_code.toLowerCase() !== "brl") {
+      throw invalid("O Mercado Pago só aceita BRL")
+    }
+    const cartId = text(data?.cart_id)
+    if (!cartId) {
+      throw invalid("Mercado Pago: a sessão precisa de cart_id")
+    }
+
+    const adoptedId = text(data?.mp_order_id)
+    let order: MpOrder
+    if (adoptedId) {
+      order = await this.client_.getOrder(adoptedId)
+      if (order.external_reference !== cartId) {
+        throw invalid("Mercado Pago: a Order é de outro carrinho")
+      }
+    } else {
+      const email = text(data?.email) ?? context?.customer?.email
+      if (!email) {
+        throw invalid("Mercado Pago: a sessão precisa de email")
+      }
+      order = await this.createOrder_(
+        { cartId, email, cents: cents(amount) },
+        text(data?.session_id) ??
+          context?.idempotency_key ??
+          `${cartId}-${decimal(cents(amount))}`
+      )
+    }
+
+    return { id: order.id, data: this.sessionData_(order, cartId) }
+  }
+
+  async updatePayment({
+    amount,
+    currency_code,
+    data,
+    context,
+  }: UpdatePaymentInput): Promise<UpdatePaymentOutput> {
+    const next = cents(amount)
+    if (next === toCents(String(data?.amount))) {
+      return { data }
+    }
+
+    const id = text(data?.mp_order_id)
+    if (id) {
+      const current = await this.client_.getOrder(id)
+      const status = sessionStatusFor(current)
+      if (isOpen(current)) {
+        await this.client_.cancelOrder(id, `cancel-${id}`)
+      } else if (status !== "canceled" && status !== "error") {
+        // Paga ou em processamento: a referência a ela não pode se perder.
+        return { data }
+      }
+    }
+
+    const created = await this.initiatePayment({
+      amount,
+      currency_code,
+      context,
+      data: {
+        ...data,
+        mp_order_id: undefined,
+        // Outra chave: a sessão é a mesma, mas o corpo do pedido mudou.
+        session_id: `${id ?? data?.cart_id}-${decimal(next)}`,
+      },
+    })
+    return { data: { ...data, ...created.data } }
+  }
+
+  async authorizePayment({
+    data,
+  }: AuthorizePaymentInput): Promise<AuthorizePaymentOutput> {
+    return await this.getPaymentStatus({ data })
+  }
+
+  /**
+   * `canceled` é seguro também para uma Order reembolsada: o core só grava o
+   * status na sessão, sem chamar estorno nem cancelamento no provider.
+   */
+  async getPaymentStatus({
+    data,
+  }: GetPaymentStatusInput): Promise<GetPaymentStatusOutput> {
+    const id = text(data?.mp_order_id)
+    if (!id) {
+      return { status: "pending", data }
+    }
+    return { status: sessionStatusFor(await this.client_.getOrder(id)), data }
+  }
+
+  /** A captura é automática no Mercado Pago; aqui só o Medusa a registra. */
+  async capturePayment({
+    data,
+  }: CapturePaymentInput): Promise<CapturePaymentOutput> {
+    return { data }
+  }
+
+  async cancelPayment({
+    data,
+  }: CancelPaymentInput): Promise<CancelPaymentOutput> {
+    await this.cancelIfUnpaid_(data)
+    return { data }
+  }
+
+  async deletePayment({
+    data,
+  }: DeletePaymentInput): Promise<DeletePaymentOutput> {
+    await this.cancelIfUnpaid_(data)
+    return { data }
+  }
+
+  /** O único lugar que devolve dinheiro. */
+  async refundPayment({
+    amount,
+    data,
+    context,
+  }: RefundPaymentInput): Promise<RefundPaymentOutput> {
+    const id = text(data?.mp_order_id)
+    if (!id) {
+      throw invalid("Mercado Pago: pagamento sem Order")
+    }
+    const order = await this.client_.getOrder(id)
+    // Já devolvido pelo painel do MP: o Medusa só registra.
+    if (order.status === "refunded") {
+      return { data }
+    }
+
+    const payment = order.transactions?.payments?.find(
+      (item) => item.status === "processed"
+    )
+    if (!payment) {
+      throw invalid("Mercado Pago: não há pagamento aprovado para estornar")
+    }
+
+    const value = cents(amount)
+    const key = context?.idempotency_key ?? `refund-${id}-${decimal(value)}`
+    // Pedir mais do que o pago (total divergente) devolve tudo o que foi pago.
+    if (value >= paidBaseCents(order)) {
+      await this.client_.refundOrder(id, key)
+    } else {
+      await this.client_.refundOrder(id, key, {
+        transactionId: payment.id,
+        amount: decimal(value),
+      })
+    }
+    return { data }
+  }
+
+  async retrievePayment({
+    data,
+  }: RetrievePaymentInput): Promise<RetrievePaymentOutput> {
+    return { data }
+  }
+
+  /** O webhook é tratado só pela reconciliação, nunca pelo fluxo do core. */
+  async getWebhookActionAndData(
+    _payload: Parameters<
+      AbstractPaymentProvider["getWebhookActionAndData"]
+    >[0]
+  ): Promise<WebhookActionResult> {
+    return { action: "not_supported" }
+  }
+
+  private async createOrder_(
+    input: { cartId: string; email: string; cents: number },
+    idempotencyKey: string
+  ): Promise<MpOrder> {
+    return await this.client_.createOrder(
+      buildCheckoutOrder({
+        cartId: input.cartId,
+        amount: input.cents / 100,
+        email: input.email,
+        storeUrl: this.storeUrl_,
+      }),
+      idempotencyKey
+    )
+  }
+
+  private sessionData_(order: MpOrder, cartId: string) {
+    return {
+      mp_order_id: order.id,
+      checkout_url: order.checkout_url ?? "",
+      amount: decimal(toCents(order.total_amount)),
+      cart_id: cartId,
+    }
+  }
+
+  private async cancelIfUnpaid_(data: SessionData): Promise<void> {
+    const id = text(data?.mp_order_id)
+    if (!id) {
+      return
+    }
+    const order = await this.client_.getOrder(id)
+    if (isOpen(order)) {
+      await this.client_.cancelOrder(id, `cancel-${id}`)
+    }
+  }
+}
