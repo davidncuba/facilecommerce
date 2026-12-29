@@ -7,6 +7,7 @@ const setShippingMethod = vi.fn()
 const initiatePaymentSession = vi.fn()
 const placeOrder = vi.fn()
 const getCartId = vi.fn()
+const getLastOrderId = vi.fn()
 const requestHeaders = vi.fn()
 const fetchMock = vi.fn()
 
@@ -21,6 +22,7 @@ vi.mock("@lib/data/cart", () => ({
 
 vi.mock("@lib/data/cookies", () => ({
   getCartId: () => getCartId(),
+  getLastOrderId: () => getLastOrderId(),
 }))
 
 vi.mock("next/headers", () => ({
@@ -94,6 +96,7 @@ beforeEach(() => {
     initiatePaymentSession,
     placeOrder,
     getCartId,
+    getLastOrderId,
     requestHeaders,
     fetchMock,
   ]) {
@@ -495,10 +498,30 @@ describe("placeOrderAction", () => {
 
   it("sem carrinho, avisa", async () => {
     retrieveCart.mockResolvedValue(null)
+    getLastOrderId.mockResolvedValue(undefined)
 
     await expect(placeOrderAction()).resolves.toEqual({
       ok: false,
-      message: expect.any(String),
+      message: "Não encontramos o seu carrinho. Volte ao carrinho e tente de novo.",
+    })
+    expect(placeOrder).not.toHaveBeenCalled()
+  })
+
+  it("carrinho novo que não carregou não leva ao pedido anterior", async () => {
+    retrieveCart.mockResolvedValue(null)
+    getCartId.mockResolvedValue("cart_2")
+    getLastOrderId.mockResolvedValue("order_1")
+
+    await expect(placeOrderAction()).resolves.toMatchObject({ ok: false })
+  })
+
+  it("segundo envio, com o carrinho já virado pedido: vai para o pedido", async () => {
+    retrieveCart.mockResolvedValue(null)
+    getCartId.mockResolvedValue(undefined)
+    getLastOrderId.mockResolvedValue("order_1")
+
+    await expect(placeOrderAction()).rejects.toMatchObject({
+      digest: expect.stringContaining(";/pedido/order_1/confirmado;"),
     })
     expect(placeOrder).not.toHaveBeenCalled()
   })

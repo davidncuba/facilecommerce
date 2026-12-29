@@ -3,9 +3,9 @@ import { NextRequest, NextResponse } from "next/server"
 import { legacyRedirect } from "@lib/yespack/redirects"
 import { STORE_COUNTRY } from "@lib/yespack/region-constants"
 
-// Rotas do starter que continuam com país na URL até a Fase 3 (checkout,
-// pedido e conta).
-const COUNTRY_SECTIONS = new Set(["checkout", "order", "account"])
+// Rotas do starter que continuam com país na URL até a Fase 3 (pedido e
+// conta). O checkout novo é `/checkout`, sem país.
+const COUNTRY_SECTIONS = new Set(["order", "account"])
 
 const COUNTRY = /^[a-z]{2}$/i
 

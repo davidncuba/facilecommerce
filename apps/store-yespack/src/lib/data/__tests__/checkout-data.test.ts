@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 const complete = vi.fn()
 const fetch = vi.fn()
 const removeCartId = vi.fn()
+const setLastOrderId = vi.fn()
 
 vi.mock("@lib/config", () => ({
   sdk: {
@@ -17,6 +18,7 @@ vi.mock("../cookies", () => ({
   getCartId: async () => "cart_1",
   removeCartId: () => removeCartId(),
   setCartId: async () => {},
+  setLastOrderId: (id: string) => setLastOrderId(id),
 }))
 vi.mock("next/cache", () => ({ revalidateTag: () => {} }))
 
@@ -27,6 +29,7 @@ describe("placeOrder", () => {
   beforeEach(() => {
     complete.mockReset()
     removeCartId.mockReset()
+    setLastOrderId.mockReset()
   })
 
   it("pedido criado: tira o carrinho do cookie e vai para a página sem país", async () => {
@@ -39,6 +42,8 @@ describe("placeOrder", () => {
       digest: expect.stringContaining(";/pedido/order_1/confirmado;"),
     })
     expect(removeCartId).toHaveBeenCalled()
+    // Um segundo envio acha o pedido por este cookie.
+    expect(setLastOrderId).toHaveBeenCalledWith("order_1")
   })
 })
 

@@ -138,3 +138,23 @@ export const removeCartId = async () => {
     maxAge: -1,
   })
 }
+
+// O último pedido concluído neste navegador, por pouco tempo: um segundo envio
+// de "Finalizar pedido" (o carrinho já virou pedido e o cookie dele saiu) vai
+// para a página desse pedido, não para um erro.
+const LAST_ORDER_COOKIE = "_yespack_last_order"
+
+export const setLastOrderId = async (orderId: string) => {
+  const cookies = await nextCookies()
+  cookies.set(LAST_ORDER_COOKIE, orderId, {
+    maxAge: 60 * 10,
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+  })
+}
+
+export const getLastOrderId = async () => {
+  const cookies = await nextCookies()
+  return cookies.get(LAST_ORDER_COOKIE)?.value || undefined
+}

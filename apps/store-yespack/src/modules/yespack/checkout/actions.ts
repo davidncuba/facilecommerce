@@ -8,11 +8,11 @@ import {
   setShippingMethod,
   updateCart,
 } from "@lib/data/cart"
-import { getCartId } from "@lib/data/cookies"
+import { getCartId, getLastOrderId } from "@lib/data/cookies"
 import { cartErrorMessage } from "@lib/yespack/cart-messages"
 import { clientIp } from "@lib/yespack/client-ip"
 import type { HttpTypes } from "@medusajs/types"
-import { unstable_rethrow } from "next/navigation"
+import { redirect, unstable_rethrow } from "next/navigation"
 
 import {
   addressErrors,
@@ -320,6 +320,9 @@ export async function saveShippingAction(
  * Inicia o pagamento de teste, se faltar, e conclui o carrinho. Concluído, o
  * `placeOrder` redireciona para `/pedido/:id/confirmado` (o redirecionamento
  * passa adiante). Recusa do servidor volta com o texto dele.
+ *
+ * Um segundo envio (o carrinho já virou pedido e o cookie dele saiu) vai para
+ * a página do pedido recém-criado neste navegador, em vez de dar erro.
  */
 export async function placeOrderAction(): Promise<CheckoutActionResult> {
   try {
@@ -329,6 +332,14 @@ export async function placeOrderAction(): Promise<CheckoutActionResult> {
     )
 
     if (!cart) {
+      // Só sem cookie de carrinho: com um carrinho novo que não carregou
+      // (rede), o pedido anterior não é a resposta.
+      const orderId = (await getCartId()) ? undefined : await getLastOrderId()
+
+      if (orderId) {
+        redirect(`/pedido/${encodeURIComponent(orderId)}/confirmado`)
+      }
+
       return { ok: false, message: NO_CART }
     }
 

@@ -6,8 +6,7 @@ import type { WholesaleTier } from "@facilecommerce/ui/lib/wholesale"
 import { retrieveCart } from "@lib/data/cart"
 import { listProducts } from "@lib/data/products"
 import { STORE_COUNTRY } from "@lib/yespack/region-constants"
-import { getProductSpecs, type VariantSpecView } from "@lib/yespack/specs"
-import { getVariantStock } from "@lib/yespack/variant-stock"
+import { loadLineRules } from "@lib/yespack/line-rules"
 import { getVariantTiers } from "@lib/yespack/wholesale"
 import CartLine, { type CartLineItem } from "@modules/yespack/cart/cart-line"
 import CartTotals from "@modules/yespack/cart/cart-totals"
@@ -30,37 +29,13 @@ const unique = (values: (string | null | undefined)[]) => [
   ...new Set(values.filter((value): value is string => Boolean(value))),
 ]
 
-const merge = <V,>(maps: Map<string, V>[]) =>
-  new Map(maps.flatMap((map) => [...map]))
-
 // Cada leitura que falha deixa a página de pé: sem faixas não há barra de
-// atacado, sem especificações vale mínimo e passo 1, e sem o estoque fresco
-// não há teto (o servidor recusa o que passar do estoque de qualquer jeito).
+// atacado (a ficha e o estoque seguem a mesma regra, em `loadLineRules`).
 const loadTiers = (variantIds: string[]) =>
   getVariantTiers(variantIds).catch((error: unknown) => {
     console.error("[carrinho] faixas de atacado indisponíveis:", error)
     return new Map<string, WholesaleTier[]>()
   })
-
-const loadSpecs = (productIds: string[]) =>
-  Promise.all(
-    productIds.map((id) =>
-      getProductSpecs(id).catch((error: unknown) => {
-        console.error(`[carrinho] especificações do produto ${id}:`, error)
-        return new Map<string, VariantSpecView>()
-      })
-    )
-  ).then(merge)
-
-const loadStock = (productIds: string[]) =>
-  Promise.all(
-    productIds.map((id) =>
-      getVariantStock(id).catch((error: unknown) => {
-        console.error(`[carrinho] estoque do produto ${id}:`, error)
-        return new Map<string, number | null>()
-      })
-    )
-  ).then(merge)
 
 /** Preço base (quantidade 1) de cada variante, para a faixa base da barra. */
 const loadBasePrices = (productIds: string[]) =>
@@ -113,10 +88,9 @@ export default async function Carrinho() {
   }
 
   const productIds = unique(items.map((item) => item.product_id))
-  const [tiers, specs, stock, prices] = await Promise.all([
+  const [tiers, { specs, stock }, prices] = await Promise.all([
     loadTiers(unique(items.map((item) => item.variant_id))),
-    loadSpecs(productIds),
-    loadStock(productIds),
+    loadLineRules(productIds, "carrinho"),
     loadBasePrices(productIds),
   ])
 

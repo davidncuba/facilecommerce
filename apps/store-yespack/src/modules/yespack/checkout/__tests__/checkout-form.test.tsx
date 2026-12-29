@@ -1,0 +1,513 @@
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+
+import type { CheckoutInitial } from "../checkout-state"
+
+const saveContactAction = vi.fn()
+const saveBuyerAction = vi.fn()
+const saveAddressAction = vi.fn()
+const lookupCepAction = vi.fn()
+const saveShippingAction = vi.fn()
+const placeOrderAction = vi.fn()
+const refresh = vi.fn()
+
+vi.mock("../actions", () => ({
+  saveContactAction: (...args: unknown[]) => saveContactAction(...args),
+  saveBuyerAction: (...args: unknown[]) => saveBuyerAction(...args),
+  saveAddressAction: (...args: unknown[]) => saveAddressAction(...args),
+  lookupCepAction: (...args: unknown[]) => lookupCepAction(...args),
+  saveShippingAction: (...args: unknown[]) => saveShippingAction(...args),
+  placeOrderAction: (...args: unknown[]) => placeOrderAction(...args),
+}))
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }))
+
+const { default: CheckoutForm } = await import("../checkout-form")
+
+const CEP_NOT_FOUND =
+  "CEP não encontrado. Confira o número ou preencha o endereço."
+
+const emptyAddress = {
+  postal_code: "",
+  street: "",
+  number: "",
+  complement: "",
+  neighborhood: "",
+  city: "",
+  province: "",
+  ibge_code: "",
+}
+
+const filledAddress = {
+  postal_code: "01310100",
+  street: "Avenida Paulista",
+  number: "1000",
+  complement: "",
+  neighborhood: "Bela Vista",
+  city: "São Paulo",
+  province: "SP",
+  ibge_code: "3550308",
+}
+
+const pfBuyer = {
+  type: "pf" as const,
+  name: "[FICTÍCIO] Maria Souza",
+  document: "52998224725",
+  company_name: "",
+  icms: "" as const,
+  state_registration: "",
+}
+
+const fresh: CheckoutInitial = {
+  email: "",
+  phone: "",
+  buyer: { ...pfBuyer, name: "", document: "" },
+  shipping: emptyAddress,
+  billing: emptyAddress,
+  sameForBilling: true,
+  shippingOptionId: null,
+  saved: { contact: false, buyer: false, address: false, shipping: false },
+}
+
+const complete: CheckoutInitial = {
+  email: "maria@example.com",
+  phone: "11987654321",
+  buyer: pfBuyer,
+  shipping: filledAddress,
+  billing: emptyAddress,
+  sameForBilling: true,
+  shippingOptionId: "so_test",
+  saved: { contact: true, buyer: true, address: true, shipping: true },
+}
+
+const OPTION = {
+  id: "so_test",
+  name: "Entrega de teste [FICTÍCIO]",
+  amount: 25,
+  deliveryDays: 5,
+}
+
+const renderForm = (
+  initial: CheckoutInitial,
+  { productionDays = 7 }: { productionDays?: number } = {}
+) =>
+  render(
+    <CheckoutForm
+      initial={initial}
+      shippingOptions={[OPTION]}
+      productionDays={productionDays}
+      summary={<p>resumo</p>}
+    />
+  )
+
+const section = (name: string) => screen.getByRole("region", { name })
+
+const type = (label: string, value: string, within_?: HTMLElement) =>
+  fireEvent.change(
+    (within_ ? within(within_) : screen).getByLabelText(label),
+    { target: { value } }
+  )
+
+const text = (element: Element | null) =>
+  element?.textContent?.replace(/\s/g, " ") ?? ""
+
+const finalize = () => screen.getByRole("button", { name: "Finalizar pedido" })
+
+describe("CheckoutForm", () => {
+  beforeEach(() => {
+    for (const mock of [
+      saveContactAction,
+      saveBuyerAction,
+      saveAddressAction,
+      lookupCepAction,
+      saveShippingAction,
+      placeOrderAction,
+      refresh,
+    ]) {
+      mock.mockReset()
+    }
+  })
+
+  describe("ordem das seções", () => {
+    it("Contato, Comprador, Entrega, Frete, Pagamento", () => {
+      renderForm(fresh)
+
+      expect(
+        screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)
+      ).toEqual([
+        "1Contato",
+        "2Comprador",
+        "3Entrega",
+        "4Frete",
+        "5Pagamento",
+      ])
+    })
+
+    it("a próxima abre só quando a anterior salvou", async () => {
+      saveContactAction.mockResolvedValue({ ok: true })
+      renderForm(fresh)
+
+      expect(within(section("Comprador")).queryByLabelText("CPF")).toBeNull()
+
+      type("E-mail", "maria@example.com")
+      type("Telefone com DDD", "(11) 98765-4321")
+      fireEvent.click(
+        within(section("Contato")).getByRole("button", { name: "Continuar" })
+      )
+
+      await waitFor(() =>
+        expect(within(section("Comprador")).getByLabelText("CPF")).toBeVisible()
+      )
+      expect(saveContactAction).toHaveBeenCalledWith({
+        email: "maria@example.com",
+        phone: "(11) 98765-4321",
+      })
+      expect(text(section("Contato"))).toContain("maria@example.com")
+      expect(within(section("Entrega")).queryByLabelText("CEP")).toBeNull()
+      expect(refresh).toHaveBeenCalled()
+    })
+
+    it("recusa do servidor deixa a seção aberta, com a mensagem e o campo", async () => {
+      saveContactAction.mockResolvedValue({
+        ok: false,
+        message: "Confira os campos destacados.",
+        fields: { phone: "Informe um telefone com DDD." },
+      })
+      renderForm(fresh)
+
+      type("E-mail", "maria@example.com")
+      type("Telefone com DDD", "1198")
+      fireEvent.click(screen.getByRole("button", { name: "Continuar" }))
+
+      expect(
+        await screen.findByText("Informe um telefone com DDD.")
+      ).toBeInTheDocument()
+      expect(screen.getByText("Confira os campos destacados.")).toBeVisible()
+      expect(screen.getByLabelText("Telefone com DDD")).toHaveAttribute(
+        "aria-invalid",
+        "true"
+      )
+      expect(within(section("Comprador")).queryByLabelText("CPF")).toBeNull()
+    })
+
+    it("Editar reabre uma seção salva e trava o Finalizar até salvar", async () => {
+      saveContactAction.mockResolvedValue({ ok: true })
+      renderForm(complete)
+
+      expect(finalize()).toBeEnabled()
+      fireEvent.click(screen.getByRole("button", { name: "Editar contato" }))
+
+      expect(screen.getByLabelText("E-mail")).toHaveValue("maria@example.com")
+      expect(finalize()).toBeDisabled()
+
+      fireEvent.click(screen.getByRole("button", { name: "Continuar" }))
+      await waitFor(() => expect(finalize()).toBeEnabled())
+      expect(screen.queryByLabelText("E-mail")).toBeNull()
+    })
+
+    it("frete que saiu do carrinho (endereço novo) volta a ser pedido", () => {
+      const { rerender } = renderForm(complete)
+      expect(finalize()).toBeEnabled()
+
+      rerender(
+        <CheckoutForm
+          initial={{
+            ...complete,
+            shippingOptionId: null,
+            saved: { ...complete.saved, shipping: false },
+          }}
+          shippingOptions={[OPTION]}
+          productionDays={7}
+          summary={<p>resumo</p>}
+        />
+      )
+
+      expect(finalize()).toBeDisabled()
+      expect(
+        within(section("Frete")).getByRole("button", { name: "Continuar" })
+      ).toBeInTheDocument()
+    })
+
+    it("sem as seções salvas, Finalizar pedido fica desligado", () => {
+      renderForm(fresh)
+
+      expect(finalize()).toBeDisabled()
+    })
+  })
+
+  describe("CEP", () => {
+    const atAddress: CheckoutInitial = {
+      ...fresh,
+      email: "maria@example.com",
+      phone: "11987654321",
+      buyer: pfBuyer,
+      saved: { contact: true, buyer: true, address: false, shipping: false },
+    }
+
+    const found = (cep: Partial<Record<string, string>> = {}) => ({
+      status: "found",
+      cep: {
+        postal_code: "01310100",
+        street: "Avenida Paulista",
+        neighborhood: "Bela Vista",
+        city: "São Paulo",
+        state: "SP",
+        ibge_code: "3550308",
+        ...cep,
+      },
+    })
+
+    it("com 8 dígitos consulta e preenche rua, bairro, cidade e UF", async () => {
+      lookupCepAction.mockResolvedValue(found())
+      renderForm(atAddress)
+
+      type("CEP", "01310")
+      expect(lookupCepAction).not.toHaveBeenCalled()
+
+      type("CEP", "01310-100")
+
+      await waitFor(() =>
+        expect(screen.getByLabelText("Rua")).toHaveValue("Avenida Paulista")
+      )
+      expect(lookupCepAction).toHaveBeenCalledWith("01310100")
+      expect(lookupCepAction).toHaveBeenCalledTimes(1)
+      expect(screen.getByLabelText("Bairro")).toHaveValue("Bela Vista")
+      expect(screen.getByLabelText("Cidade")).toHaveValue("São Paulo")
+      expect(screen.getByLabelText("UF")).toHaveValue("SP")
+    })
+
+    it("nova consulta não sobrescreve o campo que o cliente editou", async () => {
+      lookupCepAction.mockResolvedValueOnce(found())
+      renderForm(atAddress)
+
+      type("CEP", "01310100")
+      await waitFor(() =>
+        expect(screen.getByLabelText("Rua")).toHaveValue("Avenida Paulista")
+      )
+
+      type("Rua", "Rua que eu digitei")
+      lookupCepAction.mockResolvedValueOnce(
+        found({
+          postal_code: "20040002",
+          street: "Avenida Rio Branco",
+          neighborhood: "Centro",
+          city: "Rio de Janeiro",
+          state: "RJ",
+          ibge_code: "3304557",
+        })
+      )
+      type("CEP", "20040002")
+
+      await waitFor(() =>
+        expect(screen.getByLabelText("Bairro")).toHaveValue("Centro")
+      )
+      expect(screen.getByLabelText("Rua")).toHaveValue("Rua que eu digitei")
+      expect(screen.getByLabelText("Cidade")).toHaveValue("Rio de Janeiro")
+      expect(screen.getByLabelText("UF")).toHaveValue("RJ")
+    })
+
+    it("CEP inexistente mostra a mensagem fixa", async () => {
+      lookupCepAction.mockResolvedValue({ status: "not_found" })
+      renderForm(atAddress)
+
+      type("CEP", "99999999")
+
+      expect(await screen.findByText(CEP_NOT_FOUND)).toBeInTheDocument()
+    })
+
+    it("consulta fora do ar: sem erro, o cliente digita", async () => {
+      lookupCepAction.mockResolvedValue({ status: "unavailable" })
+      renderForm(atAddress)
+
+      type("CEP", "01310100")
+      await waitFor(() => expect(lookupCepAction).toHaveBeenCalled())
+      await waitFor(() =>
+        expect(screen.queryByText("Buscando o endereço…")).toBeNull()
+      )
+
+      expect(screen.queryByText(CEP_NOT_FOUND)).toBeNull()
+      expect(screen.queryByRole("alert")).toBeEmptyDOMElement()
+      type("Rua", "Rua digitada")
+      expect(screen.getByLabelText("Rua")).toHaveValue("Rua digitada")
+    })
+
+    it("salva com a nota igual à entrega por padrão", async () => {
+      saveAddressAction.mockResolvedValue({ ok: true })
+      renderForm({ ...atAddress, shipping: filledAddress })
+
+      expect(
+        screen.getByLabelText("Endereço da nota é o mesmo da entrega")
+      ).toBeChecked()
+      fireEvent.click(
+        within(section("Entrega")).getByRole("button", { name: "Continuar" })
+      )
+
+      await waitFor(() =>
+        expect(saveAddressAction).toHaveBeenCalledWith({
+          shipping: filledAddress,
+          sameForBilling: true,
+        })
+      )
+    })
+  })
+
+  describe("Comprador", () => {
+    const atBuyer: CheckoutInitial = {
+      ...fresh,
+      email: "maria@example.com",
+      phone: "11987654321",
+      saved: { contact: true, buyer: false, address: false, shipping: false },
+    }
+
+    it("PJ mostra as três situações do ICMS; IE só com Contribuinte", () => {
+      renderForm(atBuyer)
+
+      expect(screen.queryByText("Situação no ICMS")).toBeNull()
+      fireEvent.click(screen.getByRole("radio", { name: "Empresa" }))
+
+      const icms = screen.getByRole("group", { name: "Situação no ICMS" })
+      expect(
+        within(icms)
+          .getAllByRole("radio")
+          .map((radio) => radio.closest("label")?.textContent)
+      ).toEqual(["Contribuinte", "Contribuinte isento", "Não contribuinte"])
+      expect(screen.getByLabelText("CNPJ")).toBeInTheDocument()
+      expect(screen.getByLabelText("Razão social")).toBeInTheDocument()
+      expect(screen.getByLabelText("Nome de quem recebe")).toBeInTheDocument()
+      expect(screen.queryByLabelText("Inscrição estadual")).toBeNull()
+
+      fireEvent.click(within(icms).getByRole("radio", { name: "Contribuinte" }))
+      expect(screen.getByLabelText("Inscrição estadual")).toBeInTheDocument()
+
+      fireEvent.click(
+        within(icms).getByRole("radio", { name: "Contribuinte isento" })
+      )
+      expect(screen.queryByLabelText("Inscrição estadual")).toBeNull()
+    })
+
+    it("envia o formulário do tipo escolhido", async () => {
+      saveBuyerAction.mockResolvedValue({ ok: true })
+      renderForm(atBuyer)
+
+      type("Nome completo", "[FICTÍCIO] Maria Souza")
+      type("CPF", "529.982.247-25")
+      fireEvent.click(
+        within(section("Comprador")).getByRole("button", { name: "Continuar" })
+      )
+
+      await waitFor(() =>
+        expect(saveBuyerAction).toHaveBeenCalledWith(
+          expect.objectContaining({
+            type: "pf",
+            name: "[FICTÍCIO] Maria Souza",
+            document: "529.982.247-25",
+          })
+        )
+      )
+    })
+  })
+
+  describe("Frete", () => {
+    const atShipping: CheckoutInitial = {
+      ...complete,
+      shippingOptionId: null,
+      saved: { contact: true, buyer: true, address: true, shipping: false },
+    }
+
+    it("mostra a opção, o preço e o prazo produção + entrega em dias úteis", () => {
+      renderForm(atShipping, { productionDays: 7 })
+
+      const shipping = text(section("Frete"))
+      expect(shipping).toContain("Entrega de teste [FICTÍCIO] — R$ 25,00")
+      expect(shipping).toContain("Prazo: 12 dias úteis (produção 7 + entrega 5)")
+    })
+
+    it("sem prazo de produção nas linhas, conta 0", () => {
+      renderForm(atShipping, { productionDays: 0 })
+
+      expect(text(section("Frete"))).toContain("Prazo: 5 dias úteis")
+    })
+
+    it("salva a opção escolhida e libera o pagamento", async () => {
+      saveShippingAction.mockResolvedValue({ ok: true })
+      renderForm(atShipping)
+
+      expect(finalize()).toBeDisabled()
+      fireEvent.click(
+        within(section("Frete")).getByRole("button", { name: "Continuar" })
+      )
+
+      await waitFor(() => expect(finalize()).toBeEnabled())
+      expect(saveShippingAction).toHaveBeenCalledWith("so_test")
+      expect(
+        within(section("Pagamento")).getByRole("radio", {
+          name: "Pagamento de teste",
+        })
+      ).toBeChecked()
+    })
+  })
+
+  describe("Finalizar pedido", () => {
+    it("desabilita ao enviar e dois cliques chamam a conclusão uma vez", async () => {
+      // O pedido criado redireciona: a ação não volta.
+      placeOrderAction.mockReturnValue(new Promise(() => {}))
+      renderForm(complete)
+
+      const button = finalize()
+      // Os dois cliques antes de o React re-renderizar o botão desligado.
+      act(() => {
+        button.click()
+        button.click()
+      })
+
+      expect(placeOrderAction).toHaveBeenCalledTimes(1)
+      await waitFor(() => expect(button).toBeDisabled())
+      expect(
+        screen.getByRole("button", { name: "Editar contato" })
+      ).toBeDisabled()
+    })
+
+    it("recusa do servidor aparece no topo com o texto dele, sem perder o formulário", async () => {
+      const message =
+        "A quantidade disponível de Caixa kraft é 40 caixas."
+      placeOrderAction.mockResolvedValue({ ok: false, message })
+      const { container } = renderForm(complete)
+
+      fireEvent.click(finalize())
+
+      const alert = await screen.findByText(message)
+      // No topo: antes de qualquer seção.
+      expect(
+        alert.compareDocumentPosition(section("Contato")) &
+          Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy()
+      expect(container.firstElementChild?.firstElementChild).toContainElement(
+        alert
+      )
+      expect(finalize()).toBeEnabled()
+
+      fireEvent.click(screen.getByRole("button", { name: "Editar entrega" }))
+      expect(screen.getByLabelText("Rua")).toHaveValue("Avenida Paulista")
+      expect(screen.getByLabelText("Número")).toHaveValue("1000")
+    })
+
+    it("ação que falha na rede mostra a mensagem fixa de pedido", async () => {
+      placeOrderAction.mockRejectedValue(new Error("Failed to fetch"))
+      renderForm(complete)
+
+      await act(async () => {
+        fireEvent.click(finalize())
+      })
+
+      expect(
+        await screen.findByText("Não foi possível criar o pedido. Tente de novo.")
+      ).toBeInTheDocument()
+    })
+  })
+})

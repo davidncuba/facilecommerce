@@ -3,8 +3,7 @@ import { formatMoney } from "@facilecommerce/ui/lib/money"
 import { STORE_CURRENCY, STORE_LOCALE } from "@lib/yespack/region-constants"
 import Link from "next/link"
 
-/** O checkout continua com país na URL até a Fase 3. */
-export const CHECKOUT_HREF = "/br/checkout?step=address"
+export const CHECKOUT_HREF = "/checkout"
 
 const BLOCKED_REASON = "Ajuste as quantidades em vermelho antes de finalizar."
 const BLOCKED_REASON_ID = "cart-checkout-blocked"

@@ -12,6 +12,7 @@ import {
   getCartId,
   removeCartId,
   setCartId,
+  setLastOrderId,
 } from "./cookies"
 import { getRegion } from "./regions"
 
@@ -385,6 +386,7 @@ export async function placeOrder(cartId?: string) {
     const orderCacheTag = await getCacheTag("orders")
     revalidateTag(orderCacheTag, { expire: 0 })
 
+    await setLastOrderId(cartRes.order.id)
     await removeCartId()
     // Loja sem país na URL: a página do pedido é `/pedido/:id/confirmado`.
     redirect(`/pedido/${cartRes.order.id}/confirmado`)
