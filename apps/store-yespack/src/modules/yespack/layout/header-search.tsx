@@ -43,16 +43,16 @@ export default function HeaderSearch() {
         type="button"
         variant="ghost"
         size="icon"
-        className="size-9 sm:hidden"
+        className="size-8 sm:hidden"
         aria-label={open ? "Fechar busca" : "Abrir busca"}
         aria-expanded={open}
         aria-controls={FORM_ID}
         onClick={() => setOpen((value) => !value)}
       >
         {open ? (
-          <XIcon className="size-6" aria-hidden />
+          <XIcon className="size-5" aria-hidden />
         ) : (
-          <SearchIcon className="size-6" aria-hidden />
+          <SearchIcon className="size-5" aria-hidden />
         )}
       </Button>
       <form
@@ -78,7 +78,12 @@ export default function HeaderSearch() {
           enterKeyHint="search"
           maxLength={100}
         />
-        <Button type="submit" size="icon" className="shrink-0" aria-label="Buscar">
+        <Button
+          type="submit"
+          size="icon"
+          className="shrink-0"
+          aria-label="Buscar"
+        >
           <SearchIcon aria-hidden />
         </Button>
       </form>
