@@ -30,6 +30,18 @@ export const StoreProfileSchema = z.strictObject({
   attributeOptions: z
     .strictObject({ color: text.optional(), window_type: text.optional() })
     .optional(),
+  /**
+   * Opção de entrega de preço fixo criada pelo seed para permitir fechar
+   * pedidos antes da integração de frete. Ausente, nada é criado. O valor é em
+   * unidades da moeda (25 = R$ 25,00) e o prazo, em dias úteis.
+   */
+  testShipping: z
+    .strictObject({
+      name: text,
+      amount: z.number().positive(),
+      deliveryDays: z.int().min(1),
+    })
+    .optional(),
 })
 
 export type StoreProfile = z.infer<typeof StoreProfileSchema>

@@ -1,9 +1,5 @@
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
-import {
-  createShippingOptionsWorkflow,
-  createShippingProfilesWorkflow,
-} from "@medusajs/medusa/core-flows"
 import { loadStoreProfile } from "../../src/lib/store-profile"
 import { setupWholesaleFixture } from "../helpers/wholesale"
 
@@ -41,64 +37,26 @@ medusaIntegrationTestRunner({
     let fixture: Awaited<ReturnType<typeof setupWholesaleFixture>>
     let shippingOptionId: string
 
-    /** Entrega manual para o Brasil, exigida pelo produto do teste. */
-    const createShippingOption = async () => {
+    /** Entrega de teste criada pelo seed, ligada ao produto do teste. */
+    const useSeededShippingOption = async () => {
       const container = getContainer()
-      const link = container.resolve(ContainerRegistrationKeys.LINK)
-      const fulfillment = container.resolve(Modules.FULFILLMENT)
       const {
-        data: [location],
+        data: [option],
       } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
-        entity: "stock_location",
-        fields: ["id"],
-        filters: { name: profile.stockLocation.name },
+        entity: "shipping_option",
+        fields: ["id", "shipping_profile_id"],
+        filters: { name: profile.testShipping!.name },
       })
-
-      const {
-        result: [shippingProfile],
-      } = await createShippingProfilesWorkflow(container).run({
-        input: { data: [{ name: "[FICTÍCIO] Perfil", type: "default" }] },
-      })
-      await link.create({
+      await container.resolve(ContainerRegistrationKeys.LINK).create({
         [Modules.PRODUCT]: { product_id: fixture.productId },
-        [Modules.FULFILLMENT]: { shipping_profile_id: shippingProfile.id },
-      })
-      const set = await fulfillment.createFulfillmentSets({
-        name: "[FICTÍCIO] Envio",
-        type: "shipping",
-        service_zones: [
-          {
-            name: "[FICTÍCIO] Brasil",
-            geo_zones: [{ type: "country", country_code: "br" }],
-          },
-        ],
-      })
-      await link.create({
-        [Modules.STOCK_LOCATION]: { stock_location_id: location.id },
-        [Modules.FULFILLMENT]: { fulfillment_set_id: set.id },
-      })
-
-      const {
-        result: [option],
-      } = await createShippingOptionsWorkflow(container).run({
-        input: [
-          {
-            name: "[FICTÍCIO] Entrega",
-            price_type: "flat",
-            provider_id: "manual_manual",
-            service_zone_id: set.service_zones[0].id,
-            shipping_profile_id: shippingProfile.id,
-            type: { label: "Padrão", description: "Padrão", code: "padrao" },
-            prices: [{ currency_code: profile.currency, amount: 10 }],
-          },
-        ],
+        [Modules.FULFILLMENT]: { shipping_profile_id: option.shipping_profile_id },
       })
       return option.id
     }
 
     beforeEach(async () => {
       fixture = await setupWholesaleFixture(getContainer(), profile)
-      shippingOptionId = await createShippingOption()
+      shippingOptionId = await useSeededShippingOption()
     })
 
     const post = async (url: string, body: unknown) => {

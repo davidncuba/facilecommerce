@@ -53,6 +53,71 @@ medusaIntegrationTestRunner({
       expect(await countRows("publishable_api_key_sales_channel", { publishable_key_id: keys[0].id, sales_channel_id: a.salesChannelId })).toBe(1)
       expect(await countRows("sales_channel_stock_location", { stock_location_id: a.stockLocationId, sales_channel_id: a.salesChannelId })).toBe(1)
     })
+    describe("entrega de teste", () => {
+      const listEntities = async () => {
+        const query = getContainer().resolve(ContainerRegistrationKeys.QUERY)
+        const [{ data: sets }, { data: options }, { data: shippingProfiles }] = await Promise.all([
+          query.graph({
+            entity: "fulfillment_set",
+            fields: ["id", "type", "service_zones.id", "service_zones.geo_zones.country_code"],
+          }),
+          query.graph({
+            entity: "shipping_option",
+            fields: ["id", "name", "price_type", "provider_id", "service_zone_id", "shipping_profile_id", "metadata", "prices.amount", "prices.currency_code"],
+          }),
+          query.graph({ entity: "shipping_profile", fields: ["id", "type"] }),
+        ])
+        return { sets, options, shippingProfiles } as any
+      }
+
+      it("cria a área br, o perfil padrão e a opção de preço fixo, sem duplicar", async () => {
+        const container = getContainer()
+        const { stockLocationId } = await seedStore(container, profile)
+        await seedStore(container, profile)
+
+        const { sets, options, shippingProfiles } = await listEntities()
+        expect(sets).toHaveLength(1)
+        expect(sets[0].type).toBe("shipping")
+        expect(sets[0].service_zones).toHaveLength(1)
+        expect(sets[0].service_zones[0].geo_zones.map((z: any) => z.country_code)).toEqual(["br"])
+        expect(await countRows("location_fulfillment_set", { stock_location_id: stockLocationId, fulfillment_set_id: sets[0].id })).toBe(1)
+        expect(shippingProfiles.map((p: any) => p.type)).toEqual(["default"])
+        expect(options).toHaveLength(1)
+        expect(options[0]).toMatchObject({
+          name: "Entrega de teste [FICTÍCIO]",
+          price_type: "flat",
+          provider_id: "manual_manual",
+          service_zone_id: sets[0].service_zones[0].id,
+          shipping_profile_id: shippingProfiles[0].id,
+          metadata: { delivery_days: 5 },
+        })
+        expect(options[0].prices.map((p: any) => [p.currency_code, Number(p.amount)])).toEqual([["brl", 25]])
+      })
+
+      it("um carrinho da região Brasil lista a opção com o prazo", async () => {
+        const { regionId, publishableKey } = await seedStore(getContainer(), profile)
+        const headers = { headers: { "x-publishable-api-key": publishableKey } }
+        const { data: { cart } } = await api.post("/store/carts", { region_id: regionId }, headers)
+
+        // A listagem só devolve `metadata` quando pedido.
+        const { data } = await api.get(`/store/shipping-options?cart_id=${cart.id}&fields=%2Bmetadata`, headers)
+
+        expect(data.shipping_options).toHaveLength(1)
+        expect(data.shipping_options[0]).toMatchObject({
+          name: "Entrega de teste [FICTÍCIO]",
+          amount: 25,
+          metadata: { delivery_days: 5 },
+        })
+      })
+
+      it("sem testShipping no perfil, nada é criado", async () => {
+        await seedStore(getContainer(), { ...profile, testShipping: undefined })
+
+        const { sets, options, shippingProfiles } = await listEntities()
+        expect([sets, options, shippingProfiles]).toEqual([[], [], []])
+      })
+    })
+
     it("catálogo fictício é idempotente e marcado", async () => {
       const container = getContainer()
       await seedStore(container, profile)

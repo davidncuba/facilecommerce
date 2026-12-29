@@ -1,9 +1,14 @@
-import type { MedusaContainer } from "@medusajs/framework/types"
+import type {
+  FulfillmentWorkflow,
+  MedusaContainer,
+} from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import {
   createApiKeysWorkflow,
   createRegionsWorkflow,
   createSalesChannelsWorkflow,
+  createShippingOptionsWorkflow,
+  createShippingProfilesWorkflow,
   createStockLocationsWorkflow,
   createStoresWorkflow,
   createTaxRegionsWorkflow,
@@ -32,7 +37,8 @@ const ids = (items: ({ id: string } | null | undefined)[] | null | undefined) =>
  * Configura loja, canal de venda, chave publicável, região, regiões fiscais e
  * local de estoque a partir do perfil. Idempotente: cada entidade é procurada
  * pelo nome (ou país, nas regiões fiscais) antes de ser criada, e os vínculos
- * só são criados quando faltam. Não cria opções de frete (Fase 3).
+ * só são criados quando faltam. A única opção de frete criada é a de teste,
+ * e só quando o perfil declara `testShipping`.
  */
 export async function seedStore(
   container: MedusaContainer,
@@ -218,7 +224,117 @@ export async function seedStore(
     })
   }
 
+  await seedTestShipping(container, profile, stockLocationId)
+
   logger.info(`Loja "${profile.storeName}" pronta. Chave publicável: ${publishableKey}`)
 
   return { regionId, salesChannelId, publishableKey, stockLocationId }
+}
+
+/**
+ * Entrega manual de preço fixo para os países da região: perfil de envio
+ * padrão, conjunto de atendimento ligado ao local de estoque e a opção. Cada
+ * um é procurado antes de ser criado (a opção, pelo nome). O prazo vai em
+ * `metadata.delivery_days`, que a Store API devolve por padrão.
+ */
+async function seedTestShipping(
+  container: MedusaContainer,
+  profile: StoreProfile,
+  stockLocationId: string
+): Promise<void> {
+  const { testShipping } = profile
+  if (!testShipping) {
+    return
+  }
+
+  const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
+  const query = container.resolve(ContainerRegistrationKeys.QUERY)
+  const link = container.resolve(ContainerRegistrationKeys.LINK)
+  const fulfillment = container.resolve(Modules.FULFILLMENT)
+
+  // Em bancos migrados, o perfil padrão já vem de uma migration-script do core.
+  const {
+    data: [existingShippingProfile],
+  } = await query.graph({
+    entity: "shipping_profile",
+    fields: ["id"],
+    filters: { type: "default" },
+  })
+  let shippingProfileId: string
+  if (existingShippingProfile) {
+    shippingProfileId = existingShippingProfile.id
+  } else {
+    const {
+      result: [shippingProfile],
+    } = await createShippingProfilesWorkflow(container).run({
+      input: { data: [{ name: "Default Shipping Profile", type: "default" }] },
+    })
+    shippingProfileId = shippingProfile.id
+  }
+
+  const setName = `${profile.stockLocation.name} - envio`
+  const [existingSet] = await fulfillment.listFulfillmentSets(
+    { name: setName },
+    { relations: ["service_zones"] }
+  )
+  const set =
+    existingSet ??
+    (await fulfillment.createFulfillmentSets({
+      name: setName,
+      type: "shipping",
+      service_zones: [
+        {
+          name: `${profile.region.name} - envio`,
+          geo_zones: profile.region.countries.map((country_code) => ({
+            type: "country" as const,
+            country_code,
+          })),
+        },
+      ],
+    }))
+
+  const {
+    data: [location],
+  } = await query.graph({
+    entity: "stock_location",
+    fields: ["fulfillment_sets.id"],
+    filters: { id: stockLocationId },
+  })
+  if (!ids(location.fulfillment_sets).includes(set.id)) {
+    await link.create({
+      [Modules.STOCK_LOCATION]: { stock_location_id: stockLocationId },
+      [Modules.FULFILLMENT]: { fulfillment_set_id: set.id },
+    })
+  }
+
+  const {
+    data: [existingOption],
+  } = await query.graph({
+    entity: "shipping_option",
+    fields: ["id"],
+    filters: { name: testShipping.name },
+  })
+  if (existingOption) {
+    return
+  }
+  // O workflow repassa `metadata` ao módulo, mas o tipo de entrada do 2.25 não
+  // o declara.
+  const option: FulfillmentWorkflow.CreateShippingOptionsWorkflowInput & {
+    metadata: Record<string, unknown>
+  } = {
+    name: testShipping.name,
+    price_type: "flat",
+    provider_id: MANUAL_FULFILLMENT_PROVIDER,
+    service_zone_id: set.service_zones[0].id,
+    shipping_profile_id: shippingProfileId,
+    type: { label: "Padrão", description: "Entrega padrão", code: "standard" },
+    prices: [{ currency_code: profile.currency, amount: testShipping.amount }],
+    rules: [
+      { attribute: "enabled_in_store", operator: "eq", value: "true" },
+      { attribute: "is_return", operator: "eq", value: "false" },
+    ],
+    metadata: { delivery_days: testShipping.deliveryDays },
+  }
+  await createShippingOptionsWorkflow(container).run({ input: [option] })
+  logger.info(`Opção de entrega criada: ${testShipping.name}`)
 }

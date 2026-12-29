@@ -55,6 +55,29 @@ describe("loadStoreProfile", () => {
     const p = write("extra.json", JSON.stringify({ ...require("../../../../../stores/yespack/profile.json"), extra: true }))
     expect(() => loadStoreProfile(p)).toThrow(/extra"/)
   })
+  it("aceita o perfil sem testShipping", () => {
+    const { testShipping: _, ...without } = require("../../../../../stores/yespack/profile.json")
+    expect(loadStoreProfile(write("no-ship.json", JSON.stringify(without))).testShipping).toBeUndefined()
+  })
+  it("lê a entrega de teste da yespack", () => {
+    const base = require("../../../../../stores/yespack/profile.json")
+    expect(loadStoreProfile(write("ship.json", JSON.stringify(base))).testShipping).toEqual({
+      name: "Entrega de teste [FICTÍCIO]",
+      amount: 25,
+      deliveryDays: 5,
+    })
+  })
+  it.each([
+    ["amount", 0],
+    ["amount", -1],
+    ["deliveryDays", 0],
+    ["deliveryDays", 1.5],
+  ])("rejeita testShipping.%s igual a %s", (field, value) => {
+    const base = require("../../../../../stores/yespack/profile.json")
+    const testShipping = { name: "[FICTÍCIO] Entrega", amount: 25, deliveryDays: 5, [field]: value }
+    const p = write("bad-ship.json", JSON.stringify({ ...base, testShipping }))
+    expect(() => loadStoreProfile(p)).toThrow(`testShipping.${field}`)
+  })
 })
 
 describe("assertProfileMatchesEnv", () => {
