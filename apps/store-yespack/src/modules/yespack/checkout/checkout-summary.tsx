@@ -7,16 +7,33 @@ import type { HttpTypes } from "@medusajs/types"
 const money = (amount: number) =>
   formatMoney(amount, STORE_CURRENCY, STORE_LOCALE)
 
+// Só o que o resumo lê: serve para o carrinho e para o pedido confirmado.
+type SummaryLine = Pick<
+  HttpTypes.StoreCartLineItem,
+  | "id"
+  | "created_at"
+  | "title"
+  | "quantity"
+  | "unit_price"
+  | "total"
+  | "metadata"
+> & {
+  // No pedido vêm como `null` quando vazios; no carrinho, ausentes.
+  product_title?: string | null
+  variant_title?: string | null
+}
+
 type SummaryCart = Pick<
   HttpTypes.StoreCart,
-  | "items"
-  | "promotions"
   | "item_subtotal"
   | "discount_total"
   | "shipping_total"
   | "total"
-  | "shipping_methods"
->
+> & {
+  items?: SummaryLine[] | null
+  promotions?: HttpTypes.StoreCart["promotions"]
+  shipping_methods?: unknown[] | null
+}
 
 /**
  * Resumo do pedido com os valores do carrinho do servidor: linhas (com a
