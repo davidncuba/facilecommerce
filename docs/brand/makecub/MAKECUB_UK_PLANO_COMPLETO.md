@@ -1,7 +1,7 @@
 # MakeCub UK — Plano de negócio e especificação técnica
 
 **Documento de projeto (PRD + arquitetura + roadmap)**  
-**Versão:** 1.1 | **Data:** 29/12/2026  
+**Versão:** 1.2 | **Data:** 29/12/2026  
 **Mercado inicial:** Great Britain (England, Scotland e Wales)  
 **Moeda:** GBP (£) | **Idioma da loja:** en-GB  
 **Marca:** MakeCub | **Domínio principal:** makecub.com (registro em andamento)
@@ -12,18 +12,26 @@
 
 ## 1. Visão do produto
 
-Criar uma plataforma britânica de produtos personalizados, fabricados sob demanda por impressão 3D. Em vez de enviar mensagens a um vendedor e aguardar um design, o consumidor configura o produto, vê seu próprio desenho em tempo real, aprova e compra pelo site.
+Criar uma loja britânica de produtos feitos por impressão 3D, com duas linhas:
+
+- **Personalizados:** o cliente configura o produto e ele é fabricado sob demanda.
+- **Prontos (não personalizados):** modelos fixos da MakeCub, comprados direto, sem passar pelo editor.
+
+As duas linhas usam o mesmo catálogo, carrinho e checkout, e podem estar no mesmo pedido.
+
+Nos personalizados, em vez de enviar mensagens a um vendedor e aguardar um design, o consumidor configura o produto, vê seu próprio desenho em tempo real, aprova e compra pelo site.
 
 **Proposta de valor:**
 
 > You design it. We make it.
 
 - Personalização visual sem conhecimento de CAD.
-- Prévia 2D/3D antes do pagamento.
+- Produtos prontos para quem quer comprar sem personalizar.
+- Prévia 2D/3D antes do pagamento, nos personalizados.
 - Preço calculado automaticamente.
-- Fabricação local sob encomenda.
+- Fabricação local: personalizados sob encomenda; prontos em estoque ou sob encomenda.
 - Catálogo B2C e ofertas especiais para clubes, eventos e empresas.
-- Personalização reproduzível: o pedido contém a versão exata da configuração aprovada.
+- Personalização reproduzível: o pedido personalizado contém a versão exata da configuração aprovada.
 - Produção automatizável progressivamente, sem exigir uma farm desde o primeiro dia.
 
 ### O que NÃO é o projeto
@@ -52,6 +60,7 @@ Criar uma plataforma britânica de produtos personalizados, fabricados sob deman
 | Público | Necessidade | Produtos |
 |---|---|---|
 | Famílias e consumidores | Presentes únicos | Letras, chaveiros, placas |
+| Quem quer comprar rápido | Produto bonito, sem precisar criar nada | Produtos prontos |
 | Pequenos negócios | Divulgação e identidade | Chaveiros NFC, QR displays, placas |
 | Clubes e organizadores | Premiação consistente e personalizada | Troféus, medalhas, brindes |
 | Organização doméstica | Aproveitar espaço específico | Organizadores de gaveta |
@@ -93,13 +102,13 @@ Criar uma plataforma britânica de produtos personalizados, fabricados sob deman
 - Estilo visual: moderno, acolhedor, premium acessível.
 - Fundo claro, tipografia sem serifa, acento de cor vibrante; fotografias de produtos reais.
 - Evitar estética de loja de filamentos: vender o resultado, não a tecnologia.
-- Exemplos de CTAs: **Start designing**, **Create your own**, **Personalise now**.
+- Exemplos de CTAs nos personalizados: **Start designing**, **Create your own**, **Personalise now**. Nos prontos: **Add to basket**.
 - Mensagem secundária: **Made to order in Great Britain**, apenas quando verdadeiro.
 - Usar uma marca e operação separadas da Yespack Brasil, mas extrair código reutilizável em pacotes privados quando útil.
 
 ### Pesquisa antes do lançamento
 
-- Comparar 15–25 listagens relevantes em Etsy UK, eBay UK e lojas especializadas para cada uma das três categorias iniciais.
+- Comparar 15–25 listagens relevantes em Etsy UK, eBay UK e lojas especializadas para cada uma das três categorias iniciais de personalizados e para os produtos prontos em avaliação.
 - Registrar preço, materiais, prazo, avaliações, opções de personalização e limitações.
 - Entrevistar 5 pequenas empresas, 3 clubes esportivos e 5 consumidores.
 - Criar lista de espera e oferecer amostras a clubes locais.
@@ -110,6 +119,19 @@ Criar uma plataforma britânica de produtos personalizados, fabricados sob deman
 ## 3. Catálogo e especificação de produtos
 
 Os preços abaixo são valores iniciais para testar, antes de calibrar custos, taxas, VAT, embalagem e mercado. Frete cobrado separadamente nesta hipótese.
+
+O catálogo tem dois tipos de produto:
+
+| | Personalizado | Pronto |
+|---|---|---|
+| Compra | Passa pelo editor e pela aprovação | Direto da página do produto |
+| Opções | Texto, logo, medidas, cores | Só variantes fixas, como cor e tamanho |
+| Fabricação | Sempre sob demanda | Em estoque ou sob demanda |
+| Preço | Cotação calculada pela configuração | Preço fixo por variante |
+
+Um mesmo modelo pode existir nas duas linhas (exemplo: letra decorativa sem nome e com nome), como produtos separados e ligados entre si.
+
+### Personalizados
 
 | Família | Exemplo | Preço inicial | Prioridade |
 |---|---|---:|---|
@@ -123,6 +145,26 @@ Os preços abaixo são valores iniciais para testar, antes de calibrar custos, t
 | Name Plates | Mesa, porta, quarto | £9.99–£24.99 | P2 |
 
 P0 = MVP; P1 = lançamento seguinte; P2 = expansão. A ordem não impede prototipar o editor de gavetas cedo.
+
+### Prontos (não personalizados)
+
+Prioridade P0: lançar com uma seleção pequena. A lista abaixo é uma sugestão a validar; os preços serão definidos depois de medir custo e pesquisar o mercado.
+
+| Família | Exemplo |
+|---|---|
+| Chaveiros | Modelos com desenho próprio da MakeCub |
+| Letras decorativas | Iniciais avulsas, sem nome |
+| Decoração | Peças de mesa e parede com desenho próprio |
+| Organização | Organizadores em tamanhos padrão |
+| Troféus e medalhas | Modelos genéricos, sem nome ou logo |
+
+**Regras:**
+
+- Usar desenhos próprios ou com licença comercial comprovada.
+- Cada modelo tem arquivo de fabricação fixo, testado e aprovado antes de entrar na loja.
+- Cor e tamanho são variantes do catálogo, com SKU e preço próprios.
+- Definir por variante se há estoque ou se é feito sob demanda, e mostrar o prazo certo de cada caso.
+- As restrições de brinquedos, contato alimentar e segurança valem também para os prontos.
 
 ### 3.1 Chaveiros com nome
 
@@ -225,6 +267,8 @@ Não usar capacidade nominal da mesa como limite universal: considerar orientaç
 
 ### Jornada
 
+**Personalizado:**
+
 ```mermaid
 flowchart LR
  A[Home ou campanha] --> B[Selecionar template]
@@ -238,14 +282,17 @@ flowchart LR
  I --> J[Despacho e tracking]
 ```
 
+**Pronto:** catálogo -> página do produto -> escolher cor/tamanho -> carrinho -> checkout -> separar do estoque ou produzir -> despacho e tracking.
+
 ### Mapa do site
 
 | Página | URL sugerida | Conteúdo |
 |---|---|---|
 | Home | / | Categorias, trabalho real, como funciona |
-| All products | /products | Catálogo e filtros |
+| All products | /products | Catálogo e filtros, incluindo "Personalised" e "Ready-made" |
+| Prontos | /collections/ready-made | Produtos sem personalização |
 | Categorias | /collections/[handle] | Produtos por público |
-| Produto | /products/[handle] | Fotos, detalhe, início do editor |
+| Produto | /products/[handle] | Fotos, detalhe; início do editor ou compra direta |
 | Configurador | /design/[template] | Editor e preço |
 | Drawer planner | /drawer-planner | Editor dedicado |
 | Empresas | /business | NFC, pedidos em volume |
@@ -258,6 +305,10 @@ flowchart LR
 
 ### Página de produto
 
+**Produto pronto:** fotos reais, opções de cor/tamanho, preço, disponibilidade, prazo e botão de compra direta. Não carrega editor nem pede aprovação. Quando houver versão personalizável, mostrar um link para ela.
+
+**Produto personalizado:**
+
 - Desktop: preview grande à esquerda, opções e preço à direita.
 - Mobile: preview fixo ou compacto no topo, etapas curtas, botão de carrinho acessível.
 - Mostrar preço e prazo condicionados às opções; erro de fabricação deve explicar como corrigir.
@@ -268,8 +319,9 @@ flowchart LR
 ### Checkout
 
 - Permitir guest checkout.
-- Exibir imagem aprovada, nome digitado, cores, dimensões, quantidade e NFC.
-- Confirmar explicitamente os textos, medidas e desenho, sem eliminar direitos legais.
+- Aceitar prontos e personalizados no mesmo pedido, com o prazo de cada item e o prazo do envio conjunto.
+- Nos personalizados, exibir imagem aprovada, nome digitado, cores, dimensões, quantidade e NFC. Nos prontos, foto, variante e quantidade.
+- Nos personalizados, confirmar explicitamente os textos, medidas e desenho, sem eliminar direitos legais.
 - Recalcular preço e prazo no servidor.
 - Invalidar aprovação e cotação quando o design mudar.
 - Não autorizar fabricação sem pagamento confirmado e validação técnica.
@@ -332,6 +384,7 @@ flowchart TD
 - Mesh web GLB não é automaticamente arquivo pronto para fabricação.
 - Usar o mesmo contrato de parâmetros em todas as camadas, com testes de equivalência entre preview e produção.
 - Não criar variante Medusa por nome ou logo; variante comercial representa template/material/opção base e configuração separada representa personalização.
+- Produto pronto é um produto Medusa comum, com variantes, preço e estoque nativos. Não cria Design, Snapshot nem Quote. Um campo no produto indica o tipo (personalizado ou pronto).
 - Usar instalações e bancos separados para Brasil e UK. Extrair componentes genéricos para reutilização; não compartilhar clientes, VAT, moedas, estoque ou pedidos entre empresas.
 
 ### Repositório sugerido
@@ -411,6 +464,8 @@ As rotas e nomes são propostas deste projeto, não endpoints nativos garantidos
 
 IDs opacos; constraints de integridade e índices para filas e lookup de snapshots. Dinheiro em pence inteiros; dimensões em mm e massas em gramas. Não guardar URLs assinadas temporárias como identidade do arquivo.
 
+DesignTemplate, Design, DesignSnapshot, Quote e OrderDesign valem só para personalizados. Para os prontos, cada variante aponta para um arquivo de fabricação aprovado e versionado; ProductionJob é criado apenas quando for preciso produzir a peça, e registra qual versão desse arquivo foi usada.
+
 ### Exemplo de design
 
 ```json
@@ -471,6 +526,10 @@ Gavetas usam um objeto drawer e array modules com dimensões/posições. NFC usa
 Rotas internas do CAD protegidas por credencial de serviço; callbacks verificados e idempotentes. Clientes nunca têm permissão para usar endpoints admin.
 
 ### Workflow de compra
+
+**Prontos:** usar o fluxo padrão de carrinho e pedido do Medusa. Após o pagamento confirmado, baixar o estoque; se a variante for sob demanda, criar o job de produção com o arquivo fixo, sem passar pelo CAD. Conferir qualidade e embalar antes do despacho.
+
+**Personalizados:**
 
 1. Verificar posse da sessão/design/cart.
 2. Verificar revisão, aprovação, hash, opção de material e estoque/capacidade.
@@ -567,6 +626,8 @@ Hipótese de negócio não registrado para VAT, frete totalmente cobrado à part
 
 ### Engine de preço
 
+- Produto pronto: preço fixo por variante, definido pela mesma conta de custo e margem. Os itens seguintes tratam dos personalizados, exceto as faixas por quantidade.
+- Desconto por quantidade vale só para itens idênticos. Nomes ou desenhos diferentes não se somam: 25 chaveiros com 25 nomes pagam o preço unitário. Nos prontos, idêntico significa a mesma variante.
 - Base template + material + tamanho + complexidade + NFC + opções + quantidade.
 - Cotação sempre server-side e versionada.
 - MVP usa tabela de tamanhos e custos medidos, não precisa rodar slicer em cada tecla.
@@ -588,7 +649,7 @@ paid -> queued -> generating -> awaiting_review -> ready_to_slice
 Alternativas: needs_customer_action | on_hold | failed | cancelled | reprint_required
 ```
 
-Não misturar status de produção com status financeiro do pedido. Um pedido pode conter múltiplos jobs.
+Não misturar status de produção com status financeiro do pedido. Um pedido pode conter múltiplos jobs. Produto pronto em estoque não gera job: vai direto para conferência e embalagem. Produto pronto sob demanda começa em `ready_to_slice`, ou em `sliced` se já houver fatiamento aprovado.
 
 ### Painel de produção
 
@@ -617,6 +678,8 @@ Para £10.000/mês com ticket de £22, são cerca de 455 pedidos/mês, ou 21 por
 
 ### Estoque e segurança
 
+- Produtos prontos: estoque por variante, com reserva no pedido e ponto de reposição. Começar com lotes pequenos e repor conforme a venda.
+- Produzir para estoque nas horas livres da impressora, sem atrasar os pedidos personalizados.
 - Consumíveis por SKU e lote: filamentos, tags, argolas, fitas, caixas.
 - Registrar consumo, perdas, mínimo, ponto de reposição e estoque reservado.
 - Começar com paleta reduzida; PLA para decoração quando adequado, PETG quando aprovado para uso específico.
@@ -630,7 +693,7 @@ Para £10.000/mês com ticket de £22, são cerca de 455 pedidos/mês, ou 21 por
 ### Aquisição
 
 - Site próprio é canal principal e porta de entrada para o configurador.
-- Etsy/eBay/TikTok Shop como canais de descoberta com produtos de configuração simples, respeitando regras de cada marketplace.
+- Etsy/eBay/TikTok Shop como canais de descoberta com produtos prontos ou de configuração simples, respeitando regras de cada marketplace.
 - Conteúdo: vídeo do nome digitado virando peça, leitura NFC, time-lapse de fabricação, gaveta antes/depois.
 - SEO: páginas úteis e distintas (personalised name keyrings UK, NFC business keyrings, personalised gymnastics trophies, custom drawer organisers).
 - Google Merchant Center para produtos elegíveis; informação de preço e prazo consistente.
@@ -641,6 +704,7 @@ Para £10.000/mês com ticket de £22, são cerca de 455 pedidos/mês, ou 21 por
 
 - Multi-buy de chaveiros (desconto validado pela margem).
 - Letra + chaveiro em combo.
+- Produto pronto como complemento de um personalizado no carrinho.
 - Kit empresarial NFC por 10/25 unidades.
 - Pacote de prêmio para clube, com consulta por volume e data.
 - Gift packaging opcional, depois de verificar custo.
@@ -680,7 +744,7 @@ Lançamento inicial limitado à Great Britain, evitando adicionar Northern Irela
 - [ ] Verificar autorização para operação doméstica, seguro residencial/comercial e eventual product liability insurance.
 - [ ] Monitorar taxable turnover: segundo GOV.UK consultado em 29/12/2026, VAT normalmente é obrigatório ao ultrapassar £90.000 de turnover tributável em 12 meses ou prever ultrapassá-lo nos próximos 30 dias, conforme regras aplicáveis. Não tratar vendas de marcas diferentes como automaticamente independentes para fins fiscais.
 - [ ] Informar identidade comercial, contato, preço total, entrega, prazo, etapas de compra e confirmação em formato salvável.
-- [ ] Política de cancelamento: produtos feitos especificamente para o cliente podem estar fora do direito de desistência por mudança de ideia; isso não elimina direitos por defeito, divergência da descrição ou outros direitos legais. Não aplicar exceção a todo produto automaticamente.
+- [ ] Política de cancelamento: produtos feitos especificamente para o cliente podem estar fora do direito de desistência por mudança de ideia; isso não elimina direitos por defeito, divergência da descrição ou outros direitos legais. Não aplicar exceção a todo produto automaticamente. Produtos prontos vendidos online seguem, em regra, o direito de desistência de 14 dias após o recebimento, mesmo quando feitos sob demanda; escolher cor ou tamanho de uma lista padrão não os torna personalizados. Mostrar a regra de cada item e reservar caixa para essas devoluções.
 - [ ] Documentar avaliação de risco por família, materiais, instruções, rotulagem, rastreabilidade, QC, incidentes e procedimento de recall. Confirmar requisitos específicos, inclusive para NFC, antes de comercializar; não presumir isenção de marcações.
 - [ ] Evitar inicialmente artigos destinados a crianças como brinquedos, contato direto com alimentos e itens de uso crítico sem avaliação apropriada. Produtos decorativos com nomes podem ainda apresentar risco de partes pequenas; avaliar uso previsível e instruções adequadas.
 - [ ] Política de privacidade UK GDPR, consentimento de cookies não essenciais quando exigido, retenção de logos, fotos e nomes, direitos de titulares e segurança de dados.
@@ -740,6 +804,10 @@ Reconfirmar orientações, taxas, requisitos e obrigações antes do lançamento
 | Texto | Fonte com componentes desconectados | Bloquear ou base contínua validada |
 | Logo | SVG com script/URL externa, arquivo enorme | Rejeitar/sanitizar com segurança |
 | Carrinho | Mesmo produto com dois nomes diferentes | Dois designs distintos preservados |
+| Carrinho | Pronto e personalizado no mesmo pedido | Cada item segue seu fluxo; pedido e envio corretos |
+| Pronto | Compra sem personalização | Não exige editor, aprovação nem cotação |
+| Pronto | Dois clientes compram a última unidade | Só um pedido reserva o estoque |
+| Preço | 25 chaveiros com 25 nomes diferentes | Preço unitário, sem desconto por quantidade |
 | Preço | Cliente envia preço alterado | Servidor recalcula e rejeita |
 | Snapshot | Usuário muda design após aprovação | Nova aprovação e cotação exigidas |
 | Owner | Cliente acessa design de outro cliente | Acesso negado |
@@ -772,10 +840,10 @@ Duração indicativa para trabalho parcial de David. Cada fase pode ser lançada
 
 | Fase | Prazo sugerido | Entregas e critérios |
 |---|---|---|
-| 0 — Validação | Semana 1 | Confirmar registro de makecub.com, pesquisas, protótipos físicos, 3 templates testados, custos medidos |
+| 0 — Validação | Semana 1 | Confirmar registro de makecub.com, pesquisas, protótipos físicos, 3 templates testados, primeiros produtos prontos escolhidos, custos medidos |
 | 1 — Fundação | Semanas 2–3 | Medusa + Next, GBP, produtos, Stripe test, storage, ambiente local/staging |
 | 2 — Engine P0 | Semanas 4–5 | Nome, letra + nome, logo NFC restrito; schemas, preview, CAD e export |
-| 3 — Compra | Semanas 6–7 | Snapshot, preço, carrinho, checkout, webhooks, e-mail e pedidos |
+| 3 — Compra | Semanas 6–7 | Compra de produtos prontos com estoque; snapshot, preço, carrinho, checkout, webhooks, e-mail e pedidos |
 | 4 — Produção | Semanas 8–9 | Painel de jobs, slicing manual, QC, tracking, testes e documentação |
 | 5 — Beta | Semanas 10–12 | 10–20 clientes piloto, correções, lançamento de catálogo P0 |
 | 6 — B2B | Depois da validação | Troféus, medalhas, uploads avançados, CSV e orçamento em lote |
@@ -803,13 +871,15 @@ Duração indicativa para trabalho parcial de David. Cada fase pode ser lançada
 | MC-015 | P0 | Admin de produção + download dos artefatos | 014 |
 | MC-016 | P0 | QC, NFC programming e reimpressão | 015 |
 | MC-017 | P0 | Shipping/tracking/email e páginas legais revisadas | 003,016 |
-| MC-018 | P0 | Golden fixtures, E2E, segurança e beta | 009–017 |
+| MC-018 | P0 | Golden fixtures, E2E, segurança e beta | 009–017,025,026 |
 | MC-019 | P1 | Templates de troféus e medalhas | 018 |
 | MC-020 | P1 | Modo lote CSV, validação e quote B2B | 019 |
 | MC-021 | P2 | Drawer planner 2D, drag/drop + teclado | 018 |
 | MC-022 | P2 | Validador de layout, CAD modular e preços | 021 |
 | MC-023 | P2 | Preview 3D gaveta, produção por peças | 022 |
 | MC-024 | P3 | Batching, capacidade, estoque e dashboards | 018 |
+| MC-025 | P0 | Produtos prontos: tipo de produto, variantes, estoque e compra direta | 003 |
+| MC-026 | P0 | Pedido misto (pronto + personalizado) e produção de pronto sob demanda | 013,014,025 |
 
 ### Definition of Done para cada template
 
@@ -831,6 +901,8 @@ Duração indicativa para trabalho parcial de David. Cada fase pode ser lançada
 |---|---|
 | Visita → início de design | Clareza da oferta |
 | Design iniciado → aprovado | Usabilidade do configurador |
+| Vendas e margem: prontos vs. personalizados | Onde investir o catálogo |
+| Giro de estoque dos prontos | Evitar peça parada |
 | Carrinho → pagamento | Preço, prazo e checkout |
 | Ticket médio | Upsell e B2B |
 | Margem de contribuição por família | Rentabilidade real |
@@ -917,8 +989,9 @@ prossiga para letras, NFC, troféus e editor de gavetas por etapas.
 - [ ] Medir massa, tempo, perda de material, taxa de falha e minutos humanos.
 - [ ] Confirmar preço e disponibilidade real dos consumíveis.
 - [ ] Definir 3 templates publicáveis e paleta inicial.
+- [ ] Escolher de 3 a 5 produtos prontos, imprimir amostras e medir custo.
 - [ ] Fazer esquema de dados e protótipo de editor de chaveiro.
 - [ ] Fazer primeira compra teste ponta a ponta assim que infraestrutura estiver funcional.
 - [ ] Consultar fontes legais, seguros e obrigações antes de abrir a loja publicamente.
 
-**Decisão principal da MakeCub:** começar com uma experiência excelente de personalização de poucos produtos, usando uma impressora e validação manual de slicing. O ativo estratégico é o motor paramétrico e a integração entre design, comércio e fabricação. O configurador de gavetas e vendas B2B virão como expansão do mesmo sistema, não como projetos desconectados.
+**Decisão principal da MakeCub:** começar com uma experiência excelente de personalização de poucos produtos e uma seleção pequena de produtos prontos, usando uma impressora e validação manual de slicing. O ativo estratégico é o motor paramétrico e a integração entre design, comércio e fabricação. O configurador de gavetas e vendas B2B virão como expansão do mesmo sistema, não como projetos desconectados.

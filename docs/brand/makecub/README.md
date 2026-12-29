@@ -8,8 +8,8 @@ Values come from `packages/ui/tokens/makecub.json`. After changing one, run
 
 ## Positioning
 
-Personalised products, designed by the customer and made to order. For people
-buying gifts, small businesses, clubs and events.
+Personalised products, designed by the customer and made to order, plus
+ready-made designs. For people buying gifts, small businesses, clubs and events.
 
 Slogan: *"You design it. We make it."*
 

@@ -26,9 +26,9 @@ export function Manual() {
         <img src={logo("horizontal-slogan")} alt={`MakeCub. ${SLOGAN}`} className="w-full max-w-sm" />
         <h1 className="text-4xl font-bold">Brand manual</h1>
         <p className="max-w-2xl text-muted-foreground">
-          Personalised products, designed by the customer and made to order. For
-          people buying gifts, small businesses, clubs and events. For use
-          online.
+          Personalised products, designed by the customer and made to order,
+          plus ready-made designs. For people buying gifts, small businesses,
+          clubs and events. For use online.
         </p>
         <nav aria-label="Sections">
           <ul className="flex flex-wrap gap-x-4 gap-y-2 text-sm font-medium">
