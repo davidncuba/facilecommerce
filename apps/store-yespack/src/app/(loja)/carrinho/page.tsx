@@ -151,6 +151,12 @@ export default async function Carrinho() {
     }
   })
 
+  // O estoque é limite duro: com alguma linha acima dele (ou esgotada), o
+  // checkout só recusaria depois. A linha já mostra o aviso em vermelho.
+  const blocked = lines.some(
+    ({ item, max }) => max !== null && item.quantity > max
+  )
+
   const codes = unique(
     (cart.promotions ?? [])
       .filter((promotion) => !promotion.is_automatic)
@@ -178,7 +184,7 @@ export default async function Carrinho() {
           <CartTotals
             subtotal={cart.item_subtotal ?? 0}
             discount={cart.discount_total ?? 0}
-            total={cart.total ?? 0}
+            blocked={blocked}
           />
         </aside>
       </div>

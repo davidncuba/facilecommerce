@@ -36,6 +36,8 @@ export type CartLineItem = Pick<
   | "metadata"
 >
 
+const SOLD_OUT = "Esgotado"
+
 const money = (amount: number) =>
   formatMoney(amount, STORE_CURRENCY, STORE_LOCALE)
 
@@ -89,6 +91,15 @@ export default function CartLine({
   const change = (raw: unknown) => {
     typed.current = null
     const result = clampQuantity(raw, rules)
+
+    // Esgotada (o estoque não cobre o mínimo), o teto vira 0 e o Medusa trata
+    // quantidade 0 como remoção: a linha sumiria sem aviso. Fica como está,
+    // com o aviso, e Remover é a única saída.
+    if (result.value < rules.min) {
+      setNotice(SOLD_OUT)
+      return
+    }
+
     setNotice(clampNotice(result, rules))
 
     if (result.value === quantity || updating) {
@@ -247,7 +258,7 @@ export default function CartLine({
           {notice ??
             (overStock
               ? max === 0
-                ? "Esgotado"
+                ? SOLD_OUT
                 : `Disponível: ${max} caixas.`
               : null)}
         </p>

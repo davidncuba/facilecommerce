@@ -6,20 +6,30 @@ import Link from "next/link"
 /** O checkout continua com país na URL até a Fase 3. */
 export const CHECKOUT_HREF = "/br/checkout?step=address"
 
+const BLOCKED_REASON = "Ajuste as quantidades em vermelho antes de finalizar."
+const BLOCKED_REASON_ID = "cart-checkout-blocked"
+
 const money = (amount: number) =>
   formatMoney(amount, STORE_CURRENCY, STORE_LOCALE)
 
-/** Resumo do carrinho com os valores que o Medusa calculou. */
+/**
+ * Resumo do carrinho com os valores que o Medusa calculou. O total é o dos
+ * itens com os descontos: frete (e o que vier com ele) entra só no checkout,
+ * mesmo que o carrinho já tenha um frete escolhido antes.
+ */
 export default function CartTotals({
   subtotal,
   discount,
-  total,
+  blocked,
 }: {
   /** Itens antes dos descontos. */
   subtotal: number
   discount: number
-  total: number
+  /** Alguma linha acima do estoque ou esgotada: o checkout fica fechado. */
+  blocked: boolean
 }) {
+  const total = Math.max(0, subtotal - discount)
+
   return (
     <div className="flex flex-col gap-4">
       <dl className="flex flex-col gap-2 text-sm tabular-nums">
@@ -44,9 +54,28 @@ export default function CartTotals({
           <dd className="font-heading font-bold">{money(total)}</dd>
         </div>
       </dl>
-      <Button asChild size="lg" className="w-full">
-        <Link href={CHECKOUT_HREF}>Finalizar compra</Link>
-      </Button>
+      {blocked ? (
+        <>
+          <Button
+            size="lg"
+            className="w-full"
+            disabled
+            aria-describedby={BLOCKED_REASON_ID}
+          >
+            Finalizar compra
+          </Button>
+          <p
+            id={BLOCKED_REASON_ID}
+            className="text-sm font-medium text-destructive"
+          >
+            {BLOCKED_REASON}
+          </p>
+        </>
+      ) : (
+        <Button asChild size="lg" className="w-full">
+          <Link href={CHECKOUT_HREF}>Finalizar compra</Link>
+        </Button>
+      )}
     </div>
   )
 }

@@ -4,6 +4,7 @@ import { Alert, AlertDescription } from "@facilecommerce/ui/components/alert"
 import { Button } from "@facilecommerce/ui/components/button"
 import { Input } from "@facilecommerce/ui/components/input"
 import { cn } from "@facilecommerce/ui/lib/utils"
+import { parseQuantity } from "@facilecommerce/ui/lib/wholesale"
 import { submitQuote } from "@lib/yespack/quote"
 import {
   QUOTE_PURPOSES,
@@ -67,8 +68,9 @@ const toInput = (values: Values): QuoteInput => ({
   company: values.company.trim(),
   purpose: values.purpose,
   approx_measure: values.approx_measure.trim(),
-  // Campo vazio vira NaN e cai na regra da quantidade.
-  quantity: values.quantity.trim() === "" ? NaN : Number(values.quantity),
+  // Aceita o formato pt-BR ("1.000" é mil); vazio vira NaN e cai na regra.
+  quantity:
+    values.quantity.trim() === "" ? NaN : parseQuantity(values.quantity),
   ...(values.with_brand ? { with_brand: values.with_brand === "sim" } : {}),
   desired_date: values.desired_date,
   message: values.message.trim(),
@@ -294,10 +296,8 @@ export default function QuoteForm() {
         <Field id={id("quantity")} label="Quantidade*" error={errors.quantity}>
           <Input
             {...control("quantity")}
-            type="number"
+            type="text"
             inputMode="numeric"
-            min={1}
-            step={1}
             value={values.quantity}
             onChange={set("quantity")}
           />

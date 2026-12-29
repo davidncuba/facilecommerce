@@ -124,6 +124,18 @@ describe("QuoteForm", () => {
     })
   })
 
+  it('"1.000" na quantidade é mil caixas', async () => {
+    submitQuote.mockResolvedValue({ ok: true })
+    render(<QuoteForm />)
+    fillRequired()
+    type("Quantidade*", "1.000")
+
+    send()
+
+    await waitFor(() => expect(submitQuote).toHaveBeenCalled())
+    expect(submitQuote.mock.calls[0][0]).toMatchObject({ quantity: 1000 })
+  })
+
   it("mostra a mensagem de recusa do servidor", async () => {
     const message =
       "Muitos envios em pouco tempo. Tente de novo em alguns minutos."

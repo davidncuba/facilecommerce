@@ -180,6 +180,52 @@ describe("CartLine", () => {
     expect(updateLineItem).toHaveBeenCalledTimes(1)
   })
 
+  describe("linha esgotada (max 0)", () => {
+    const renderSoldOut = (line: Partial<CartLineItem> = {}) =>
+      render(
+        <CartLine
+          item={{ ...item, quantity: 20, total: 50, ...line }}
+          spec={spec}
+          tiers={tiers}
+          max={0}
+        />
+      )
+
+    it("diminuir não chama o servidor e mostra Esgotado", async () => {
+      renderSoldOut()
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "Diminuir quantidade" })
+      )
+
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      expect(updateLineItem).not.toHaveBeenCalled()
+      expect(screen.getByText("Esgotado")).toBeInTheDocument()
+      expect(screen.queryByText(/Disponível: 0/)).not.toBeInTheDocument()
+      expect(quantity()).toHaveValue("20")
+      expect(screen.getByRole("button", { name: "Remover" })).toBeEnabled()
+    })
+
+    it("digitar uma quantidade não chama o servidor", async () => {
+      renderSoldOut()
+
+      fireEvent.change(quantity(), { target: { value: "15" } })
+      fireEvent.blur(quantity())
+
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      expect(updateLineItem).not.toHaveBeenCalled()
+      expect(screen.getByText("Esgotado")).toBeInTheDocument()
+    })
+
+    it("o ajuste automático da montagem não chama o servidor", async () => {
+      renderSoldOut({ quantity: 12 })
+
+      await new Promise((resolve) => setTimeout(resolve, 100))
+      expect(updateLineItem).not.toHaveBeenCalled()
+      expect(screen.getByText("Esgotado")).toBeInTheDocument()
+    })
+  })
+
   it("Remover chama deleteLineItem e atualiza a página", async () => {
     deleteLineItem.mockResolvedValue(undefined)
     renderLine()
