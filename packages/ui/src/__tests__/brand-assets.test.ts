@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, statSync } from "node:fs"
 import sharp from "sharp"
 import { describe, expect, it } from "vitest"
+import makecub from "../../tokens/makecub.json"
 import yespack from "../../tokens/yespack.json"
 
 const repo = new URL("../../../../", import.meta.url)
@@ -106,5 +107,81 @@ describe("ícones e imagem de compartilhamento", () => {
     ]) {
       expect(existsSync(new URL(path, appDir))).toBe(false)
     }
+  })
+})
+
+const makecubDir = new URL("docs/brand/makecub/", repo)
+const readMakecub = (name: string) =>
+  readFileSync(new URL(`logo/makecub-${name}.svg`, makecubDir), "utf8")
+const { neutral, lilac, coral } = makecub.colors.scales
+
+describe("logo MakeCub", () => {
+  it.each([
+    ["horizontal", [neutral["900"], coral["400"]]],
+    ["horizontal-slogan", [neutral["900"], coral["400"]]],
+    ["horizontal-reversed", ["#FFFFFF", lilac["300"]]],
+    ["icon", [neutral["900"], coral["400"]]],
+    ["icon-reversed", ["#FFFFFF", lilac["300"]]],
+    ["mono-dark", [neutral["900"]]],
+    ["mono-white", ["#FFFFFF"]],
+  ])("%s está em contorno e só usa as cores certas", (name, expected) => {
+    const svg = readMakecub(name)
+
+    expect(svg).toMatch(/viewBox="[\d.\s-]+"/)
+    expect(svg).not.toMatch(/<image|<text|font-family|stroke/)
+    expect(svg).toContain('aria-label="makecub"')
+    expect(new Set(colorsIn(svg))).toEqual(new Set(expected))
+  })
+
+  it.each(["icon", "icon-reversed"])("%s tem viewBox quadrado", (name) => {
+    const [, , width, height] = readMakecub(name)
+      .match(/viewBox="([^"]+)"/)![1]
+      .split(/\s+/)
+      .map(Number)
+
+    expect(width).toBe(height)
+  })
+
+  it("o vão entre a tampa e o M continua visível em 16px", async () => {
+    const { data, info } = await sharp(Buffer.from(readMakecub("icon")), {
+      density: 300,
+    })
+      .resize(16, 16)
+      .raw()
+      .toBuffer({ resolveWithObject: true })
+    const column = Array.from(
+      { length: 16 },
+      (_, y) => data[(y * 16 + 8) * info.channels + 3]
+    )
+    const solid = column.map((alpha) => alpha > 200)
+    const inside = column.slice(solid.indexOf(true), solid.lastIndexOf(true) + 1)
+
+    expect(Math.min(...inside)).toBeLessThan(160)
+  })
+
+  it.each([
+    ["apple-icon.png", 180, 180],
+    ["icon-512.png", 512, 512],
+    ["opengraph-image.png", 1200, 630],
+  ])("app/%s tem %ix%i", async (name, width, height) => {
+    const meta = await sharp(new URL(`app/${name}`, makecubDir).pathname).metadata()
+
+    expect([meta.width, meta.height]).toEqual([width, height])
+  })
+
+  it("o ícone de app tem fundo azul-marinho", async () => {
+    const pixel = await sharp(new URL("app/icon-512.png", makecubDir).pathname)
+      .extract({ left: 0, top: 0, width: 1, height: 1 })
+      .raw()
+      .toBuffer()
+
+    expect([...pixel.subarray(0, 3)]).toEqual([0x25, 0x2b, 0x45])
+  })
+
+  it("favicon e icon.svg vêm do ícone colorido", () => {
+    expect(statSync(new URL("app/favicon.ico", makecubDir)).size).toBeGreaterThan(0)
+    expect(readFileSync(new URL("app/icon.svg", makecubDir), "utf8")).toBe(
+      readMakecub("icon")
+    )
   })
 })
