@@ -102,12 +102,20 @@ Campos e rotas: [`docs/contratos/produto-especificacoes.md`](docs/contratos/prod
 | `/categoria/[slug]` | categoria (slug = `handle` da categoria) |
 | `/produto/[slug]` | produto (slug = `handle` do produto) |
 | `/carrinho` | carrinho |
+| `/checkout` | checkout de visitante (`noindex`) |
+| `/pedido/[id]/confirmado` | pedido confirmado (`noindex`) |
 | `/atacado` | condições de atacado (sem faixas quando `features.wholesale` está desligada) |
 | `/personalizadas` | formulário de orçamento de caixa personalizada |
 | `/sobre` | sobre a empresa |
 | `/politicas/[slug]` | `privacidade`, `entregas`, `trocas` e `condicoes` |
 
-Checkout, pedido e conta continuam com o país na URL (`/br/checkout`, `/br/order/...`, `/br/account`) até a Fase 3. Os endereços antigos do starter (`/br/store`, `/br/products/...`, `/br/cart`, `/cart`...) redirecionam com 308 para as rotas novas (`src/lib/yespack/redirects.ts`, aplicado no `src/middleware.ts`).
+Os endereços antigos do starter (`/br/store`, `/br/products/...`, `/br/cart`, `/cart`, `/br/checkout`, `/br/order/[id]/confirmed`...) redirecionam com 308 para as rotas novas; os de conta (`/br/account`) vão para `/` (`src/lib/yespack/redirects.ts`, aplicado no `src/middleware.ts`). Não há login nem páginas de conta.
+
+**Checkout.** Página única: contato, comprador (CPF, ou CNPJ com razão social e situação no ICMS), entrega, frete e pagamento. O backend recusa a conclusão sem comprador válido ou sem telefone com DDD. Formato dos dados no pedido: [`docs/contratos/pedido-comprador.md`](docs/contratos/pedido-comprador.md).
+
+- **CEP:** a loja preenche o endereço por `GET /store/cep/:cep` (backend: ViaCEP e, se falhar, BrasilAPI; 3 s por serviço, cache de 24 h, 30 consultas por IP a cada 10 minutos). Se a consulta falhar, o cliente digita o endereço. É a única chamada a serviço externo do checkout.
+- **Entrega e pagamento de teste:** o seed cria a opção **Entrega de teste [FICTÍCIO]** (R$ 25,00, 5 dias úteis depois da produção) a partir de `testShipping` no `profile.json`. O pagamento é o `pp_system_default` do Medusa: **nada é cobrado**. O seed só cria a opção que falta; mudar o perfil não altera a que já existe.
+- Num banco anterior à Fase 3a, o `db:migrate` não roda o seed de novo: use `pnpm seed:demo` (em `apps/backend`) para criar a entrega de teste.
 
 **Busca e filtros** (`/produtos` e `/categoria/[slug]`), pela URL:
 
@@ -170,8 +178,7 @@ apps/
     src/search/      índice de busca de produtos
   store-yespack/   loja Next.js da Yespack
     src/app/(loja)/          rotas da loja em português
-    src/app/[countryCode]/   checkout, pedido e conta do starter (até a Fase 3)
-    src/modules/yespack/     telas da loja (home, catálogo, produto, carrinho...)
+    src/modules/yespack/     telas da loja (home, catálogo, produto, carrinho, checkout...)
     src/lib/yespack/         região fixa, atacado, regras de quantidade, redirects
     src/content/             textos de Sobre, Políticas e diferenciais
 packages/

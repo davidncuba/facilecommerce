@@ -28,7 +28,7 @@ Fases: 1 base, 2 catálogo e UX, 3 checkout e logística, 4 FacilWork, 5 infra e
 | Redis local na porta **6380** | A 6379 costuma estar ocupada. |
 | Testes usam módulos em memória e não usam `.env.test` | `integration-tests/test-env.js` (jest `setupFiles`) define os padrões e força `REDIS_URL=" "`, para não dividir o Redis com o `pnpm dev`. |
 | Moeda do índice de busca vem do perfil | Trocar a moeda muda o schema do índice: rodar `medusa db:migrate`. |
-| Sem opções de frete no seed | Entram na Fase 3, com o Melhor Envio. |
+| Sem opções de frete no seed | Entram na Fase 3, com o Melhor Envio. Desde a 3a o seed cria uma opção fictícia de teste. |
 
 ## Dados de produto e atacado (Fase 2, parte 1)
 
@@ -58,17 +58,16 @@ Plano: [`superpowers/plans/2026-12-29-fase-2b-paginas-loja.md`](superpowers/plan
 
 | Onde | O quê |
 |---|---|
-| `app/(loja)/` | rotas em português, sem país na URL: `/`, `/produtos`, `/categoria/[slug]`, `/produto/[slug]`, `/carrinho`, `/atacado`, `/personalizadas`, `/sobre`, `/politicas/[slug]` |
-| `app/[countryCode]/` | checkout, pedido e conta do starter, em `/br/...` até a Fase 3 |
-| `modules/yespack/` | telas da loja (home, catálogo, produto, carrinho, atacado, orçamento, institucional, cabeçalho e rodapé), com os componentes de `packages/ui` |
+| `app/(loja)/` | rotas em português, sem país na URL: `/`, `/produtos`, `/categoria/[slug]`, `/produto/[slug]`, `/carrinho`, `/checkout`, `/pedido/[id]/confirmado`, `/atacado`, `/personalizadas`, `/sobre`, `/politicas/[slug]` |
+| `modules/yespack/` | telas da loja (home, catálogo, produto, carrinho, checkout, pedido, atacado, orçamento, institucional, cabeçalho e rodapé), com os componentes de `packages/ui` |
 | `lib/yespack/` | região fixa (`region-constants.ts`), leitura de faixas e especificações, regras de quantidade e estoque, mensagens do carrinho, envio do orçamento, redirects |
 | `content/` | textos `[FICTÍCIO]` de Sobre, Políticas e diferenciais |
 
-- **Região fixa:** Brasil, `pt-BR`, BRL. O `middleware.ts` responde com 308 aos endereços antigos do starter (`/br/store`, `/br/products/...`, `/br/cart`, `/cart`...) e põe `/br` na frente de checkout, pedido e conta.
+- **Região fixa:** Brasil, `pt-BR`, BRL. O `middleware.ts` responde com 308 aos endereços antigos do starter (`/br/store`, `/br/products/...`, `/br/cart`, `/cart`, checkout, pedido e conta).
 - **Preço:** o servidor decide. A página do produto mostra uma estimativa pela faixa; o carrinho mostra o que o Medusa cobrou. Mínimo, múltiplo e estoque limitam o seletor, e as mensagens de quantidade são as do backend.
 - **Cache:** leituras de catálogo, atacado e especificações revalidam em 5 minutos (`lib/yespack/cache.ts`).
 - **Atacado desligado** (`features.wholesale = false`): as faixas vêm vazias e a loja não mostra nada de atacado; `/atacado` só oferece o orçamento.
-- **Removido do starter:** UCP (`/ucp`, `/.well-known/ucp`), `/buy`, `/llms.txt`, as rotas `cart/add` e `cart/resume` (só os agentes da UCP usavam), Adyen, busca (InstantSearch), seletores de país e idioma do cabeçalho e o aviso de onboarding. O checkout continua com Stripe e pagamento manual.
+- **Removido do starter:** UCP (`/ucp`, `/.well-known/ucp`), `/buy`, `/llms.txt`, as rotas `cart/add` e `cart/resume` (só os agentes da UCP usavam), Adyen, busca (InstantSearch), seletores de país e idioma do cabeçalho e o aviso de onboarding. O checkout, o pedido e a conta saíram na Fase 3a.
 
 **Personalizadas** (módulo `customQuote`, `apps/backend/src/modules/custom-quote`):
 
@@ -97,6 +96,20 @@ Spec: [`superpowers/specs/2026-12-29-fase-2c-busca-filtros-seo-design.md`](super
 - Do índice vêm ids, ordem e contagens; os cards são montados como antes. Se a busca ou as listas falham, a página mostra o catálogo sem filtros com o aviso "A busca está indisponível agora".
 - SEO: `title`, description e canonical por página; catálogo com busca, filtro ou ordem leva `noindex, follow`; JSON-LD (`Product`/`AggregateOffer`, `BreadcrumbList`, `Organization`, `WebSite` com `SearchAction`), sem avaliações; `sitemap.ts` e `robots.ts`.
 - Imagens otimizadas pelo `next/image` (`image-hosts.js`): as fotos `/static/**` da origem exata do backend (`NEXT_PUBLIC_MEDUSA_BACKEND_URL`) e as origens de `NEXT_PUBLIC_IMAGE_HOSTS`. `dangerouslyAllowLocalIP` só liga quando a URL do backend é local, então **a URL do backend em produção nunca pode ser local**.
+
+## Checkout de visitante (Fase 3, parte 1)
+
+Spec: [`superpowers/specs/2026-12-29-fase-3a-checkout-design.md`](superpowers/specs/2026-12-29-fase-3a-checkout-design.md). Plano: [`superpowers/plans/2026-12-29-fase-3a-checkout.md`](superpowers/plans/2026-12-29-fase-3a-checkout.md). Contrato do pedido: [`contratos/pedido-comprador.md`](contratos/pedido-comprador.md).
+
+| Decisão | Efeito |
+|---|---|
+| Fluxo padrão do carrinho do Medusa (e-mail, endereços, entrega, sessão de pagamento, concluir), sem rota própria de conclusão | A 3b troca o provider de pagamento e a 3c o de frete sem refazer telas. |
+| Comprador em `cart.metadata.buyer`; o core copia para `order.metadata` | Sem módulo nem subscriber. A Store API não devolve o metadata do pedido: o FacilWork lê pela Admin API, e a página de confirmação lê o carrinho no servidor e só entrega o documento mascarado. |
+| Comprador e telefone conferidos no hook `completeCartWorkflow.hooks.validate` (`workflows/hooks/validate-cart-quantity.ts`, `lib/checkout/`) | Vale também para quem chama a API direto. O endereço só é conferido pela loja. |
+| Validadores de CPF/CNPJ repetidos na loja e no backend, com os mesmos vetores de teste | A loja não importa do backend. CNPJ alfanumérico aceito. |
+| CEP por `GET /store/cep/:cep`, rota de plataforma (`lib/cep/lookup.ts`): ViaCEP, depois BrasilAPI | Sem CORS no navegador; 3 s por serviço, cache de 24 h na memória, 30 consultas por IP a cada 10 minutos (a loja repassa `x-forwarded-for`). |
+| Entrega de teste criada pelo seed a partir de `testShipping` do perfil; prazo em `shipping_option.metadata.delivery_days` | A Store API só devolve o prazo com `fields=+metadata`. Sai antes de produção. |
+| Telas de checkout, pedido e conta do starter removidas, com `@medusajs/ui` e `@medusajs/ui-preset` na loja | A loja usa só `@facilecommerce/ui`. |
 
 ## Marcas (`packages/ui`)
 

@@ -33,7 +33,7 @@ Legenda: 🛑 = ponto que exige aprovação/insumo do responsável antes de segu
 - `Button`: o estado `aria-invalid` não aparece nas variantes primary e destructive.
 - Link (`text-ring`) só sobre fundos brancos ou `muted`. Sobre `secondary`/`accent` o contraste é ~4,25:1: criar token de link mais escuro se precisar.
 - ~~Sonner: `{...props}` sobrescreve `style`/`className` do tema. Fazer o merge.~~ Resolvido na parte 2.
-- Remover as telas e os componentes do starter (country-select, language-select, `@medusajs/ui-preset` e o `@config` legado) conforme as páginas forem refeitas, e os 38 avisos de lint do starter. Parte 2: saíram os seletores de país e idioma do cabeçalho, a busca e o que sobrou sem uso; ficam o `@medusajs/ui-preset`, o `@config` e 17 avisos, nas telas de checkout, pedido e conta (Fase 3).
+- Remover as telas e os componentes do starter (country-select, language-select, `@medusajs/ui-preset` e o `@config` legado) conforme as páginas forem refeitas, e os 38 avisos de lint do starter. Parte 2: saíram os seletores de país e idioma do cabeçalho, a busca e o que sobrou sem uso; ficam o `@medusajs/ui-preset`, o `@config` e 17 avisos, nas telas de checkout, pedido e conta (Fase 3). Resolvido na parte 3a.
 - ~~Painel do carrinho: o deslocamento `top-[calc(100%+13px)]` é fixo e depende da altura do cabeçalho.~~ Resolvido na parte 2 (o cabeçalho novo não tem painel).
 - `build:brand`: tirar a limpeza única dos arquivos do starter (`rmSync`).
 - `pnpm backend:dev` (turbo) não repassa variáveis do shell (ex.: `STORE_CORS`) para subir a loja em outra porta. Documentar no README.
@@ -88,10 +88,10 @@ Legenda: 🛑 = ponto que exige aprovação/insumo do responsável antes de segu
   - Após um ajuste automático recusado, o seletor mostra o valor ajustado enquanto o carrinho tem o antigo.
   - Heurística de `cartErrorMessage` (`\b` não é Unicode; erro de configuração de estoque vira "sem estoque" e só `warn`).
   - ~~JSON-LD do produto saiu com o starter (`product-structured-data`, no histórico em `45728da`): refazer no SEO.~~ Resolvido na parte 3.
-- Checkout (Fase 3):
-  - `/carrinho` ignora `?error=payment_failed|order_failed` do retorno do pagamento: mostrar a mensagem (grave depois de pagamento autorizado).
-  - "Voltar ao carrinho" do checkout aponta para `/cart` (redirect).
-  - `/br/checkout` abre direto pela URL com linha acima do estoque (o servidor recusa na conclusão).
+- Checkout (Fase 3): ~~resolvidos na parte 3a.~~
+  - ~~`/carrinho` ignora `?error=payment_failed|order_failed` do retorno do pagamento: mostrar a mensagem (grave depois de pagamento autorizado).~~
+  - ~~"Voltar ao carrinho" do checkout aponta para `/cart` (redirect).~~
+  - ~~`/br/checkout` abre direto pela URL com linha acima do estoque (o servidor recusa na conclusão).~~
 - Deploy (Fase 5):
   - O proxy precisa sobrescrever `x-forwarded-for` (o limite de envios das Personalizadas usa o primeiro IP).
   - ~~`next/image` `remotePatterns` só aceita localhost e `*.s3.*.amazonaws.com`: incluir o host real das fotos.~~ Resolvido na parte 3 (`NEXT_PUBLIC_IMAGE_HOSTS`, ver abaixo).
@@ -127,6 +127,42 @@ Legenda: 🛑 = ponto que exige aprovação/insumo do responsável antes de segu
 - Checkout visitante com CPF/CNPJ e endereço brasileiro (CEP).
 - E-mails transacionais via **Amazon SES** (provider de notificação): confirmação, pagamento, envio/rastreio.
 - Webhooks de sandbox chegando ao backend local via **Cloudflare Tunnel**.
+
+**Partes (decisão do responsável, 2026-12-29):** 3a checkout de visitante e telas, sem serviço externo; 3b Mercado Pago; 3c Melhor Envio; 3d e-mails no SES.
+
+**Feito:** parte 3a (checkout de visitante em `/checkout` com CPF ou CNPJ, endereço com CEP, entrega e pagamento de teste, pedido confirmado, contrato `docs/contratos/pedido-comprador.md`, telas do starter removidas). Ver `2026-12-29-fase-3a-checkout.md`.
+
+**Para a 3c: frete grátis sazonal** (configurado no admin quando o responsável quiser; [spec da 3a](../specs/2026-12-29-fase-3a-checkout-design.md), "Registrado para a 3c"):
+- Ligado ou desligado.
+- Valor mínimo da compra, opcional (vazio = qualquer valor).
+- Início e fim, opcionais; fora do período desliga sozinho.
+- Com a regra ativa, a opção **mais barata** da cotação aparece como "Frete grátis" (R$ 0,00). As outras mantêm o preço. A etiqueta é comprada pelo preço real (a loja paga).
+- Sem cotação (API fora do ar), não há frete grátis: vale a regra de não inventar preço.
+
+**Herdado da parte 3a:**
+- **Antes de produção (3c ou lançamento):** remover ou desativar a "Entrega de teste [FICTÍCIO]" e o `testShipping` do perfil. O seed a cria sem conferir o ambiente.
+- **Privacidade, aberto para a revisão final da 3a (LGPD):** quem tem o id do pedido (está na URL da confirmação) consegue o id do carrinho e lê o CPF/CNPJ completo no metadata do carrinho concluído pela Store API, com a chave publicável.
+- A revisar na revisão final: dois "Finalizar pedido" simultâneos em abas diferentes.
+- 3b (pagamento):
+  - `/carrinho` já mostra `?error=payment_failed|order_failed`: o retorno do provider deve usá-los.
+  - O total pode mudar em outra aba depois de mostrado; o checkout finaliza sem comparar, e o resumo não se atualiza depois de uma recusa. Resolver antes de cobrar de verdade.
+- 3c (frete e etiqueta):
+  - O seed não atualiza uma opção de entrega existente; o fulfillment set é achado pelo nome `<local> - envio` (um criado no admin com outro nome gera um segundo); local sem zona de atendimento dá `TypeError` sem explicação; rótulos "Padrão" e "Entrega padrão" fixos no código de plataforma.
+  - Falha ao listar as opções de frete aparece como "Não há entrega para este endereço", sem log.
+- Fase 4:
+  - O backend confere só o comprador e o telefone: validar o endereço antes da nota e da etiqueta, e resolver `ibge_code` quando faltar.
+- Loja:
+  - Texto digitado na seção aberta se perde se o carrinho sair da regra em outra aba.
+  - Trocar PF e PJ mantém o documento digitado; o resumo do comprador mostra o documento sem formatação depois de recarregar.
+  - Rua e bairro salvos contam como digitados depois de recarregar: trocar o CEP não os sobrescreve.
+  - Cupom aparece no resumo do checkout, mas só se aplica ou remove no `/carrinho`; o código não aparece no pedido confirmado.
+  - `SectionError` renderiza um `role="alert"` vazio; `lookupCepAction` e as ações validam fora do `try` (payload malformado lança).
+  - Teste instável `quote-form`/`buy-box` (cerca de 1 em 4 rodadas completas).
+  - Testes que faltam: PJ na leitura do pedido confirmado, campos e cache da leitura do carrinho, mensagem esperada em cada recusa do comprador.
+  - Sobras: alias `types/*`, regras de label flutuante no `globals.css`, `NEXT_PUBLIC_STRIPE_KEY` aparentemente sem uso no `.env.template`.
+- Backend:
+  - Um 404 da BrasilAPI (só quando o ViaCEP falhou) fica 24 h em cache como CEP inexistente.
+
 **Aceite:** `YESPACK_PROJETO.md` Fase 3 — compras sandbox aprovada, rejeitada, repetida e reembolsada não duplicam pedido, pagamento ou etiqueta; frete varia com CEP/volume.
 **🛑 Do responsável:** credenciais **sandbox** Mercado Pago e Melhor Envio; domínio/remetente para verificar no SES (sandbox do SES serve no início); CEP de origem (pode ser fictício em sandbox).
 

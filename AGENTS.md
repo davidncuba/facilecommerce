@@ -28,7 +28,7 @@ Medusa DTC Starter — a Turborepo workspace monorepo containing a Medusa backen
 | Module/plugin config | `apps/backend/medusa-config.ts` | `@medusajs/framework` |
 | Tests | `apps/backend/integration-tests/`, `src/**/__tests__/` | `@medusajs/test-utils` |
 | Storefront API calls | `apps/store-yespack/src/lib/data/` | `@medusajs/js-sdk`, `@medusajs/types` (`HttpTypes`) |
-| Storefront UI | `apps/store-yespack/src/modules/<feature>/`, routes in `src/app/` | `@medusajs/ui` |
+| Storefront UI | `apps/store-yespack/src/modules/<feature>/`, routes in `src/app/` | `@facilecommerce/ui` (`packages/ui`) |
 | Lint failure | the flagged file | `@medusajs/eslint-plugin` |
 
 ## Directory Structure
@@ -54,7 +54,7 @@ Medusa DTC Starter — a Turborepo workspace monorepo containing a Medusa backen
 │       └── src/
 │           ├── app/              # Next.js App Router routes
 │           ├── lib/data/         # Server-side Medusa API calls (js-sdk)
-│           └── modules/          # Feature UI: cart, checkout, products, account, order...
+│           └── modules/          # Feature UI: cart, checkout, products, order...
 ├── eslint.config.ts              # Root ESLint: @medusajs/eslint-plugin recommended
 └── turbo.json                    # Task graph: build, dev, start, lint, test, seed
 ```
