@@ -96,6 +96,7 @@ Legenda: 🛑 = ponto que exige aprovação/insumo do responsável antes de segu
   - O proxy precisa sobrescrever `x-forwarded-for` (o limite de envios das Personalizadas usa o primeiro IP).
   - ~~`next/image` `remotePatterns` só aceita localhost e `*.s3.*.amazonaws.com`: incluir o host real das fotos.~~ Resolvido na parte 3 (`NEXT_PUBLIC_IMAGE_HOSTS`, ver abaixo).
   - Erro de local de estoque mal configurado aparece como "sem estoque": conferir na configuração.
+
 **Feito:** parte 3, busca, filtros, SEO e Cor/Visor (busca em português com tolerância a erro no Postgres, filtros com contagem e ordenação em `/produtos` e `/categoria/[slug]`, canonical, sitemap, robots e JSON-LD, imagens otimizadas, opções Cor/Visor presas às listas de Atributos com widget no admin). Ver `docs/superpowers/plans/2026-12-29-fase-2c-busca-filtros-seo.md`.
 **Herdado da parte 3 (Fase 2c):**
 - Admin:

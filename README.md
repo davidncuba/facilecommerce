@@ -113,7 +113,7 @@ Checkout, pedido e conta continuam com o país na URL (`/br/checkout`, `/br/orde
 
 | Parâmetro | Valor |
 |---|---|
-| `q` | texto buscado (português, aceita acento faltando e erro de digitação) |
+| `q` | texto buscado (português, aceita acento faltando e tolera alguns erros de digitação; acha também pelo nome da categoria) |
 | `categoria` | slug da categoria (só em `/produtos`) |
 | `medida` | caixa montada `CxLxA` em cm: `8x8x3`, `15.5x12x4` |
 | `material`, `cor`, `visor` | slug do Atributo |
@@ -122,9 +122,9 @@ Checkout, pedido e conta continuam com o país na URL (`/br/checkout`, `/br/orde
 
 Vários valores repetem o parâmetro (`?cor=kraft&cor=branca`). Valor desconhecido é ignorado. O endereço é montado em `src/lib/yespack/search/params.ts`.
 
-**Fotos.** O `next/image` só otimiza imagens do backend local (`http://localhost:9000/static/...`, em desenvolvimento) e das origens listadas em `NEXT_PUBLIC_IMAGE_HOSTS`, separadas por vírgula, cada uma `https://host[/caminho]`. Foto de qualquer outro host falha. Defina a variável antes de servir imagens do S3 ou CloudFront (ela substitui os antigos `MEDUSA_CLOUD_S3_*`) e reinicie ou refaça o build. A URL do backend em produção nunca pode ser local.
+**Fotos.** O `next/image` só otimiza as fotos do próprio backend (`/static/...` na origem exata de `NEXT_PUBLIC_MEDUSA_BACKEND_URL`: protocolo, host e porta) e as das origens listadas em `NEXT_PUBLIC_IMAGE_HOSTS`, separadas por vírgula, cada uma `https://host[/caminho]`. Foto de qualquer outro host falha, inclusive de outro serviço na mesma máquina. Defina a variável antes de servir imagens do S3 ou CloudFront (ela substitui os antigos `MEDUSA_CLOUD_S3_*`) e reinicie ou refaça o build. A URL do backend em produção nunca pode ser local.
 
-**Reindexar a busca.** O índice se atualiza pelos eventos do catálogo e da ficha técnica, e um job o reconstrói de hora em hora. Para fazer na hora: no admin, **Settings > Search**, índice `product`, reindexar. Faça isso depois de atualizar um banco que já existia antes da busca em português (depois do `db:migrate`), ou se a busca vier vazia.
+**Reindexar a busca.** O índice se atualiza pelos eventos do catálogo e da ficha técnica, e um job o reconstrói de hora em hora. Para fazer na hora: no admin, **Settings > Search**, índice `product`, reindexar. Faça isso depois de atualizar um banco que já existia antes da busca em português (depois do `db:migrate`), ou se a busca vier vazia. Uma mudança nos campos do índice (como `category_ids`) muda o hash dele: rode `pnpm medusa db:migrate` e suba o backend para o índice ser refeito.
 
 O catálogo (produtos, categorias, atacado e especificações) fica em cache por 5 minutos: o que muda no admin chega à loja nesse prazo. Os textos de Sobre, Políticas e diferenciais (`src/content/`) são `[FICTÍCIO]`.
 

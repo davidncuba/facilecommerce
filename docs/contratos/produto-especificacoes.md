@@ -78,14 +78,14 @@ Uma opção de produto segue uma lista de Atributos quando o título dela (sem a
 - **Onde é conferido:** criação de produto e criação ou alteração de opção (hooks, `workflows/hooks/validate-attribute-options.ts`) e, por middleware, `POST /admin/product-options/:id/values/:value_id`, `POST /admin/products/:id/options/batch`, `POST /admin/products/:id` e `POST /admin/products/batch`. Nas duas últimas, só as opções que o pedido liga (`option_ids`): um produto com valor antigo fora da lista continua editável. Quem grava direto no módulo Product não é conferido. A importação CSV do admin ficou fora: a atualização de produtos existentes não passa por essa conferência (a criação passa pelo hook, sem teste próprio).
 - **A opção manda na ficha técnica:** o subscriber `sync-option-attributes` (produto ou variante criados e alterados, valor de opção alterado) copia o Atributo da opção para `color`/`window_type` da variante. É assíncrono. Valor fora da lista não é copiado.
 - `POST /admin/products/:id/specs` recusa uma cor ou visor diferente do da opção; no painel de dados técnicos o campo fica só leitura.
-- **Trocar um valor fora da lista:** widget **Opções de Atributo** na página do produto (`GET`/`POST /admin/products/:id/attribute-options`, corpo `{value_id, label}`).
+- **Trocar um valor fora da lista:** widget **Opções de Atributo** na página do produto (`GET`/`POST /admin/products/:id/attribute-options`, corpo `{value_id, label}`). O valor de opção é compartilhado: trocá-lo muda todos os produtos que o ligam. O `GET` devolve esses outros produtos em `other_products` de cada valor, e o widget mostra `Também muda em: {títulos}` (até 3 títulos e `+N`).
 
 ## Alterar as listas
 
 | Alteração em `attribute_value` | Efeito |
 |---|---|
 | renomear | o slug segue o rótulo, os valores de opção com o rótulo antigo passam ao novo e os produtos atingidos são reindexados, num só workflow |
-| passar para `review` ou apagar um valor em uso (opção ou ficha) | recusado com 409 e a lista dos produtos (`products`) |
+| passar para `review` ou apagar um valor em uso (opção ou ficha) | recusado com 409 e a lista dos produtos (`products`). O uso na ficha é contado no módulo: uma ficha cujo produto não se acha pelo link também recusa, com `products` vazio |
 
 A integração com um valor `review` (desconhecido, veja [Listas](#listas-attribute_value)) pode gravá-lo na ficha técnica, mas **não** numa opção Cor/Visor: a opção só aceita valor ativo. Atributo `review` também não aparece na busca nem nos filtros.
 

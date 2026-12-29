@@ -85,7 +85,7 @@ Spec: [`superpowers/specs/2026-12-29-fase-2c-busca-filtros-seo-design.md`](super
 - Módulo Search do Medusa com o provider `search-postgres` (`engine: "native"`), no Postgres que já existe. Rota `POST /store/search` (só publicados do canal da chave).
 - A língua vem de `profile.locale` (`lib/search/language.ts`: `pt*` → `portuguese`, o resto → `english`). A configuração de texto `medusa_search_portuguese` (`unaccent` + `portuguese_stem`) é criada pela nossa migração `modules/product-specs/migrations/Migration20261229130000_search_text_config.ts`.
 - Tolerância a erro de digitação só quando o pedido manda `search_options.typo_tolerance: true` (a loja manda em toda consulta com `q`).
-- Índice `product` (`search/product.ts`): além dos campos do starter, `material`, `color` e `window_type` (slugs de Atributo), `size` (`8x8x3`, cm) e `spec_labels` (rótulos, para o texto). Vale o dado de cada variante, ou o do produto; Atributo a revisar fica fora.
+- Índice `product` (`search/product.ts`): além dos campos do starter, `material`, `color` e `window_type` (slugs de Atributo), `size` (`8x8x3`, cm), `spec_labels` (rótulos, para o texto) e `category_ids`. O nome da categoria (`category`) também é texto buscado; a loja filtra e conta a categoria pelo id (`category_ids`), porque duas categorias podem ter o mesmo nome. Vale o dado de cada variante, ou o do produto; Atributo a revisar fica fora.
 - Atualização: eventos do catálogo e `product-spec.updated` (ficha ou Atributo). Price lists não emitem evento: o job `jobs/reindex-products.ts` reconstrói o índice de hora em hora.
 - **Depois do deploy desta parte num banco que já existe, reindexe o `product`** (Settings > Search no admin). A língua não entra no hash da definição do índice: sem reindexar, os documentos antigos podem ficar em inglês até o job seguinte (até 1 hora).
 
@@ -96,7 +96,7 @@ Spec: [`superpowers/specs/2026-12-29-fase-2c-busca-filtros-seo-design.md`](super
 - `lib/yespack/search/`: parâmetros da URL (`q`, `categoria`, `medida`, `material`, `cor`, `visor`, `ordem`, `page`), consulta ao índice e contagens. Valor desconhecido é descartado. Dentro de um grupo vale "ou", entre grupos "e"; cada grupo é contado sem a própria escolha (uma consulta a mais por grupo escolhido).
 - Do índice vêm ids, ordem e contagens; os cards são montados como antes. Se a busca ou as listas falham, a página mostra o catálogo sem filtros com o aviso "A busca está indisponível agora".
 - SEO: `title`, description e canonical por página; catálogo com busca, filtro ou ordem leva `noindex, follow`; JSON-LD (`Product`/`AggregateOffer`, `BreadcrumbList`, `Organization`, `WebSite` com `SearchAction`), sem avaliações; `sitemap.ts` e `robots.ts`.
-- Imagens otimizadas pelo `next/image` (`image-hosts.js`): fora o backend local, só as origens de `NEXT_PUBLIC_IMAGE_HOSTS`. `dangerouslyAllowLocalIP` só liga quando a URL do backend é local, então **a URL do backend em produção nunca pode ser local**.
+- Imagens otimizadas pelo `next/image` (`image-hosts.js`): as fotos `/static/**` da origem exata do backend (`NEXT_PUBLIC_MEDUSA_BACKEND_URL`) e as origens de `NEXT_PUBLIC_IMAGE_HOSTS`. `dangerouslyAllowLocalIP` só liga quando a URL do backend é local, então **a URL do backend em produção nunca pode ser local**.
 
 ## Marcas (`packages/ui`)
 
