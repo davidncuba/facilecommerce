@@ -168,8 +168,10 @@ medusaIntegrationTestRunner({
       expect((await create([10])).status).toBe(200)
     })
 
-    /** Sessão de pagamento do carrinho, exigida antes do hook de conclusão. */
+    /** Comprador e sessão de pagamento, exigidos na conclusão. */
     const complete = async (cartId: string) => {
+      const buyer = { type: "pf", document: "52998224725", name: "[FICTÍCIO] Maria" }
+      await post(`/store/carts/${cartId}`, { metadata: { buyer } })
       const { payment_collection } = (
         await post("/store/payment-collections", { cart_id: cartId })
       ).data
