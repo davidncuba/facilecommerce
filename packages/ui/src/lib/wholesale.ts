@@ -12,7 +12,8 @@ export type WholesaleTier = {
 const positiveOr1 = (value: number) =>
   Number.isFinite(value) && value > 0 ? value : 1
 
-const parseQuantity = (raw: unknown): number => {
+/** Número digitado (aceita o formato pt-BR); `NaN` quando não é número. */
+export const parseQuantity = (raw: unknown): number => {
   if (typeof raw === "number") return raw
   if (typeof raw !== "string") return NaN
 
