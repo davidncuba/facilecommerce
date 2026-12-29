@@ -3,12 +3,16 @@
 import "server-only"
 
 import { sdk } from "@lib/config"
-import { maskDocument } from "@modules/yespack/order/mask-document"
+import {
+  documentEnd,
+  maskDocument,
+  type DocumentType,
+} from "@modules/yespack/order/mask-document"
 import type { HttpTypes } from "@medusajs/types"
 
 import { getAuthHeaders } from "./cookies"
 
-export type BuyerDocument = { type: "pf" | "pj"; masked: string }
+export type BuyerDocument = { type: DocumentType; masked: string }
 
 export type ConfirmedOrder = {
   order: HttpTypes.StoreOrder
@@ -22,8 +26,9 @@ const statusOf = (error: unknown) => (error as { status?: number })?.status
 
 /**
  * A rota de pedido da loja não devolve `order.metadata`: o comprador é lido do
- * carrinho que virou o pedido, onde o checkout o gravou. Se a leitura falhar, o
- * pedido aparece sem o documento.
+ * carrinho que virou o pedido, onde o checkout o gravou (depois da conclusão,
+ * só o tipo e o fim do documento). Se a leitura falhar, o pedido aparece sem
+ * o documento.
  */
 async function loadDocument(
   cartId: string | undefined,
@@ -44,12 +49,20 @@ async function loadDocument(
       }
     )
     const buyer = cart.metadata?.buyer as
-      | { type?: unknown; document?: unknown }
+      | { type?: unknown; document?: unknown; document_end?: unknown }
       | undefined
-    const masked =
-      typeof buyer?.document === "string" ? maskDocument(buyer.document) : ""
+    const type: DocumentType = buyer?.type === "pj" ? "pj" : "pf"
+    // Concluído o pedido, o backend deixa no carrinho só o fim do documento;
+    // até lá, o comprador inteiro.
+    const end =
+      typeof buyer?.document_end === "string"
+        ? buyer.document_end
+        : typeof buyer?.document === "string"
+        ? documentEnd(type, buyer.document)
+        : ""
+    const masked = maskDocument(type, end)
 
-    return masked ? { type: buyer?.type === "pj" ? "pj" : "pf", masked } : null
+    return masked ? { type, masked } : null
   } catch (error) {
     console.error("[pedido] documento do comprador indisponível:", error)
     return null

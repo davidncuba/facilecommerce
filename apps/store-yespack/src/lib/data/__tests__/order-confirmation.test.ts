@@ -44,6 +44,41 @@ describe("retrieveConfirmedOrder", () => {
     expect(fetch).toHaveBeenCalledWith("/store/carts/cart_1", expect.anything())
   })
 
+  it.each([
+    [
+      "só a dica (o carrinho já foi limpo)",
+      { type: "pf", document_end: "725" },
+    ],
+    ["o comprador inteiro (antes da limpeza)", buyer],
+  ])("mascara o documento com %s", async (_case, saved) => {
+    respond(async () => ({ cart: { metadata: { buyer: saved } } }))
+
+    const result = await retrieveConfirmedOrder("order_1")
+
+    expect(result?.document).toEqual({ type: "pf", masked: "•••.•••.••7-25" })
+  })
+
+  it("dica de PJ vira a máscara do CNPJ", async () => {
+    respond(async () => ({
+      cart: { metadata: { buyer: { type: "pj", document_end: "181" } } },
+    }))
+
+    const result = await retrieveConfirmedOrder("order_1")
+
+    expect(result?.document).toEqual({
+      type: "pj",
+      masked: "••.•••.•••/•••1-81",
+    })
+  })
+
+  it("comprador sem documento: pedido sem a linha do documento", async () => {
+    respond(async () => ({ cart: { metadata: { buyer: { type: "pf" } } } }))
+
+    const result = await retrieveConfirmedOrder("order_1")
+
+    expect(result?.document).toBeNull()
+  })
+
   it("pedido que não existe → null, com aviso", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
     fetch.mockRejectedValue(httpError(404))
