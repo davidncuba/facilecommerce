@@ -29,6 +29,13 @@ describe("parseCatalogParams", () => {
     expect(parseCatalogParams({ q: ["a", "b"] }).q).toBe("a")
   })
 
+  it("corta o q em 100 caracteres, como o campo do cabeçalho", () => {
+    const long = `  ${"a".repeat(150)}  `
+
+    expect(parseCatalogParams({ q: long }).q).toBe("a".repeat(100))
+    expect(parseCatalogParams({ q: "b".repeat(100) }).q).toBe("b".repeat(100))
+  })
+
   it("aceita um valor ou vários, sem repetição", () => {
     expect(parseCatalogParams({ material: "kraft" }).material).toEqual([
       "kraft",

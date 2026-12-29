@@ -36,6 +36,8 @@ export type FilterParam = (typeof FILTER_PARAMS)[number]
 type SearchParams = Record<string, string | string[] | undefined>
 
 const MAX_VALUES = 20
+/** O mesmo teto do campo de busca do cabeçalho, para quem monta a URL à mão. */
+const MAX_QUERY_LENGTH = 100
 
 /**
  * Slug de categoria ou de Atributo: 1 a 64 caracteres, sem espaço, barra nem
@@ -70,7 +72,7 @@ const isOrder = (value: string | undefined): value is CatalogOrder =>
 
 /** Lê a URL do catálogo; o que não vale é descartado, nunca é erro. */
 export function parseCatalogParams(sp: SearchParams): CatalogFilters {
-  const q = first(sp.q)?.trim() || null
+  const q = first(sp.q)?.trim().slice(0, MAX_QUERY_LENGTH) || null
   const ordem = first(sp.ordem)
 
   return {
