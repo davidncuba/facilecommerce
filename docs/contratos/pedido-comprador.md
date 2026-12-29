@@ -19,7 +19,9 @@ GET /admin/orders/{id}?fields=id,display_id,email,total,+metadata,*shipping_addr
 
 ## `metadata.buyer`
 
-O checkout grava o objeto em `cart.metadata.buyer`, e o Medusa copia o metadata do carrinho para o pedido.
+O checkout grava o objeto em `cart.metadata.buyer`, e o Medusa copia o metadata do carrinho para o pedido. Pedidos que não vêm da conclusão do carrinho (rascunho criado no admin, pedidos anteriores à 3a) não têm `metadata.buyer`.
+
+Concluído o pedido, o backend troca o `buyer` do carrinho por uma dica, `{ "type": "pf" | "pj", "document_end": "<3 últimos caracteres do documento>" }`, porque a Store API serve o carrinho concluído a quem tem o id dele. O comprador inteiro fica **só no pedido**: leia sempre `order.metadata.buyer`, nunca o carrinho.
 
 | Campo | Tipo | Quando | Formato |
 |---|---|---|---|

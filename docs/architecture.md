@@ -28,7 +28,7 @@ Fases: 1 base, 2 catálogo e UX, 3 checkout e logística, 4 FacilWork, 5 infra e
 | Redis local na porta **6380** | A 6379 costuma estar ocupada. |
 | Testes usam módulos em memória e não usam `.env.test` | `integration-tests/test-env.js` (jest `setupFiles`) define os padrões e força `REDIS_URL=" "`, para não dividir o Redis com o `pnpm dev`. |
 | Moeda do índice de busca vem do perfil | Trocar a moeda muda o schema do índice: rodar `medusa db:migrate`. |
-| Sem opções de frete no seed | Entram na Fase 3, com o Melhor Envio. Desde a 3a o seed cria uma opção fictícia de teste. |
+| Sem frete real no seed | Entram na Fase 3, com o Melhor Envio. Desde a 3a o seed cria uma opção fictícia de teste. |
 
 ## Dados de produto e atacado (Fase 2, parte 1)
 
@@ -104,7 +104,7 @@ Spec: [`superpowers/specs/2026-12-29-fase-3a-checkout-design.md`](superpowers/sp
 | Decisão | Efeito |
 |---|---|
 | Fluxo padrão do carrinho do Medusa (e-mail, endereços, entrega, sessão de pagamento, concluir), sem rota própria de conclusão | A 3b troca o provider de pagamento e a 3c o de frete sem refazer telas. |
-| Comprador em `cart.metadata.buyer`; o core copia para `order.metadata` | Sem módulo nem subscriber. A Store API não devolve o metadata do pedido: o FacilWork lê pela Admin API, e a página de confirmação lê o carrinho no servidor e só entrega o documento mascarado. |
+| Comprador em `cart.metadata.buyer`; o core copia para `order.metadata` | Sem módulo. A Store API não devolve o metadata do pedido: o FacilWork lê pela Admin API. Em `order.placed`, o subscriber `scrub-cart-buyer` deixa no carrinho só `{ type, document_end }`, porque a Store API serve o carrinho concluído; a página de confirmação lê essa dica no servidor e só entrega o documento mascarado. |
 | Comprador e telefone conferidos no hook `completeCartWorkflow.hooks.validate` (`workflows/hooks/validate-cart-quantity.ts`, `lib/checkout/`) | Vale também para quem chama a API direto. O endereço só é conferido pela loja. |
 | Validadores de CPF/CNPJ repetidos na loja e no backend, com os mesmos vetores de teste | A loja não importa do backend. CNPJ alfanumérico aceito. |
 | CEP por `GET /store/cep/:cep`, rota de plataforma (`lib/cep/lookup.ts`): ViaCEP, depois BrasilAPI | Sem CORS no navegador; 3 s por serviço, cache de 24 h na memória, 30 consultas por IP a cada 10 minutos (a loja repassa `x-forwarded-for`). |

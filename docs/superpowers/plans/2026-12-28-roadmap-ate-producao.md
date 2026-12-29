@@ -141,27 +141,35 @@ Legenda: 🛑 = ponto que exige aprovação/insumo do responsável antes de segu
 
 **Herdado da parte 3a:**
 - **Antes de produção (3c ou lançamento):** remover ou desativar a "Entrega de teste [FICTÍCIO]" e o `testShipping` do perfil. O seed a cria sem conferir o ambiente.
-- **Privacidade, aberto para a revisão final da 3a (LGPD):** quem tem o id do pedido (está na URL da confirmação) consegue o id do carrinho e lê o CPF/CNPJ completo no metadata do carrinho concluído pela Store API, com a chave publicável.
-- A revisar na revisão final: dois "Finalizar pedido" simultâneos em abas diferentes.
-- 3b (pagamento):
+- Antes da 3b (pagamento):
   - `/carrinho` já mostra `?error=payment_failed|order_failed`: o retorno do provider deve usá-los.
-  - O total pode mudar em outra aba depois de mostrado; o checkout finaliza sem comparar, e o resumo não se atualiza depois de uma recusa. Resolver antes de cobrar de verdade.
-- 3c (frete e etiqueta):
-  - O seed não atualiza uma opção de entrega existente; o fulfillment set é achado pelo nome `<local> - envio` (um criado no admin com outro nome gera um segundo); local sem zona de atendimento dá `TypeError` sem explicação; rótulos "Padrão" e "Entrega padrão" fixos no código de plataforma.
-  - Falha ao listar as opções de frete aparece como "Não há entrega para este endereço", sem log.
-- Fase 4:
-  - O backend confere só o comprador e o telefone: validar o endereço antes da nota e da etiqueta, e resolver `ibge_code` quando faltar.
-- Loja:
-  - Texto digitado na seção aberta se perde se o carrinho sair da regra em outra aba.
-  - Trocar PF e PJ mantém o documento digitado; o resumo do comprador mostra o documento sem formatação depois de recarregar.
-  - Rua e bairro salvos contam como digitados depois de recarregar: trocar o CEP não os sobrescreve.
-  - Cupom aparece no resumo do checkout, mas só se aplica ou remove no `/carrinho`; o código não aparece no pedido confirmado.
-  - `SectionError` renderiza um `role="alert"` vazio; `lookupCepAction` e as ações validam fora do `try` (payload malformado lança).
-  - Teste instável `quote-form`/`buy-box` (cerca de 1 em 4 rodadas completas).
-  - Testes que faltam: PJ na leitura do pedido confirmado, campos e cache da leitura do carrinho, mensagem esperada em cada recusa do comprador.
-  - Sobras: alias `types/*`, regras de label flutuante no `globals.css`, `NEXT_PUBLIC_STRIPE_KEY` aparentemente sem uso no `.env.template`.
-- Backend:
+  - O total pode mudar em outra aba depois de mostrado; o checkout finaliza sem comparar. Resolver antes de cobrar de verdade.
+  - O resumo do checkout não se atualiza depois de uma recusa.
+- 3c (frete e etiqueta), itens do seed e do frete:
+  - Local sem zona de atendimento dá `TypeError` sem explicação.
+  - O fulfillment set é achado pelo nome `<local> - envio`: um criado no admin com outro nome gera um segundo.
+  - O seed não atualiza uma opção de entrega existente.
+  - Rótulos "Padrão" e "Entrega padrão" fixos no código de plataforma.
+  - "Frete a escolher" pisca por cerca de 100 ms no resumo.
   - Um 404 da BrasilAPI (só quando o ViaCEP falhou) fica 24 h em cache como CEP inexistente.
+- Fase 4:
+  - O backend confere só o comprador e o telefone (não valida número nem bairro): validar o endereço antes da nota e da etiqueta, e resolver `ibge_code` quando faltar.
+- Higiene de testes:
+  - `it.each` de recusa do comprador sem a mensagem esperada em cada caso; teste do 400 sem conferir a mensagem.
+  - `expect.anything()` na leitura do pedido confirmado, onde cabe conferir os campos e o cache.
+  - Nome de teste que não diz o que o teste confere.
+  - Teste instável `quote-form`/`buy-box` (cerca de 1 em 4 rodadas completas).
+  - PJ sem teste na camada de dados do checkout (a leitura do pedido confirmado já tem).
+  - Lane de testes do `/verify` para este repositório.
+- Polimento da loja:
+  - `lookupCepAction` e as ações validam fora do `try` (payload malformado lança).
+  - Consulta de CEP com menos de 8 dígitos devolve `unavailable` em vez de recusar.
+  - Trocar PF e PJ mantém o documento digitado; o resumo do comprador mostra o documento sem formatação depois de recarregar.
+  - Texto digitado na seção aberta se perde se o carrinho sair da regra em outra aba.
+  - Rua e bairro salvos contam como digitados depois de recarregar: trocar o CEP não os sobrescreve.
+  - `SectionError` renderiza um `role="alert"` vazio.
+  - Cupom aparece no resumo do checkout, mas só se aplica ou remove no `/carrinho`; o código não aparece no pedido confirmado.
+  - Fonte mono e regras de label flutuante sobrando no `globals.css`; alias `types/*` sobrando; `NEXT_PUBLIC_STRIPE_KEY` aparentemente sem uso no `.env.template`.
 
 **Aceite:** `YESPACK_PROJETO.md` Fase 3 — compras sandbox aprovada, rejeitada, repetida e reembolsada não duplicam pedido, pagamento ou etiqueta; frete varia com CEP/volume.
 **🛑 Do responsável:** credenciais **sandbox** Mercado Pago e Melhor Envio; domínio/remetente para verificar no SES (sandbox do SES serve no início); CEP de origem (pode ser fictício em sandbox).
