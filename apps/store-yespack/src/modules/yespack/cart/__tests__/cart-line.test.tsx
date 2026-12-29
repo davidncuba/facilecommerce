@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { StrictMode } from "react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import type { CartLineItem } from "../cart-line"
@@ -140,6 +141,43 @@ describe("CartLine", () => {
     expect(
       screen.getByText("A quantidade mínima deste produto é 10 caixas.")
     ).toBeInTheDocument()
+  })
+
+  it("ajuste automático recusado não é repetido e a mensagem do servidor fica", async () => {
+    updateLineItem.mockRejectedValue(
+      new Error(
+        "Error setting up the request: Some variant does not have the required inventory."
+      )
+    )
+    renderLine({ quantity: 12 })
+
+    expect(
+      await screen.findByText("Não há caixas suficientes em estoque.")
+    ).toBeInTheDocument()
+    await new Promise((resolve) => setTimeout(resolve, 500))
+    expect(updateLineItem).toHaveBeenCalledTimes(1)
+    expect(
+      screen.getByText("Não há caixas suficientes em estoque.")
+    ).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Remover" })).toBeEnabled()
+  })
+
+  it("no StrictMode o ajuste automático é salvo uma vez só", async () => {
+    updateLineItem.mockReturnValue(new Promise(() => {}))
+    render(
+      <StrictMode>
+        <CartLine
+          item={{ ...item, quantity: 12 }}
+          spec={spec}
+          tiers={tiers}
+          max={null}
+        />
+      </StrictMode>
+    )
+
+    await waitFor(() => expect(updateLineItem).toHaveBeenCalled())
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    expect(updateLineItem).toHaveBeenCalledTimes(1)
   })
 
   it("Remover chama deleteLineItem e atualiza a página", async () => {

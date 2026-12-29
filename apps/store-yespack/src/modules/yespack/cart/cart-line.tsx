@@ -73,6 +73,8 @@ export default function CartLine({
   const [removing, startRemove] = useTransition()
   // o texto que o cliente digitou: o seletor só entrega o valor já ajustado
   const typed = useRef<string | null>(null)
+  // quantidade do servidor cujo ajuste automático já foi tentado
+  const autoAdjusted = useRef<number | null>(null)
 
   if (item.quantity !== synced && !updating) {
     setSynced(item.quantity)
@@ -115,11 +117,22 @@ export default function CartLine({
   // carrinho de fora da loja): o seletor a ajusta assim que monta. O ajuste
   // passa pelo `change` com a quantidade original, para sair com o aviso.
   const fitted = clampQuantity(quantity, { ...rules, max: null })
-  const fromSelector = (next: number) =>
-    change(
-      typed.current ??
-        (fitted.adjusted && next === fitted.value ? quantity : next)
-    )
+  const fromSelector = (next: number) => {
+    if (typed.current !== null || !fitted.adjusted || next !== fitted.value) {
+      change(typed.current ?? next)
+      return
+    }
+
+    // Uma tentativa por quantidade do servidor: se ele recusar (estoque, rede),
+    // o seletor pediria de novo sem fim; a mensagem do servidor fica na tela.
+    // Também evita salvar duas vezes na montagem dupla do StrictMode.
+    if (autoAdjusted.current === item.quantity) {
+      return
+    }
+
+    autoAdjusted.current = item.quantity
+    change(quantity)
+  }
 
   const confirmTyped = () => {
     if (typed.current !== null) change(typed.current)
