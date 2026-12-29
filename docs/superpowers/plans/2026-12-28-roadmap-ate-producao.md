@@ -130,6 +130,8 @@ Legenda: 🛑 = ponto que exige aprovação/insumo do responsável antes de segu
 
 **Partes (decisão do responsável, 2026-12-29):** 3a checkout de visitante e telas, sem serviço externo; 3b Mercado Pago; 3c Melhor Envio; 3d e-mails no SES.
 
+**Ordem (decisão do responsável, 2026-12-29):** a Fase 5 (homologação na AWS e na Vercel) vem logo depois da 3b, antes da 3c e da 3d. Na 3b, o webhook do Mercado Pago chega por um túnel temporário (`cloudflared`, só durante os testes). Spec da 3b: [`2026-12-29-fase-3b-mercadopago-design.md`](../specs/2026-12-29-fase-3b-mercadopago-design.md).
+
 **Feito:** parte 3a (checkout de visitante em `/checkout` com CPF ou CNPJ, endereço com CEP, entrega e pagamento de teste, pedido confirmado, contrato `docs/contratos/pedido-comprador.md`, telas do starter removidas). Ver `2026-12-29-fase-3a-checkout.md`.
 
 **Para a 3c: frete grátis sazonal** (configurado no admin quando o responsável quiser; [spec da 3a](../specs/2026-12-29-fase-3a-checkout-design.md), "Registrado para a 3c"):
