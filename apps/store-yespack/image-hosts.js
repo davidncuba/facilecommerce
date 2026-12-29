@@ -1,7 +1,7 @@
 /**
- * Origens das imagens para o `next/image` otimizar. O backend local de
- * desenvolvimento (localhost) entra sozinho; as outras (S3/CloudFront na
- * Fase 5) vêm de `NEXT_PUBLIC_IMAGE_HOSTS`: origens `https://host[/caminho]`
+ * Origens das imagens para o `next/image` otimizar. As fotos do backend
+ * (`NEXT_PUBLIC_MEDUSA_BACKEND_URL`) entram sozinhas; as outras (S3/CloudFront
+ * na Fase 5) vêm de `NEXT_PUBLIC_IMAGE_HOSTS`: origens `https://host[/caminho]`
  * separadas por vírgula.
  */
 
@@ -38,32 +38,40 @@ function parseImageHosts(value) {
     })
 }
 
-/** O backend roda na própria máquina (desenvolvimento ou `next start` local). */
-function isLocalBackend(backendUrl) {
+/** @param {string} backendUrl */
+function parseBackendUrl(backendUrl) {
   try {
-    return LOCAL_HOSTS.includes(new URL(backendUrl).hostname)
+    return new URL(backendUrl)
   } catch {
-    return false
+    throw new Error(
+      `NEXT_PUBLIC_MEDUSA_BACKEND_URL: "${backendUrl}" não é uma URL.`
+    )
   }
 }
 
 /**
- * `images` do next.config. Com o backend local, as fotos dele
- * (`http://localhost:9000/static/...`) precisam de `dangerouslyAllowLocalIP`:
- * o Next 16 recusa otimizar endereço local. Com backend remoto, nem o
- * localhost nem IP local são aceitos.
+ * `images` do next.config. As fotos do próprio backend (`/static/...`) entram
+ * sempre, pela origem exata dele: protocolo, host, porta e caminho. Com o
+ * backend local, `dangerouslyAllowLocalIP` também: o Next 16 recusa otimizar
+ * endereço local. Com backend remoto, nem o localhost nem IP local são
+ * aceitos.
  *
  * @param {Record<string, string | undefined>} env
  */
 function imageConfig(env) {
-  const local = isLocalBackend(
+  const backend = parseBackendUrl(
     env.NEXT_PUBLIC_MEDUSA_BACKEND_URL ?? "http://localhost:9000"
   )
 
   return {
-    dangerouslyAllowLocalIP: local,
+    dangerouslyAllowLocalIP: LOCAL_HOSTS.includes(backend.hostname),
     remotePatterns: [
-      ...(local ? [{ protocol: "http", hostname: "localhost" }] : []),
+      {
+        protocol: backend.protocol.replace(/:$/, ""),
+        hostname: backend.hostname,
+        port: backend.port,
+        pathname: `${backend.pathname.replace(/\/+$/, "")}/static/**`,
+      },
       ...parseImageHosts(env[VARIABLE]),
     ],
   }
