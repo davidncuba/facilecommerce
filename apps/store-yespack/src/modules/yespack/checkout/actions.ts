@@ -50,6 +50,16 @@ const ORDER_FAILED = "Não foi possível criar o pedido. Tente de novo."
 const PAYMENT_FAILED = "Não foi possível concluir o pagamento. Tente de novo."
 
 const TEST_PAYMENT_PROVIDER = "pp_system_default"
+// Sessão que já serve para concluir: iniciar outra por cima falha quando o
+// pagamento já foi autorizado (outra aba concluindo o mesmo carrinho).
+const LIVE_SESSION = new Set([
+  "pending",
+  "requires_more",
+  "authorized",
+  "captured",
+])
+const ORDER_CART_FIELDS =
+  "id,completed_at,*payment_collection,*payment_collection.payment_sessions"
 const CHECKOUT_FIELDS = "id,email,metadata,*shipping_address,*billing_address"
 
 /**
@@ -316,20 +326,28 @@ export async function saveShippingAction(
   }
 }
 
+/** O carrinho foi concluído agora há pouco (lido sem cache)? */
+async function completedMeanwhile(cartId: string) {
+  const fresh = await retrieveCart(cartId, "id,completed_at", "no-store")
+
+  return Boolean(fresh?.completed_at)
+}
+
 /**
  * Inicia o pagamento de teste, se faltar, e conclui o carrinho. Concluído, o
  * `placeOrder` redireciona para `/pedido/:id/confirmado` (o redirecionamento
  * passa adiante). Recusa do servidor volta com o texto dele.
  *
  * Um segundo envio (o carrinho já virou pedido e o cookie dele saiu) vai para
- * a página do pedido recém-criado neste navegador, em vez de dar erro.
+ * a página do pedido recém-criado neste navegador, em vez de dar erro. Com o
+ * mesmo carrinho concluído em outra aba, concluir de novo devolve o pedido
+ * existente (o Medusa conclui um carrinho uma vez só).
  */
 export async function placeOrderAction(): Promise<CheckoutActionResult> {
+  let cartId: string | undefined
+
   try {
-    const cart = await retrieveCart(
-      undefined,
-      "id,*payment_collection,*payment_collection.payment_sessions"
-    )
+    const cart = await retrieveCart(undefined, ORDER_CART_FIELDS)
 
     if (!cart) {
       // Só sem cookie de carrinho: com um carrinho novo que não carregou
@@ -343,23 +361,35 @@ export async function placeOrderAction(): Promise<CheckoutActionResult> {
       return { ok: false, message: NO_CART }
     }
 
+    cartId = cart.id
+
     const hasSession = (cart.payment_collection?.payment_sessions ?? []).some(
       (session) =>
         session.provider_id === TEST_PAYMENT_PROVIDER &&
-        session.status === "pending"
+        LIVE_SESSION.has(session.status)
     )
 
-    if (!hasSession) {
+    if (!cart.completed_at && !hasSession) {
       await initiatePaymentSession(cart, { provider_id: TEST_PAYMENT_PROVIDER })
     }
 
-    await placeOrder()
+    await placeOrder(cart.id)
 
     // Sem redirecionar, o Medusa devolveu o carrinho: o pagamento não passou.
     console.warn("[checkout] pagamento não autorizado na conclusão")
     return { ok: false, message: PAYMENT_FAILED }
   } catch (error) {
     unstable_rethrow(error)
+
+    // A outra aba concluiu no meio do caminho: o pedido já existe.
+    if (cartId && (await completedMeanwhile(cartId))) {
+      try {
+        await placeOrder(cartId)
+      } catch (retryError) {
+        unstable_rethrow(retryError)
+      }
+    }
+
     return failure("conclusão", error, ORDER_FAILED)
   }
 }

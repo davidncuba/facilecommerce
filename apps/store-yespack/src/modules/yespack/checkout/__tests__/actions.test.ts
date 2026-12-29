@@ -455,6 +455,79 @@ describe("placeOrderAction", () => {
     expect(initiatePaymentSession).not.toHaveBeenCalled()
   })
 
+  it("lê se o carrinho já foi concluído", async () => {
+    retrieveCart.mockResolvedValue(cart())
+    placeOrder.mockImplementation(() => redirect("/pedido/order_1/confirmado"))
+
+    await expect(placeOrderAction()).rejects.toBeDefined()
+    expect(retrieveCart.mock.calls[0][1]).toEqual(
+      expect.stringContaining("completed_at")
+    )
+  })
+
+  it.each(["requires_more", "authorized", "captured"])(
+    "sessão %s já existe: não inicia outra",
+    async (status) => {
+      retrieveCart.mockResolvedValue(
+        cart([{ provider_id: "pp_system_default", status }])
+      )
+      placeOrder.mockImplementation(() =>
+        redirect("/pedido/order_1/confirmado")
+      )
+
+      await expect(placeOrderAction()).rejects.toBeDefined()
+      expect(initiatePaymentSession).not.toHaveBeenCalled()
+    }
+  )
+
+  it("carrinho concluído em outra aba: vai para o pedido sem reabrir o pagamento", async () => {
+    retrieveCart.mockResolvedValue({
+      ...cart([{ provider_id: "pp_system_default", status: "authorized" }]),
+      completed_at: "2026-12-29T10:00:00Z",
+    })
+    placeOrder.mockImplementation(() => redirect("/pedido/order_1/confirmado"))
+
+    await expect(placeOrderAction()).rejects.toMatchObject({
+      digest: expect.stringContaining(";/pedido/order_1/confirmado;"),
+    })
+    expect(initiatePaymentSession).not.toHaveBeenCalled()
+    expect(placeOrder).toHaveBeenCalledWith("cart_1")
+  })
+
+  it("falhou porque a outra aba concluiu antes: relê sem cache e vai para o pedido", async () => {
+    retrieveCart
+      .mockResolvedValueOnce(cart())
+      .mockResolvedValueOnce({
+        ...cart(),
+        completed_at: "2026-12-29T10:00:00Z",
+      })
+    initiatePaymentSession.mockRejectedValue(starterError("Cart is completed"))
+    placeOrder.mockImplementation(() => redirect("/pedido/order_1/confirmado"))
+
+    await expect(placeOrderAction()).rejects.toMatchObject({
+      digest: expect.stringContaining(";/pedido/order_1/confirmado;"),
+    })
+    expect(retrieveCart).toHaveBeenLastCalledWith(
+      "cart_1",
+      expect.stringContaining("completed_at"),
+      "no-store"
+    )
+    expect(placeOrder).toHaveBeenCalledTimes(1)
+  })
+
+  it("falha com o carrinho ainda aberto não tenta concluir de novo", async () => {
+    retrieveCart.mockResolvedValue(
+      cart([{ provider_id: "pp_system_default", status: "pending" }])
+    )
+    placeOrder.mockRejectedValue(starterError("Payment sessions are required"))
+
+    await expect(placeOrderAction()).resolves.toEqual({
+      ok: false,
+      message: "Não foi possível criar o pedido. Tente de novo.",
+    })
+    expect(placeOrder).toHaveBeenCalledTimes(1)
+  })
+
   it.each([
     "CPF inválido. Confira o número.",
     "Informe um telefone com DDD.",
