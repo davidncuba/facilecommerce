@@ -107,6 +107,15 @@ describe("searchCatalog", () => {
     expect(error).toHaveBeenCalled()
   })
 
+  it("sem a lista de categorias devolve ok: false sem chamar a busca", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {})
+
+    await expect(
+      searchCatalog(EMPTY, { ...LISTS, categories: null })
+    ).resolves.toEqual({ ok: false })
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
   it("com resposta sem resultados devolve ok: false", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {})
     fetch.mockResolvedValue({ results: [] })
@@ -146,15 +155,25 @@ describe("getAttributeLabels", () => {
     )
   })
 
-  it("sem a API fica sem rótulos", async () => {
+  it("sem a API devolve null", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {})
     fetch.mockRejectedValue(new Error("offline"))
 
-    await expect(getAttributeLabels()).resolves.toEqual({
-      material: {},
-      color: {},
-      window_type: {},
-    })
+    await expect(getAttributeLabels()).resolves.toBeNull()
     expect(error).toHaveBeenCalled()
+  })
+
+  it("com a leitura falha, ?material=kraft é busca indisponível, não o catálogo inteiro", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    fetch.mockRejectedValueOnce(new Error("offline"))
+
+    const labels = await getAttributeLabels()
+    const result = await searchCatalog(
+      { ...EMPTY, material: ["kraft"] },
+      { categories: {}, labels }
+    )
+
+    expect(result).toEqual({ ok: false })
+    expect(fetch).toHaveBeenCalledTimes(1)
   })
 })

@@ -22,7 +22,10 @@ export type AttributeLabels = Record<AttributeKind, Record<string, string>>
 
 /** As listas reais da loja: só os valores delas filtram e aparecem. */
 export type CatalogLists = {
-  /** Nome de cada categoria da loja, pelo slug (o índice guarda o nome). */
+  /**
+   * Nome de cada categoria da loja, pelo slug (o índice guarda o nome). Só a
+   * lista lida de fato: leitura que falhou não vira mapa vazio.
+   */
   categories: Record<string, string>
   labels: AttributeLabels
 }

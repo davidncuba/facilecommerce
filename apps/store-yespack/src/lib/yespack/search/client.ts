@@ -9,6 +9,7 @@ import {
   FACET_FIELDS,
   type AttributeKind,
   type AttributeLabels,
+  type CatalogLists,
   type FacetField,
   type FacetValue,
   type SearchFacets,
@@ -41,14 +42,31 @@ export type CatalogSearch =
   | { ok: false }
 
 /**
+ * O escopo da busca como a página o leu: `null` numa lista é leitura que
+ * falhou. Lista vazia não substitui a real, senão os filtros escolhidos
+ * sumiriam e o catálogo inteiro passaria por filtrado.
+ */
+export type SearchCatalogScope = Omit<SearchScope, "categories" | "labels"> & {
+  categories: CatalogLists["categories"] | null
+  labels: AttributeLabels | null
+}
+
+/**
  * Uma página do catálogo pelo índice de busca: ids na ordem pedida, total e
- * as contagens de cada grupo. Tudo numa chamada só.
+ * as contagens de cada grupo. Tudo numa chamada só. Sem as listas reais,
+ * `{ ok: false }`.
  */
 export async function searchCatalog(
   f: CatalogFilters,
-  scope: SearchScope
+  { categories, labels, ...scope }: SearchCatalogScope
 ): Promise<CatalogSearch> {
-  const queries = buildSearchQueries(f, scope)
+  if (!categories || !labels) {
+    console.error("Busca do catálogo sem as listas de categorias ou Atributos.")
+
+    return { ok: false }
+  }
+
+  const queries = buildSearchQueries(f, { ...scope, categories, labels })
 
   try {
     const { results } = await sdk.client.fetch<StoreSearchResponse>(
@@ -93,8 +111,11 @@ export async function searchCatalog(
 
 type ApiAttributeValue = { kind: AttributeKind; slug: string; label: string }
 
-/** Rótulos dos Atributos ativos; sem a API, listas vazias. */
-export async function getAttributeLabels(): Promise<AttributeLabels> {
+/**
+ * Rótulos dos Atributos ativos; `null` quando a leitura falha, para a busca
+ * virar indisponível em vez de ignorar os filtros.
+ */
+export async function getAttributeLabels(): Promise<AttributeLabels | null> {
   const labels: AttributeLabels = { material: {}, color: {}, window_type: {} }
 
   try {
@@ -116,6 +137,8 @@ export async function getAttributeLabels(): Promise<AttributeLabels> {
     }
   } catch (error) {
     console.error("Falha ao ler os Atributos da loja.", error)
+
+    return null
   }
 
   return labels
