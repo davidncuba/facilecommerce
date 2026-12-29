@@ -1,6 +1,6 @@
 # Fase 2c — Busca, filtros, SEO e conferência de Cor/Visor (design)
 
-**Data:** 2026-12-29 · **Status:** rascunho, aguardando o responsável
+**Data:** 2026-12-29 · **Status:** aprovado pelo responsável (2026-12-29)
 **Depende de:** Fase 2a (módulo `product-specs`, listas de Atributos) e Fase 2b (páginas da loja em `(loja)`).
 **Fontes:** `YESPACK_PROJETO.md` §4 e §5; `docs/superpowers/plans/2026-12-28-roadmap-ate-producao.md` (Fase 2, "Herdado da parte 1" e "Herdado da parte 2"); spec da 2a (listas fixas de material, cor e visor).
 
