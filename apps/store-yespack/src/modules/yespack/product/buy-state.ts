@@ -13,6 +13,8 @@ export type BuyVariant = {
   price: number
   /** Disponível para venda; `null` é sem limite. */
   available: number | null
+  /** Caixas desta variante que o cliente já tem no carrinho. */
+  inCart?: number
   /** `null` quando as especificações não vieram: mínimo e passo 1. */
   spec: VariantSpecView | null
   /** Só as faixas de atacado, sem a faixa base. */
@@ -25,6 +27,11 @@ export type BuyState = {
   /** Teto do seletor; `null` sem limite, `0` esgotado. */
   max: number | null
   soldOut: boolean
+  /**
+   * Sem mais para comprar só porque o estoque já está no carrinho do cliente
+   * (para os outros a variante não está esgotada).
+   */
+  heldInCart: boolean
   /** Faixa de atacado da quantidade; `null` é o preço base. */
   activeTier: WholesaleTier | null
   unitEstimate: number
@@ -39,7 +46,7 @@ const roundMoney = (value: number) => Math.round(value * 100) / 100
  * que vale é o que o servidor cobra no carrinho.
  */
 export function buyState(
-  variant: Pick<BuyVariant, "price" | "available">,
+  variant: Pick<BuyVariant, "price" | "available" | "inCart">,
   spec: Pick<VariantSpecView, "minQuantity" | "stepQuantity"> | null,
   tiers: WholesaleTier[],
   quantity: number
@@ -48,12 +55,20 @@ export function buyState(
   const step = spec?.stepQuantity ?? 1
   const activeTier = getActiveTier(tiers, quantity)
   const unitEstimate = activeTier?.unitAmount ?? variant.price
+  // o Medusa só confere a quantidade nova, não a linha somada: o que já está
+  // no carrinho sai do disponível aqui
+  const remaining =
+    variant.available === null
+      ? null
+      : Math.max(0, variant.available - (variant.inCart ?? 0))
+  const soldOut = isSoldOut(remaining, min, step)
 
   return {
     min,
     step,
-    max: sellableMax(variant.available, min, step),
-    soldOut: isSoldOut(variant.available, min, step),
+    max: sellableMax(remaining, min, step),
+    soldOut,
+    heldInCart: soldOut && !isSoldOut(variant.available, min, step),
     activeTier,
     unitEstimate,
     totalEstimate: roundMoney(unitEstimate * quantity),

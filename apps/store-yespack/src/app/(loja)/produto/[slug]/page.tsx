@@ -2,10 +2,11 @@ import { Metadata } from "next"
 import { notFound } from "next/navigation"
 import { cache } from "react"
 
+import { retrieveCart } from "@lib/data/cart"
 import { listProducts } from "@lib/data/products"
 import { STORE_COUNTRY } from "@lib/yespack/region-constants"
 import { getProductSpecs, type VariantSpecView } from "@lib/yespack/specs"
-import { variantAvailable } from "@lib/yespack/stock"
+import { quantityInCart, variantAvailable } from "@lib/yespack/stock"
 import { getVariantStock } from "@lib/yespack/variant-stock"
 import { getVariantTiers } from "@lib/yespack/wholesale"
 import { basePrice } from "@modules/yespack/catalog/product-card-data"
@@ -64,6 +65,13 @@ const loadStock = (productId: string) =>
     return null
   })
 
+// Sem carrinho (ou sem conseguir lê-lo), nada é descontado do disponível.
+const loadCart = () =>
+  retrieveCart(undefined, "id,*items").catch((error: unknown) => {
+    console.error("[produto] carrinho indisponível:", error)
+    return null
+  })
+
 export async function generateMetadata(props: Props): Promise<Metadata> {
   const product = await findProduct((await props.params).slug)
 
@@ -86,10 +94,11 @@ export default async function ProdutoPage(props: Props) {
   }
 
   const productVariants = product.variants ?? []
-  const [tiers, specs, stock] = await Promise.all([
+  const [tiers, specs, stock, cart] = await Promise.all([
     loadTiers(productVariants.map((variant) => variant.id)),
     loadSpecs(product.id),
     loadStock(product.id),
+    loadCart(),
   ])
 
   // Variante sem preço na região não tem como ser vendida.
@@ -108,6 +117,7 @@ export default async function ProdutoPage(props: Props) {
         available: stock?.has(variant.id)
           ? stock.get(variant.id) ?? null
           : variantAvailable(variant),
+        inCart: quantityInCart(cart, variant.id),
         spec: specs.get(variant.id) ?? null,
         tiers: tiers.get(variant.id) ?? [],
       },

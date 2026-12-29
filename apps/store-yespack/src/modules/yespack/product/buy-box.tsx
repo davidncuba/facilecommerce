@@ -7,6 +7,7 @@ import { toast } from "@facilecommerce/ui/components/sonner"
 import { WholesaleProgress } from "@facilecommerce/ui/components/wholesale-progress"
 import { WholesaleTierTable } from "@facilecommerce/ui/components/wholesale-tier-table"
 import { formatMoney } from "@facilecommerce/ui/lib/money"
+import { cn } from "@facilecommerce/ui/lib/utils"
 import { notifyCartUpdated } from "@lib/util/cart-events"
 import { cartErrorMessage } from "@lib/yespack/cart-messages"
 import { measureLabel } from "@lib/yespack/measure"
@@ -56,9 +57,17 @@ export default function BuyBox({
   title: string
   variants: BuyVariant[]
 }) {
-  const [variantId, setVariantId] = useState(() => startingVariant(variants).id)
+  // caixas de cada variante já no carrinho; muda depois de cada adição
+  const [inCart, setInCart] = useState<Record<string, number>>(() =>
+    Object.fromEntries(variants.map(({ id, inCart = 0 }) => [id, inCart]))
+  )
+  const current = variants.map((option) => ({
+    ...option,
+    inCart: inCart[option.id] ?? option.inCart ?? 0,
+  }))
+  const [variantId, setVariantId] = useState(() => startingVariant(current).id)
   const variant =
-    variants.find((candidate) => candidate.id === variantId) ?? variants[0]
+    current.find((candidate) => candidate.id === variantId) ?? current[0]
   const rules = stateOf(variant, 1)
 
   const [quantity, setQuantity] = useState(rules.min)
@@ -83,7 +92,7 @@ export default function BuyBox({
   }
 
   const selectVariant = (id: string) => {
-    const next = variants.find((candidate) => candidate.id === id)
+    const next = current.find((candidate) => candidate.id === id)
 
     if (!next || next.id === variant.id) {
       return
@@ -110,7 +119,17 @@ export default function BuyBox({
       }))
 
       if (result.ok) {
-        setNotice(null)
+        const nowInCart = result.inCart ?? variant.inCart + quantity
+        const after = stateOf({ ...variant, inCart: nowInCart }, 1)
+        // o que sobra pode ficar abaixo da quantidade escolhida: ajusta e avisa
+        const clamped =
+          after.soldOut || after.max === null || quantity <= after.max
+            ? null
+            : clampQuantity(quantity, after)
+
+        setInCart((map) => ({ ...map, [variant.id]: nowInCart }))
+        setQuantity(clamped?.value ?? (after.soldOut ? after.min : quantity))
+        setNotice(clamped && clampNotice(clamped, after))
         toast.success("Adicionado ao carrinho.")
         notifyCartUpdated()
       } else {
@@ -138,11 +157,15 @@ export default function BuyBox({
 
       {variants.length > 1 && (
         <VariantPicker
-          options={variants.map((option) => ({
-            id: option.id,
-            title: option.title,
-            soldOut: stateOf(option, 1).soldOut,
-          }))}
+          options={current.map((option) => {
+            const optionState = stateOf(option, 1)
+
+            return {
+              id: option.id,
+              title: option.title,
+              soldOut: optionState.soldOut && !optionState.heldInCart,
+            }
+          })}
           selectedId={variant.id}
           onSelect={selectVariant}
           disabled={pending}
@@ -176,9 +199,14 @@ export default function BuyBox({
         <p
           role="status"
           aria-live="polite"
-          className="min-h-5 text-sm font-medium text-destructive"
+          className={cn(
+            "min-h-5 text-sm font-medium",
+            state.heldInCart ? "text-foreground" : "text-destructive"
+          )}
         >
-          {notice}
+          {state.heldInCart
+            ? `Você já tem ${variant.inCart} caixas no carrinho. Não há mais disponível.`
+            : notice}
         </p>
 
         <Button
@@ -187,7 +215,7 @@ export default function BuyBox({
           disabled={state.soldOut || pending}
           onClick={add}
         >
-          {state.soldOut
+          {state.soldOut && !state.heldInCart
             ? "Esgotado"
             : pending
             ? "Adicionando…"

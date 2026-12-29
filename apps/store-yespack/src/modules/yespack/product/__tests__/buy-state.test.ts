@@ -54,6 +54,58 @@ describe("buyState", () => {
   })
 })
 
+describe("buyState com o que já está no carrinho", () => {
+  it("disponível 32 com 30 no carrinho: não dá para comprar mais, por causa do carrinho", () => {
+    const state = buyState(
+      { price: 2.5, available: 32, inCart: 30 },
+      spec,
+      tiers,
+      10
+    )
+
+    expect(state.max).toBe(0)
+    expect(state.soldOut).toBe(true)
+    expect(state.heldInCart).toBe(true)
+  })
+
+  it("disponível 100 com 50 no carrinho: máximo 50", () => {
+    const state = buyState(
+      { price: 2.5, available: 100, inCart: 50 },
+      spec,
+      tiers,
+      10
+    )
+
+    expect(state.max).toBe(50)
+    expect(state.soldOut).toBe(false)
+    expect(state.heldInCart).toBe(false)
+  })
+
+  it("esgotado de verdade não é culpa do carrinho", () => {
+    const state = buyState(
+      { price: 2.5, available: 7, inCart: 5 },
+      spec,
+      tiers,
+      10
+    )
+
+    expect(state.soldOut).toBe(true)
+    expect(state.heldInCart).toBe(false)
+  })
+
+  it("sem limite de estoque, o carrinho não conta", () => {
+    const state = buyState(
+      { price: 2.5, available: null, inCart: 500 },
+      spec,
+      tiers,
+      10
+    )
+
+    expect(state.max).toBeNull()
+    expect(state.soldOut).toBe(false)
+  })
+})
+
 describe("withBaseTier", () => {
   it("põe a faixa base antes das de atacado", () => {
     expect(withBaseTier(tiers, 2.5)).toEqual([

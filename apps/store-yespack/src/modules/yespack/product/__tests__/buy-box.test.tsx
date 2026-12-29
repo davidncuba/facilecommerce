@@ -4,10 +4,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { BuyVariant } from "../buy-state"
 
 const addToCart = vi.fn()
+const retrieveCart = vi.fn()
 const toast = { success: vi.fn(), error: vi.fn() }
 
 vi.mock("@lib/data/cart", () => ({
   addToCart: (...args: unknown[]) => addToCart(...args),
+  retrieveCart: (...args: unknown[]) => retrieveCart(...args),
 }))
 vi.mock("@facilecommerce/ui/components/sonner", () => ({ toast }))
 
@@ -61,6 +63,8 @@ const addButton = () =>
 describe("BuyBox", () => {
   beforeEach(() => {
     addToCart.mockReset()
+    retrieveCart.mockReset()
+    retrieveCart.mockResolvedValue(null)
     toast.success.mockReset()
     toast.error.mockReset()
   })
@@ -167,6 +171,47 @@ describe("BuyBox", () => {
     expect(addButton()).toBeDisabled()
     expect(addButton()).toHaveTextContent("Esgotado")
     expect(screen.queryByRole("textbox", { name: "Quantidade" })).toBeNull()
+  })
+
+  it("com o estoque todo no carrinho, avisa em vez de dizer esgotado", () => {
+    render(
+      <BuyBox
+        title="Caixa para brigadeiro"
+        variants={[{ ...branca, available: 32, inCart: 30 }]}
+      />
+    )
+
+    expect(
+      screen.getByText(
+        "Você já tem 30 caixas no carrinho. Não há mais disponível."
+      )
+    ).toBeInTheDocument()
+    expect(addButton()).toBeDisabled()
+    expect(addButton()).not.toHaveTextContent("Esgotado")
+    expect(screen.queryByRole("textbox", { name: "Quantidade" })).toBeNull()
+  })
+
+  it("depois de adicionar, recalcula o que sobra com o carrinho do servidor", async () => {
+    addToCart.mockResolvedValue(undefined)
+    retrieveCart.mockResolvedValue({
+      items: [{ variant_id: "variant_branca", quantity: 30 }],
+    })
+    render(
+      <BuyBox
+        title="Caixa para brigadeiro"
+        variants={[{ ...branca, available: 32 }]}
+      />
+    )
+
+    type("30")
+    fireEvent.click(addButton())
+
+    expect(
+      await screen.findByText(
+        "Você já tem 30 caixas no carrinho. Não há mais disponível."
+      )
+    ).toBeInTheDocument()
+    expect(addButton()).toBeDisabled()
   })
 
   it("trocar a variante volta ao mínimo dela", () => {
