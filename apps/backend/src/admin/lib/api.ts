@@ -44,7 +44,13 @@ export type ProductAttributeOptions = {
     option_id: string
     title: string
     kind: OptionAttributeKind
-    values: { id: string; value: string; valid: boolean }[]
+    values: {
+      id: string
+      value: string
+      valid: boolean
+      /** Os outros produtos que ligam o valor: trocá-lo muda eles também. */
+      other_products: { id: string; title: string }[]
+    }[]
   }[]
   choices: Record<OptionAttributeKind, { id: string; label: string }[]>
   /** Campos da ficha de cada variante que vêm da opção. */

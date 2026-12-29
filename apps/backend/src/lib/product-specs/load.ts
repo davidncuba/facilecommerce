@@ -357,10 +357,48 @@ export type ProductAttributeOptions = {
     option_id: string
     title: string
     kind: OptionAttributeKind
-    values: { id: string; value: string; valid: boolean }[]
+    /** `other_products`: os outros produtos que ligam o valor e mudam junto. */
+    values: {
+      id: string
+      value: string
+      valid: boolean
+      other_products: ProductRef[]
+    }[]
   }[]
   choices: Record<OptionAttributeKind, { id: string; label: string }[]>
   locked_variants: Record<string, OptionAttributeKind[]>
+}
+
+/**
+ * Os produtos, fora `productId`, que ligam cada valor: o valor de opção é
+ * compartilhado, e trocá-lo muda todos eles.
+ */
+async function loadOtherProductsByValue(
+  container: MedusaContainer,
+  productId: string,
+  valueIds: string[]
+): Promise<Map<string, ProductRef[]>> {
+  if (!valueIds.length) {
+    return new Map()
+  }
+  const { data } = await container
+    .resolve(ContainerRegistrationKeys.QUERY)
+    .graph({
+      entity: "product_option_value",
+      fields: ["id", "product_options.product.id", "product_options.product.title"],
+      filters: { id: valueIds },
+    })
+  // Os campos do pivô não aparecem nos tipos gerados do query.graph.
+  return new Map(
+    (data as any[]).map((value) => [
+      value.id as string,
+      uniqueProducts(
+        (value.product_options ?? []).map((link: any) => link?.product)
+      )
+        .filter((product) => product.id !== productId)
+        .sort((a, b) => a.title.localeCompare(b.title, "pt-BR")),
+    ])
+  )
 }
 
 /** Formato de `GET /admin/products/:id/attribute-options`. */
@@ -399,22 +437,30 @@ export async function loadProductAttributeOptions(
     loadActiveOptionAttributes(container),
     loadVariantOptionAttributes(container, productId),
   ])
-  const options: ProductAttributeOptions["options"] = (
-    product.options ?? []
-  ).flatMap((option) => {
+  const attributeOptions = (product.options ?? []).flatMap((option) => {
     const kind = attributeKindForOption(option.title, map)
-    if (!kind) {
-      return []
-    }
-    const values = [...(option.values ?? [])]
-      .map(({ id, value }) => ({
-        id,
-        value,
-        valid: !!findAttribute(value, choices[kind]),
-      }))
-      .sort((a, b) => a.value.localeCompare(b.value, "pt-BR"))
-    return [{ option_id: option.id, title: option.title, kind, values }]
+    return kind ? [{ option, kind }] : []
   })
+  const otherProducts = await loadOtherProductsByValue(
+    container,
+    productId,
+    attributeOptions.flatMap(({ option }) =>
+      (option.values ?? []).map((value) => value.id)
+    )
+  )
+  const options: ProductAttributeOptions["options"] = attributeOptions.map(
+    ({ option, kind }) => {
+      const values = [...(option.values ?? [])]
+        .map(({ id, value }) => ({
+          id,
+          value,
+          valid: !!findAttribute(value, choices[kind]),
+          other_products: otherProducts.get(id) ?? [],
+        }))
+        .sort((a, b) => a.value.localeCompare(b.value, "pt-BR"))
+      return { option_id: option.id, title: option.title, kind, values }
+    }
+  )
   // Campos da ficha que vêm da opção: os de valor na lista ativa, como na
   // recusa da gravação da ficha.
   const locked_variants: Record<string, OptionAttributeKind[]> = {}

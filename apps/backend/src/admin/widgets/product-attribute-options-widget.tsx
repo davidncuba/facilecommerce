@@ -23,12 +23,13 @@ import {
   ProductAttributeOptions,
   useProductAttributeOptions,
 } from "../lib/api"
+import { alsoChangesIn } from "../lib/also-changes-in"
 import { sdk } from "../lib/sdk"
 
 type InvalidValueProps = {
   productId: string
   optionTitle: string
-  value: { id: string; value: string }
+  value: { id: string; value: string; other_products: { title: string }[] }
   choices: { id: string; label: string }[]
 }
 
@@ -41,6 +42,7 @@ const InvalidValue = ({
 }: InvalidValueProps) => {
   const queryClient = useQueryClient()
   const [label, setLabel] = useState<string>("")
+  const warning = alsoChangesIn(value.other_products)
 
   const swap = useMutation({
     mutationFn: () =>
@@ -70,13 +72,20 @@ const InvalidValue = ({
 
   return (
     <div className="flex flex-col gap-y-2 py-2 md:flex-row md:items-center md:justify-between md:gap-x-4">
-      <div className="flex items-center gap-x-2">
-        <Text size="small" weight="plus">
-          {value.value}
-        </Text>
-        <Badge size="2xsmall" color="orange">
-          Fora da lista de Atributos
-        </Badge>
+      <div className="flex flex-col gap-y-1">
+        <div className="flex items-center gap-x-2">
+          <Text size="small" weight="plus">
+            {value.value}
+          </Text>
+          <Badge size="2xsmall" color="orange">
+            Fora da lista de Atributos
+          </Badge>
+        </div>
+        {warning && (
+          <Text size="xsmall" className="text-ui-fg-subtle">
+            {warning}
+          </Text>
+        )}
       </div>
       <form
         className="flex items-center gap-x-2"

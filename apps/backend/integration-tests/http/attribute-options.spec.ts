@@ -1,6 +1,7 @@
 import path from "path"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 import { generateJwtToken, Modules, ProductStatus } from "@medusajs/framework/utils"
+import { createProductsWorkflow } from "@medusajs/medusa/core-flows"
 import { PRODUCT_SPECS_MODULE } from "../../src/modules/product-specs"
 import ProductSpecsModuleService from "../../src/modules/product-specs/service"
 import { attributeOptionError } from "../../src/lib/product-specs/attribute-options"
@@ -502,8 +503,8 @@ medusaIntegrationTestRunner({
             title: "Cor",
             kind: "color",
             values: [
-              { id: expect.any(String), value: "Azul", valid: false },
-              { id: expect.any(String), value: "Branco", valid: true },
+              { id: expect.any(String), value: "Azul", valid: false, other_products: [] },
+              { id: expect.any(String), value: "Branco", valid: true, other_products: [] },
             ],
           },
         ])
@@ -521,12 +522,48 @@ medusaIntegrationTestRunner({
         const swapped = await post(url, { value_id: azulValue, label: "preto" })
         expect(swapped.status).toBe(200)
         expect(swapped.data.options[0].values).toEqual([
-          { id: expect.any(String), value: "Branco", valid: true },
-          { id: azulValue, value: "Preto", valid: true },
+          { id: expect.any(String), value: "Branco", valid: true, other_products: [] },
+          { id: azulValue, value: "Preto", valid: true, other_products: [] },
         ])
         expect(swapped.data.locked_variants).toEqual({ [azul]: ["color"], [branco]: ["color"] })
         // A ficha é copiada na própria requisição.
         expect(await variantColor(product.id, azul)).toBe("Preto")
+      })
+
+      it("diz em que outros produtos o valor compartilhado também muda", async () => {
+        // Opção global com valor antigo, ligada por id a cinco produtos.
+        const option = await legacyOption("Cor", ["Azul", "Branco"])
+        useProfile(offPath)
+        const {
+          result: [own, ...others],
+        } = await createProductsWorkflow(getContainer()).run({
+          input: {
+            products: ["E", "A", "D", "B", "C"].map((letter) => ({
+              title: `[FICTÍCIO] Caixa ${letter}`,
+              options: [{ id: option.id }],
+              variants: [{ title: "Azul", options: { Cor: "Azul" }, prices: [] }],
+            })),
+          },
+        })
+        useProfile(onPath)
+
+        const { options } = await get(`/admin/products/${own.id}/attribute-options`)
+        const azul = options[0].values.find((v: any) => v.value === "Azul")
+        expect(azul.other_products).toEqual(
+          ["A", "B", "C", "D"].map((letter) => ({
+            id: others.find((p) => p.title === `[FICTÍCIO] Caixa ${letter}`)!.id,
+            title: `[FICTÍCIO] Caixa ${letter}`,
+          }))
+        )
+        expect(azul.other_products.map((p: any) => p.id)).not.toContain(own.id)
+
+        const { product: alone } = (
+          await post("/admin/products", productBody(["Preto"]))
+        ).data
+        const solo = await get(`/admin/products/${alone.id}/attribute-options`)
+        expect(solo.options[0].values).toEqual([
+          { id: expect.any(String), value: "Preto", valid: true, other_products: [] },
+        ])
       })
     })
   },
