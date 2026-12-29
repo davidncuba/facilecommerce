@@ -2,7 +2,7 @@
  * Gera o logo da Yespack em vetor e as exportações (PNG, ICO, OG).
  *
  * O símbolo é desenhado à mão a partir do PNG de referência
- * (docs/brand/logo/source/yespack-logo-original.png). As coordenadas do
+ * (docs/brand/yespack/logo/source/yespack-logo-original.png). As coordenadas do
  * símbolo estão numa grade de "unidades de desenho" que equivale ao PNG de
  * referência ampliado 2x; `toLayout` converte para a grade do layout, que
  * equivale ao PNG de referência em 1x.
@@ -26,7 +26,7 @@ type Point = [number, number]
 
 const require = createRequire(import.meta.url)
 const repo = new URL("../../../", import.meta.url)
-const logoDir = new URL("docs/brand/logo/", repo)
+const logoDir = new URL("docs/brand/yespack/logo/", repo)
 const pngDir = new URL("png/", logoDir)
 const appDir = new URL("apps/store-yespack/", repo)
 

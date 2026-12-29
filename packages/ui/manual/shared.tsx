@@ -11,7 +11,7 @@ export const POSITIONING =
 
 export const logo = (name: string) => {
   const svg = readFileSync(
-    new URL(`../../../docs/brand/logo/yespack-${name}.svg`, import.meta.url)
+    new URL(`../../../docs/brand/yespack/logo/yespack-${name}.svg`, import.meta.url)
   )
 
   return `data:image/svg+xml;base64,${svg.toString("base64")}`

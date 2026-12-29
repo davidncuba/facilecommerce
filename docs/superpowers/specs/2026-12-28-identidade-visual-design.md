@@ -52,7 +52,7 @@ seu produto."*
 - Referência de cores, amostradas a olho no PNG: verde ≈ `#12A84B`, azul ≈ `#1D6FE0`, chumbo ≈ `#1E2B3A`. Os valores finais saem da vetorização e do ajuste de contraste.
 
 **Onde fica salvo:**
-- `docs/brand/`: manual em texto (`README.md`) e os arquivos do logo (SVG mestre e exportações).
+- `docs/brand/yespack/`: manual em texto (`README.md`) e os arquivos do logo (SVG mestre e exportações).
 - `packages/ui/`: pacote compartilhado com os componentes base (shadcn/ui) e a estrutura de temas.
   - Base comum: tokens semânticos sem cor de marca.
   - Tema por loja em arquivo próprio, por exemplo `packages/ui/themes/yespack.css`. A loja UK terá o dela.
@@ -124,4 +124,4 @@ seu produto."*
 - Estrutura interna do `packages/ui` e a forma de distribuir os temas, desde que a base não carregue a marca.
 - Técnica de vetorização do logo (redesenho manual em SVG), desde que fique visualmente fiel.
 - Ferramenta de geração do manual a partir dos tokens.
-- *(decisão do Claude)* Além da página privada, o manual também é gerado como arquivo HTML autocontido em `docs/brand/manual.html`, para enviar a um designer ou gráfica sem precisar de conta.
+- *(decisão do Claude)* Além da página privada, o manual também é gerado como arquivo HTML autocontido em `docs/brand/yespack/manual.html`, para enviar a um designer ou gráfica sem precisar de conta.

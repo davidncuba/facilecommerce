@@ -204,7 +204,7 @@ Ordem no celular:
 
 ## Deixado para quem constrói
 
-- **Layout fino:** espaçamentos, grade e quantas colunas por tela, dentro do manual da marca (`docs/brand/manual.html`).
+- **Layout fino:** espaçamentos, grade e quantas colunas por tela, dentro do manual da marca (`docs/brand/yespack/manual.html`).
 - **Região fixa e carrinho sem país:**
   - de onde vem a região (variável de ambiente com o id da região ou busca pelo país `br`);
   - como os cookies do carrinho continuam valendo;

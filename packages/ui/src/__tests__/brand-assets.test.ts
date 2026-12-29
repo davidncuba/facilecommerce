@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest"
 import yespack from "../../tokens/yespack.json"
 
 const repo = new URL("../../../../", import.meta.url)
-const logoDir = new URL("docs/brand/logo/", repo)
+const logoDir = new URL("docs/brand/yespack/logo/", repo)
 const appDir = new URL("apps/store-yespack/", repo)
 
 const svgs = [

@@ -1,5 +1,5 @@
 /*
- * Gera docs/brand/manual.html: seções em manual/, componentes reais, CSS
+ * Gera docs/brand/yespack/manual.html: seções em manual/, componentes reais, CSS
  * compilado pelo Tailwind e fontes e SVGs embutidos (abre offline).
  */
 import { execFileSync } from "node:child_process"
@@ -70,7 +70,7 @@ function build() {
     "</html>",
     "",
   ].join("\n")
-  const out = new URL("../../../docs/brand/manual.html", import.meta.url)
+  const out = new URL("../../../docs/brand/yespack/manual.html", import.meta.url)
 
   writeFileSync(out, html)
   console.log(

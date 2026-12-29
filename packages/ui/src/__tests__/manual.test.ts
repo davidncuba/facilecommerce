@@ -9,7 +9,7 @@ const repoFile = (path: string) =>
   readFileSync(new URL(`../../../../${path}`, import.meta.url), "utf8")
 
 const { colors, contrastPairs } = StoreTokens.parse(yespack)
-const html = repoFile("docs/brand/manual.html")
+const html = repoFile("docs/brand/yespack/manual.html")
 
 describe("manual da marca", () => {
   it.each([
@@ -71,7 +71,7 @@ describe("manual da marca", () => {
         ...Object.values(colors.scales).flatMap((s) => Object.values(s)),
       ].map((hex) => hex.toUpperCase())
     )
-    const cited = repoFile("docs/brand/README.md").match(/#[0-9a-f]{6}\b/gi)
+    const cited = repoFile("docs/brand/yespack/README.md").match(/#[0-9a-f]{6}\b/gi)
 
     expect(cited?.length).toBeGreaterThan(0)
     for (const hex of cited!) {

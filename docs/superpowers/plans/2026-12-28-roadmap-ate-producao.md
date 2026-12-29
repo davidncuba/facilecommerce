@@ -25,7 +25,7 @@ Legenda: 🛑 = ponto que exige aprovação/insumo do responsável antes de segu
 - **Tela "Atacado"** no admin: faixas padrão da loja (% sobre o preço base) + sobrescrita por variante; workflow grava preços nativos `min_quantity`/`max_quantity`. Flag para desligar por loja.
 - Exibição de faixas no produto/carrinho ("faltam N para o atacado"); validação de mínimo/múltiplo no backend.
 - Busca e filtros (categoria, medida, material, cor, visor); SEO (metadata, canonical, sitemap, robots, JSON-LD Product/Offer); imagens otimizadas.
-**Feito:** identidade visual e design system (`packages/ui`, logo em vetor, manual em `docs/brand/`, loja no Tailwind 4 com tema, fontes, cabeçalho e rodapé). Ver `docs/superpowers/plans/2026-12-28-identidade-visual.md`.
+**Feito:** identidade visual e design system (`packages/ui`, logo em vetor, manual em `docs/brand/yespack/`, loja no Tailwind 4 com tema, fontes, cabeçalho e rodapé). Ver `docs/superpowers/plans/2026-12-28-identidade-visual.md`.
 **Herdado da identidade visual (resolver nas páginas da Fase 2):**
 - ~~`ProductCard`: trocar `<a>`/`<img>` por Next `Link`/`Image` (prop `linkComponent` ou `asChild`) e mostrar o placeholder quando a imagem falhar (`onError`).~~ Resolvido na parte 2.
 - ~~`WholesaleProgress`: não renderizar nada quando todas as faixas têm o mesmo preço. Hoje diz "melhor preço de atacado" sem desconto real.~~ Resolvido na parte 2.
@@ -101,7 +101,7 @@ Legenda: 🛑 = ponto que exige aprovação/insumo do responsável antes de segu
 - Textos pt-BR fixos nos componentes compartilhados ("Faltam", "caixas", aria-labels): prop de rótulos ou i18n.
 - Testes de tokens e contraste percorrerem todos os `tokens/*.json`. Erro para `name` duplicado no gerador.
 - Escala tipográfica e papéis de cor nos tokens (hoje escritos à mão no manual e no README).
-- Tema importado fora de `layer(...)`: documentar no `docs/brand/README.md`. Opcional: `:where(:root)` no tema gerado.
+- Tema importado fora de `layer(...)`: documentar no `docs/brand/yespack/README.md`. Opcional: `:where(:root)` no tema gerado.
 - Plugin `react-hooks` no ESLint do `packages/ui` (dependência faltando no `useEffect` do `QuantitySelector`).
 - Testes de marca: cores que não sejam hex, `<path>` sem `fill`, teste de drift dos SVGs e ICO com 16/32/48.
 - `manifest.ts`: `theme_color` fixo (`#0D843B`). Ler dos tokens.

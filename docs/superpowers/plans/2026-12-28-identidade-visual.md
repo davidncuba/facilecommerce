@@ -115,11 +115,11 @@
 ### Task 2: Logo em vetor e exportações
 
 **Files:**
-- Create: `docs/brand/logo/source/yespack-logo-original.png` (referência: o PNG que o responsável forneceu; o controller entrega o caminho)
-- Create: `docs/brand/logo/yespack-horizontal.svg`, `yespack-horizontal-slogan.svg`, `yespack-icone.svg`, `yespack-mono-escuro.svg`, `yespack-mono-branco.svg`
+- Create: `docs/brand/yespack/logo/source/yespack-logo-original.png` (referência: o PNG que o responsável forneceu; o controller entrega o caminho)
+- Create: `docs/brand/yespack/logo/yespack-horizontal.svg`, `yespack-horizontal-slogan.svg`, `yespack-icone.svg`, `yespack-mono-escuro.svg`, `yespack-mono-branco.svg`
 - Create: `packages/ui/scripts/build-brand-assets.ts`
 - Create (gerado e versionado):
-  - `docs/brand/logo/png/*.png` (renders de conferência, 1024px de largura);
+  - `docs/brand/yespack/logo/png/*.png` (renders de conferência, 1024px de largura);
   - `apps/store-yespack/src/app/icon.svg`, `apps/store-yespack/src/app/favicon.ico` (16/32/48), `apps/store-yespack/src/app/apple-icon.png` (180×180), `apps/store-yespack/public/icon-512.png`;
   - `apps/store-yespack/src/app/opengraph-image.png` (1200×630, substitui o `opengraph-image.jpg` do starter, que é removido junto com o `twitter-image.jpg`).
 - Test: `packages/ui/src/__tests__/brand-assets.test.ts`
@@ -147,7 +147,7 @@
   - favicon com `png-to-ico` (16/32/48);
   - a imagem OG mostra a versão horizontal com slogan centralizada em fundo branco, com faixa verde de 8px no rodapé.
   - Rodar `pnpm --filter @facilecommerce/ui build:brand`.
-- [ ] **Step 5:** Abrir os PNGs de conferência em `docs/brand/logo/png/` e o PNG original, lado a lado, e confirmar a fidelidade visual. No relatório, registrar o que foi corrigido em relação ao original.
+- [ ] **Step 5:** Abrir os PNGs de conferência em `docs/brand/yespack/logo/png/` e o PNG original, lado a lado, e confirmar a fidelidade visual. No relatório, registrar o que foi corrigido em relação ao original.
 - [ ] **Step 6:** Rodar os testes. Esperado: PASS. Commit `feat(brand): logo da Yespack em vetor, favicon, ícones e imagem de compartilhamento`.
 
 ### Task 3: Componentes base (shadcn)
@@ -271,15 +271,15 @@
 ### Task 6: Manual da marca
 
 **Files:**
-- Create: `docs/brand/README.md`
+- Create: `docs/brand/yespack/README.md`
 - Create: `packages/ui/scripts/build-manual.tsx`, `packages/ui/manual/` (seções do manual em TSX)
-- Create (gerado e versionado): `docs/brand/manual.html`
+- Create (gerado e versionado): `docs/brand/yespack/manual.html`
 - Test: `packages/ui/src/__tests__/manual.test.ts`
 
 **Interfaces:**
 - Consumes: `yespack.json` e `contrastRatio` (Task 1), os SVGs (Task 2) e todos os componentes (Tasks 3 e 4).
 - Produces:
-  - `docs/brand/manual.html`: autocontido, com CSS compilado por `@tailwindcss/cli` e SVGs embutidos, abrindo offline.
+  - `docs/brand/yespack/manual.html`: autocontido, com CSS compilado por `@tailwindcss/cli` e SVGs embutidos, abrindo offline.
   - O script `build:manual` em `packages/ui`.
 
 - [ ] **Step 1: Escrever os testes que falham** (`manual.test.ts`, depois de rodar o build):
@@ -288,7 +288,7 @@
   - Não há `<link` nem `<script src=` apontando para fora (autocontido).
   - A tabela de contraste mostra a razão de cada `contrastPairs`, com 2 casas decimais.
 - [ ] **Step 2:** Rodar `pnpm --filter @facilecommerce/ui test manual`. Esperado: FAIL.
-- [ ] **Step 3:** Escrever `docs/brand/README.md` (pt-BR). Ele cobre:
+- [ ] **Step 3:** Escrever `docs/brand/yespack/README.md` (pt-BR). Ele cobre:
   - o posicionamento e o slogan, copiados do spec;
   - os usos do logo: versões, área de proteção (= altura do "Y"), tamanho mínimo (ícone 24px; horizontal 120px de largura) e usos proibidos (distorcer, trocar cores, girar, aplicar sobre foto sem contraste);
   - a paleta e o papel de cada cor, a tipografia, o espaçamento e os ícones;
@@ -298,7 +298,7 @@
   - Renderiza as seções com `renderToStaticMarkup` usando os componentes reais, em todos os estados: hover e foco demonstrados por classes estáticas equivalentes, além de desabilitado e erro.
   - A seção `exemplo` traz uma listagem com 4 `ProductCard` e uma página de produto (galeria placeholder, `Price`, `QuantitySelector` estático, `WholesaleTierTable`, `WholesaleProgress` e `Button`), tudo com produtos `[FICTÍCIO]`.
   - Compila o CSS com `@tailwindcss/cli` sobre as próprias seções e embute tudo num único HTML.
-- [ ] **Step 5:** Rodar `pnpm --filter @facilecommerce/ui build:manual && pnpm --filter @facilecommerce/ui test`. Esperado: PASS. Abrir `docs/brand/manual.html` no navegador e conferir.
+- [ ] **Step 5:** Rodar `pnpm --filter @facilecommerce/ui build:manual && pnpm --filter @facilecommerce/ui test`. Esperado: PASS. Abrir `docs/brand/yespack/manual.html` no navegador e conferir.
 - [ ] **Step 6:** Commit `docs(brand): manual da marca Yespack`.
 
-**Depois das tasks (controller, não subagente):** publicar `docs/brand/manual.html` como página privada (artifact), lendo antes o `guide` do servidor de artifacts, e entregar o link ao responsável. Página privada não é publicação externa, mas não compartilhar sem pedido.
+**Depois das tasks (controller, não subagente):** publicar `docs/brand/yespack/manual.html` como página privada (artifact), lendo antes o `guide` do servidor de artifacts, e entregar o link ao responsável. Página privada não é publicação externa, mas não compartilhar sem pedido.
