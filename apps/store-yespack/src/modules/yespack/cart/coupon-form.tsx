@@ -4,19 +4,14 @@ import { Badge } from "@facilecommerce/ui/components/badge"
 import { Button } from "@facilecommerce/ui/components/button"
 import { Input } from "@facilecommerce/ui/components/input"
 import { notifyCartUpdated } from "@lib/util/cart-events"
-import { cartErrorMessage } from "@lib/yespack/cart-messages"
 import { X } from "lucide-react"
 import { useRouter } from "next/navigation"
 import { useState, useTransition } from "react"
 
 import { applyCouponAction, removeCouponAction } from "./actions"
+import { failedAction } from "./failed-action"
 
 const NOT_APPLIED = "cupom não se aplica a itens em atacado"
-
-const failed = (error: unknown) => ({
-  ok: false as const,
-  message: cartErrorMessage(error),
-})
 
 /** Cupons do carrinho: aplicar um código e remover os aplicados. */
 export default function CouponForm({ codes }: { codes: string[] }) {
@@ -43,7 +38,7 @@ export default function CouponForm({ codes }: { codes: string[] }) {
       const result = await applyCouponAction({
         code: typed,
         current: codes,
-      }).catch(failed)
+      }).catch(failedAction)
 
       if (!result.ok) {
         setNotice(result.message)
@@ -63,7 +58,7 @@ export default function CouponForm({ codes }: { codes: string[] }) {
 
     setNotice(null)
     startTransition(async () => {
-      const result = await removeCouponAction(applied).catch(failed)
+      const result = await removeCouponAction(applied).catch(failedAction)
 
       if (result.ok) {
         done()

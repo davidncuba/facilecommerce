@@ -7,7 +7,7 @@ import { WholesaleProgress } from "@facilecommerce/ui/components/wholesale-progr
 import { formatMoney } from "@facilecommerce/ui/lib/money"
 import type { WholesaleTier } from "@facilecommerce/ui/lib/wholesale"
 import { notifyCartUpdated } from "@lib/util/cart-events"
-import { cartErrorMessage, hasWholesale } from "@lib/yespack/cart-messages"
+import { hasWholesale } from "@lib/yespack/cart-messages"
 import { measureLabel } from "@lib/yespack/measure"
 import { clampNotice, clampQuantity } from "@lib/yespack/quantity"
 import { STORE_CURRENCY, STORE_LOCALE } from "@lib/yespack/region-constants"
@@ -19,11 +19,8 @@ import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useRef, useState, useTransition } from "react"
 
-import {
-  type CartActionResult,
-  removeLineAction,
-  updateLineAction,
-} from "./actions"
+import { removeLineAction, updateLineAction } from "./actions"
+import { failedAction } from "./failed-action"
 
 /** Campos da linha que a página passa ao cliente. */
 export type CartLineItem = Pick<
@@ -41,11 +38,6 @@ export type CartLineItem = Pick<
 
 const money = (amount: number) =>
   formatMoney(amount, STORE_CURRENCY, STORE_LOCALE)
-
-const failed = (error: unknown): CartActionResult => ({
-  ok: false,
-  message: cartErrorMessage(error),
-})
 
 /**
  * Linha do carrinho. O preço é o que o Medusa cobrou (`unit_price` e
@@ -108,7 +100,7 @@ export default function CartLine({
       const response = await updateLineAction({
         lineId: item.id,
         quantity: result.value,
-      }).catch(failed)
+      }).catch(failedAction)
 
       if (response.ok) {
         done()
@@ -118,6 +110,16 @@ export default function CartLine({
       }
     })
   }
+
+  // Quantidade que não cabe no mínimo ou no múltiplo (regra mudada depois, ou
+  // carrinho de fora da loja): o seletor a ajusta assim que monta. O ajuste
+  // passa pelo `change` com a quantidade original, para sair com o aviso.
+  const fitted = clampQuantity(quantity, { ...rules, max: null })
+  const fromSelector = (next: number) =>
+    change(
+      typed.current ??
+        (fitted.adjusted && next === fitted.value ? quantity : next)
+    )
 
   const confirmTyped = () => {
     if (typed.current !== null) change(typed.current)
@@ -129,7 +131,7 @@ export default function CartLine({
     }
 
     startRemove(async () => {
-      const response = await removeLineAction(item.id).catch(failed)
+      const response = await removeLineAction(item.id).catch(failedAction)
 
       if (response.ok) {
         done()
@@ -216,7 +218,7 @@ export default function CartLine({
               step={rules.step}
               max={max}
               pending={updating || removing}
-              onChange={(next) => change(typed.current ?? next)}
+              onChange={fromSelector}
             />
           </div>
           <Button variant="ghost" size="sm" onClick={remove}>

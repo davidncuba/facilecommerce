@@ -112,6 +112,36 @@ describe("CartLine", () => {
     expect(screen.getByRole("button", { name: "Remover" })).toBeEnabled()
   })
 
+  it("quantidade fora do múltiplo é ajustada com o aviso do servidor", async () => {
+    updateLineItem.mockResolvedValue(undefined)
+    renderLine({ quantity: 12 })
+
+    await waitFor(() =>
+      expect(updateLineItem).toHaveBeenCalledWith({
+        lineId: "line_1",
+        quantity: 15,
+      })
+    )
+    expect(
+      screen.getByText("Este produto é vendido em múltiplos de 5 caixas.")
+    ).toBeInTheDocument()
+  })
+
+  it("quantidade abaixo do mínimo é ajustada com o aviso do servidor", async () => {
+    updateLineItem.mockResolvedValue(undefined)
+    renderLine({ quantity: 1 })
+
+    await waitFor(() =>
+      expect(updateLineItem).toHaveBeenCalledWith({
+        lineId: "line_1",
+        quantity: 10,
+      })
+    )
+    expect(
+      screen.getByText("A quantidade mínima deste produto é 10 caixas.")
+    ).toBeInTheDocument()
+  })
+
   it("Remover chama deleteLineItem e atualiza a página", async () => {
     deleteLineItem.mockResolvedValue(undefined)
     renderLine()
