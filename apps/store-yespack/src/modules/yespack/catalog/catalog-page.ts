@@ -71,15 +71,18 @@ export async function loadCatalogPage(
 }
 
 /**
- * Nome de cada categoria pelo slug, como o índice guarda. `null` na falha: um
- * mapa vazio faria os filtros sumirem e o catálogo passar por filtrado.
+ * Id e nome de cada categoria pelo slug. `null` na falha: um mapa vazio faria
+ * os filtros sumirem e o catálogo passar por filtrado.
  */
-async function loadCategoryNames(): Promise<CatalogLists["categories"] | null> {
+async function loadCategories(): Promise<CatalogLists["categories"] | null> {
   try {
     const categories = await listCategories({ fields: "id,name,handle" })
 
     return Object.fromEntries(
-      categories.map((category) => [category.handle, category.name])
+      categories.map((category) => [
+        category.handle,
+        { id: category.id, name: category.name },
+      ])
     )
   } catch (error) {
     console.error("Falha ao ler as categorias para a busca.", error)
@@ -115,13 +118,13 @@ async function loadCardsInOrder(ids: string[]): Promise<ProductCardData[]> {
  */
 export async function loadFilteredCatalog(
   f: CatalogFilters,
-  scope: { categoryName?: string; categoryId?: string }
+  scope: { categoryId?: string }
 ): Promise<FilteredCatalog> {
   const [categories, labels] = await Promise.all([
-    loadCategoryNames(),
+    loadCategories(),
     getAttributeLabels(),
   ])
-  const requested = scope.categoryName ? { ...f, categoria: [] } : f
+  const requested = scope.categoryId ? { ...f, categoria: [] } : f
   const filters =
     categories && labels
       ? knownFilters(requested, { categories, labels })
@@ -132,7 +135,7 @@ export async function loadFilteredCatalog(
     {
       categories,
       labels,
-      ...(scope.categoryName ? { categoryName: scope.categoryName } : {}),
+      ...(scope.categoryId ? { categoryId: scope.categoryId } : {}),
     }
   )
 

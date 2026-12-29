@@ -54,7 +54,7 @@ describe("loadFilteredCatalog", () => {
     searchCatalog.mockReset()
     listCategories
       .mockReset()
-      .mockResolvedValue([{ handle: "caixas", name: "Caixas" }])
+      .mockResolvedValue([{ id: "pcat_1", handle: "caixas", name: "Caixas" }])
     getAttributeLabels.mockReset().mockResolvedValue(LABELS)
   })
 
@@ -64,7 +64,7 @@ describe("loadFilteredCatalog", () => {
       ids: ["b", "a"],
       total: 30,
       facets: {
-        category: [{ value: "Caixas", count: 2 }],
+        category_ids: [{ value: "pcat_1", count: 2 }],
         size: [],
         material: [{ value: "kraft", count: 7 }],
         color: [],
@@ -99,7 +99,7 @@ describe("loadFilteredCatalog", () => {
     expect(result.facets.material).toEqual([
       { value: "kraft", label: "Kraft", count: 7, selected: true },
     ])
-    expect(result.facets.category).toEqual([
+    expect(result.facets.category_ids).toEqual([
       { value: "caixas", label: "Caixas", count: 2, selected: false },
     ])
   })
@@ -126,7 +126,7 @@ describe("loadFilteredCatalog", () => {
       ordem: "novidades",
     }
     expect(searchCatalog).toHaveBeenCalledWith(expected, {
-      categories: { caixas: "Caixas" },
+      categories: { caixas: { id: "pcat_1", name: "Caixas" } },
       labels: LABELS,
     })
     expect(result).toMatchObject({ kind: "search", filters: expected })
@@ -138,12 +138,12 @@ describe("loadFilteredCatalog", () => {
 
     await loadFilteredCatalog(
       { ...EMPTY, categoria: ["caixas"] },
-      { categoryName: "Caixas", categoryId: "pcat_1" }
+      { categoryId: "pcat_1" }
     )
 
     expect(searchCatalog).toHaveBeenCalledWith(
       EMPTY,
-      expect.objectContaining({ categoryName: "Caixas" })
+      expect.objectContaining({ categoryId: "pcat_1" })
     )
   })
 
@@ -170,7 +170,7 @@ describe("loadFilteredCatalog", () => {
 
     const result = await loadFilteredCatalog(
       { ...EMPTY, material: ["kraft"], page: 2 },
-      { categoryName: "Caixas", categoryId: "pcat_1" }
+      { categoryId: "pcat_1" }
     )
 
     expect(searchCatalog).toHaveBeenCalledWith(

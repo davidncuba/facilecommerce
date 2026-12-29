@@ -11,7 +11,7 @@ import { sizeLabel, sizeVolume } from "./size"
 
 /** Os campos do índice `product` que viram filtro, na ordem da tela. */
 export const FACET_FIELDS = [
-  "category",
+  "category_ids",
   "size",
   "material",
   "color",
@@ -28,16 +28,17 @@ export type AttributeLabels = Record<AttributeKind, Record<string, string>>
 /** As listas reais da loja: só os valores delas filtram e aparecem. */
 export type CatalogLists = {
   /**
-   * Nome de cada categoria da loja, pelo slug (o índice guarda o nome). Só a
-   * lista lida de fato: leitura que falhou não vira mapa vazio.
+   * Id e nome de cada categoria da loja, pelo slug. O índice filtra e conta
+   * pelo id: duas categorias de mesmo nome não se misturam. Só a lista lida de
+   * fato: leitura que falhou não vira mapa vazio.
    */
-  categories: Record<string, string>
+  categories: Record<string, { id: string; name: string }>
   labels: AttributeLabels
 }
 
 export type SearchScope = CatalogLists & {
-  /** A categoria fixa da página `/categoria/[slug]`, pelo nome. */
-  categoryName?: string
+  /** A categoria fixa da página `/categoria/[slug]`, pelo id. */
+  categoryId?: string
 }
 
 type FilterValue = string | number | boolean | null
@@ -79,7 +80,7 @@ const FACET_LIMIT = 100
 
 /** O parâmetro da URL de cada grupo. */
 export const PARAM_OF: Record<FacetField, FilterParam> = {
-  category: "categoria",
+  category_ids: "categoria",
   size: "medida",
   material: "material",
   color: "cor",
@@ -103,9 +104,9 @@ function indexValues(
   const chosen = f[PARAM_OF[field]]
 
   switch (field) {
-    case "category":
+    case "category_ids":
       return chosen.flatMap((slug) =>
-        Object.hasOwn(lists.categories, slug) ? [lists.categories[slug]] : []
+        Object.hasOwn(lists.categories, slug) ? [lists.categories[slug].id] : []
       )
     case "size":
       return chosen
@@ -137,8 +138,8 @@ export function buildSearchQueries(
     if (f.q) {
       filters.q = f.q
     }
-    if (scope.categoryName) {
-      filters.$and = [{ category: { $in: [scope.categoryName] } }]
+    if (scope.categoryId) {
+      filters.$and = [{ category_ids: { $in: [scope.categoryId] } }]
     }
     for (const { field, values } of chosen) {
       if (field !== skip) {
@@ -196,7 +197,7 @@ export function knownFilters(
   f: CatalogFilters,
   lists: CatalogLists
 ): CatalogFilters {
-  const known = (map: Record<string, string>) => (value: string) =>
+  const known = (map: Record<string, unknown>) => (value: string) =>
     Object.hasOwn(map, value)
 
   return {
@@ -225,8 +226,11 @@ export function facetOptions(
   filters: CatalogFilters,
   lists: CatalogLists
 ): FacetGroups {
-  const categorySlugs = new Map(
-    Object.entries(lists.categories).map(([slug, name]) => [name, slug])
+  const categoryById = new Map(
+    Object.entries(lists.categories).map(([slug, { id, name }]) => [
+      id,
+      { value: slug, label: name },
+    ])
   )
 
   /** Valor do índice → valor e rótulo da URL; `null` fora das listas. */
@@ -235,11 +239,8 @@ export function facetOptions(
     indexValue: string
   ): { value: string; label: string } | null => {
     switch (field) {
-      case "category": {
-        const slug = categorySlugs.get(indexValue)
-
-        return slug ? { value: slug, label: indexValue } : null
-      }
+      case "category_ids":
+        return categoryById.get(indexValue) ?? null
       case "size":
         return { value: indexValue, label: sizeLabel(indexValue) }
       default: {
@@ -253,7 +254,7 @@ export function facetOptions(
   }
 
   const toIndexValue = (field: FacetField, value: string) =>
-    field === "category" ? lists.categories[value] : value
+    field === "category_ids" ? lists.categories[value]?.id : value
 
   const options = (field: FacetField): FacetOption[] => {
     const selected = new Set(filters[PARAM_OF[field]])

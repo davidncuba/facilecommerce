@@ -27,7 +27,7 @@ export const CHOSEN: CatalogFilters = {
 }
 
 export const GROUPS: FacetGroups = {
-  category: [option("caixas", "Caixas", 9)],
+  category_ids: [option("caixas", "Caixas", 9)],
   size: [option("8x8x3", "8×8×3 cm", 3)],
   material: [option("duplex", "Duplex", 4), option("kraft", "Kraft", 7)],
   color: [option("branca", "Branca", 2)],

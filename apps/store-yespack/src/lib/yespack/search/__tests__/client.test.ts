@@ -65,7 +65,7 @@ describe("searchCatalog", () => {
         {
           hits: [{ id: "prod_1" }, { id: "prod_2" }],
           facets: {
-            category: values(["Docinhos", 2]),
+            category_ids: values(["pcat_docinhos", 2]),
             size: values(["8x8x3", 1]),
             color: values(["branca", 2]),
             window_type: values(),
@@ -87,7 +87,7 @@ describe("searchCatalog", () => {
       ids: ["prod_1", "prod_2"],
       total: 30,
       facets: {
-        category: [{ value: "Docinhos", count: 2 }],
+        category_ids: [{ value: "pcat_docinhos", count: 2 }],
         size: [{ value: "8x8x3", count: 1 }],
         material: [
           { value: "kraft", count: 2 },

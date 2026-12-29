@@ -46,7 +46,6 @@ export default async function CategoriaPage(props: Props) {
 
   const filters = parseCatalogParams(await props.searchParams)
   const result = await loadFilteredCatalog(filters, {
-    categoryName: category.name,
     categoryId: category.id,
   })
 

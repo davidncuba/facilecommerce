@@ -1,6 +1,7 @@
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 import { generateJwtToken, Modules, ProductStatus } from "@medusajs/framework/utils"
 import {
+  createProductCategoriesWorkflow,
   createProductsWorkflow,
   createSalesChannelsWorkflow,
 } from "@medusajs/medusa/core-flows"
@@ -87,6 +88,127 @@ medusaIntegrationTestRunner({
         expect(await titles("brigadero", true)).toEqual([BRIGADEIRO])
       })
     })
+    describe("categoria", () => {
+      let store: { headers: Record<string, string> }
+      let categories: Record<string, string>
+
+      beforeEach(async () => {
+        const container = getContainer()
+        const seeded = await seedStore(container, profile)
+        store = { headers: { "x-publishable-api-key": seeded.publishableKey } }
+        await container.resolve(Modules.SEARCH).reindex({ index: "product" })
+
+        const create = async (name: string, handle: string, parentId?: string) => {
+          const {
+            result: [category],
+          } = await createProductCategoriesWorkflow(container).run({
+            input: {
+              product_categories: [
+                {
+                  name,
+                  handle,
+                  is_active: true,
+                  ...(parentId ? { parent_category_id: parentId } : {}),
+                },
+              ],
+            },
+          })
+          return category.id
+        }
+        const presente = await create("Presente", "presente-teste")
+        const docinhos = await create("Docinhos", "docinhos-teste")
+        categories = {
+          ovo: await create("Ovo de Colher", "ovo-de-colher-teste"),
+          kraftPresente: await create("Kraft", "kraft-presente-teste", presente),
+          kraftDocinhos: await create("Kraft", "kraft-docinhos-teste", docinhos),
+        }
+
+        await createProductsWorkflow(container).run({
+          input: {
+            products: [
+              ["Caixa Páscoa", "Para doces de festa.", categories.ovo],
+              ["Caixa Presente", "Para presentear.", categories.kraftPresente],
+              ["Caixa Docinhos", "Para docinhos.", categories.kraftDocinhos],
+            ].map(([title, description, categoryId]) => ({
+              title,
+              description,
+              status: ProductStatus.PUBLISHED,
+              category_ids: [categoryId],
+              options: [{ title: "Tamanho", values: ["Único"] }],
+              sales_channels: [{ id: seeded.salesChannelId }],
+              variants: [{ title: "Único", options: { Tamanho: "Único" }, prices: [] }],
+            })),
+          },
+        })
+      })
+
+      const search = async (filters: Record<string, unknown>, facets?: string[]) =>
+        (
+          await api.post(
+            "/store/search",
+            {
+              entity: "product",
+              filters,
+              ...(facets ? { search_options: { facets } } : {}),
+            },
+            store
+          )
+        ).data.results[0]
+      const titles = async (filters: Record<string, unknown>) =>
+        (await search(filters)).hits
+          .map((hit: { document: { title: string } }) => hit.document.title)
+          .sort()
+
+      // O título e a descrição não têm o termo: só o nome da categoria casa.
+      it("acha pelo nome da categoria, em português", async () => {
+        await eventually(
+          () => titles({ q: "ovo de colher" }),
+          (found) => expect(found).toEqual(["Caixa Páscoa"])
+        )
+        // Texto completo: unaccent e radical (colheres -> colh) da configuração.
+        expect(await titles({ q: "Ovo de colhér" })).toEqual(["Caixa Páscoa"])
+        expect(await titles({ q: "ovo de colheres" })).toEqual(["Caixa Páscoa"])
+        // O radical português do Postgres não reduz "ovos" a "ovo"; a loja manda
+        // a tolerância a erro com toda busca, e ela acha pela semelhança.
+        const typo = await api.post(
+          "/store/search",
+          {
+            entity: "product",
+            filters: { q: "ovos de colher" },
+            search_options: { typo_tolerance: true },
+          },
+          store
+        )
+        expect(
+          typo.data.results[0].hits.map((hit: { document: { title: string } }) => hit.document.title)
+        ).toEqual(["Caixa Páscoa"])
+      })
+
+      it("filtra e conta pelo id: categorias de mesmo nome não se misturam", async () => {
+        await eventually(
+          () => titles({ category_ids: { $in: [categories.kraftPresente] } }),
+          (found) => expect(found).toEqual(["Caixa Presente"])
+        )
+        expect(
+          await titles({ category_ids: { $in: [categories.kraftDocinhos] } })
+        ).toEqual(["Caixa Docinhos"])
+
+        const faceted = await search({}, ["category_ids"])
+        const counts = Object.fromEntries(
+          faceted.facets.category_ids.values.map(
+            ({ value, count }: { value: string; count: number }) => [value, count]
+          )
+        )
+        expect(counts).toEqual(
+          expect.objectContaining({
+            [categories.ovo]: 1,
+            [categories.kraftPresente]: 1,
+            [categories.kraftDocinhos]: 1,
+          })
+        )
+      })
+    })
+
     describe("filtros e contagens", () => {
       let store: { headers: Record<string, string> }
       let admin: { headers: Record<string, string> }

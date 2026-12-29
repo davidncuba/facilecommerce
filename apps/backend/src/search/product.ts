@@ -24,6 +24,7 @@ const PRODUCT_GRAPH_FIELDS = [
   "status",
   "created_at",
   "sales_channels.id",
+  "categories.id",
   "categories.name",
   "tags.value",
   "options.title",
@@ -41,7 +42,7 @@ type ProductRow = SpecFacetsRow & {
   created_at?: string | Date | null;
   deleted_at?: string | Date | null;
   sales_channels?: ({ id?: string | null } | null)[] | null;
-  categories?: ({ name?: string | null } | null)[] | null;
+  categories?: ({ id?: string | null; name?: string | null } | null)[] | null;
   tags?: ({ value?: string | null } | null)[] | null;
   options?: ProductOptionRow[] | null;
 };
@@ -57,7 +58,21 @@ const productFields = search.define({
   // Returned on hits only: never filtered, sorted or faceted on.
   thumbnail: search.keyword().retrievable(),
   created_at: search.date().sortable().retrievable(),
-  category: search.keyword().array().filterable().facetable().retrievable(),
+  // The name is searchable text ("ovo de colher" finds that category); the
+  // store filters and counts by id, since two categories can share a name.
+  category: search
+    .keyword()
+    .array()
+    .searchable({ weight: 2 })
+    .filterable()
+    .facetable()
+    .retrievable(),
+  category_ids: search
+    .keyword()
+    .array()
+    .filterable()
+    .facetable()
+    .retrievable(),
   labels: search.keyword().array().filterable().facetable().retrievable(),
   option_values: search
     .keyword()
@@ -87,6 +102,9 @@ function toDocument(
   const category = (product.categories ?? [])
     .map((productCategory) => productCategory?.name?.trim())
     .filter((name): name is string => Boolean(name));
+  const categoryIds = (product.categories ?? [])
+    .map((productCategory) => productCategory?.id?.trim())
+    .filter((id): id is string => Boolean(id));
   const labels = (product.tags ?? [])
     .map((tag) => tag?.value?.trim())
     .filter((value): value is string => Boolean(value));
@@ -104,6 +122,7 @@ function toDocument(
     thumbnail: product.thumbnail ?? null,
     created_at: product.created_at ?? null,
     category,
+    category_ids: categoryIds,
     labels,
     option_values: toOptionValues(product.options),
     ...toSpecFacets(product),

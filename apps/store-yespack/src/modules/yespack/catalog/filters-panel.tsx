@@ -12,7 +12,7 @@ import {
 } from "@lib/yespack/search/query"
 
 export const FACET_TITLES: Record<FacetField, string> = {
-  category: "Categoria",
+  category_ids: "Categoria",
   size: "Medida",
   material: "Material",
   color: "Cor",
@@ -88,7 +88,7 @@ export default function FiltersPanel({
 }) {
   const fields = FACET_FIELDS.filter(
     (field) =>
-      groups[field].length > 0 && !(hideCategory && field === "category")
+      groups[field].length > 0 && !(hideCategory && field === "category_ids")
   )
 
   return (

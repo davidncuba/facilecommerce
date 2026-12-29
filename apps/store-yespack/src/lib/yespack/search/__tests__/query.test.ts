@@ -20,7 +20,13 @@ const EMPTY: CatalogFilters = {
 }
 
 const LISTS: CatalogLists = {
-  categories: { presente: "Caixas para presente", docinhos: "Docinhos" },
+  categories: {
+    presente: { id: "pcat_presente", name: "Caixas para presente" },
+    docinhos: { id: "pcat_docinhos", name: "Docinhos" },
+    // Mesmo nome sob outro pai: só o id separa as duas.
+    "kraft-presente": { id: "pcat_kraft_1", name: "Kraft" },
+    "kraft-docinhos": { id: "pcat_kraft_2", name: "Kraft" },
+  },
   labels: {
     material: { kraft: "Kraft", "papel-cartao": "Papel cartão" },
     color: { branco: "Branco", "branca-[ficticio]": "Branca [FICTÍCIO]" },
@@ -41,7 +47,13 @@ describe("buildSearchQueries", () => {
         filters: {},
         pagination: { skip: 0, take: 24, order: { created_at: "DESC" } },
         search_options: {
-          facets: ["category", "size", "material", "color", "window_type"].map(
+          facets: [
+            "category_ids",
+            "size",
+            "material",
+            "color",
+            "window_type",
+          ].map(
             facet
           ),
         },
@@ -62,7 +74,7 @@ describe("buildSearchQueries", () => {
       color: { $in: ["branco"] },
     })
     expect(main.search_options?.facets).toEqual(
-      ["category", "size", "window_type"].map(facet)
+      ["category_ids", "size", "window_type"].map(facet)
     )
     expect(material).toEqual({
       entity: "product",
@@ -110,14 +122,14 @@ describe("buildSearchQueries", () => {
     expect(main.search_options).not.toHaveProperty("typo_tolerance")
   })
 
-  it("filtra categoria pelo nome e medida pela chave", () => {
+  it("filtra categoria pelo id e medida pela chave", () => {
     const [main] = buildSearchQueries(
       { ...EMPTY, categoria: ["presente", "docinhos"], medida: ["8x8x3"] },
       LISTS
     )
 
     expect(main.filters).toEqual({
-      category: { $in: ["Caixas para presente", "Docinhos"] },
+      category_ids: { $in: ["pcat_presente", "pcat_docinhos"] },
       size: { $in: ["8x8x3"] },
     })
   })
@@ -149,13 +161,13 @@ describe("buildSearchQueries", () => {
   it("fixa a categoria da página em todas as consultas", () => {
     const queries = buildSearchQueries(
       { ...EMPTY, categoria: ["docinhos"] },
-      { ...LISTS, categoryName: "Caixas para presente" }
+      { ...LISTS, categoryId: "pcat_presente" }
     )
 
-    const fixed = { category: { $in: ["Caixas para presente"] } }
+    const fixed = { category_ids: { $in: ["pcat_presente"] } }
     expect(queries[0].filters).toEqual({
       $and: [fixed],
-      category: { $in: ["Docinhos"] },
+      category_ids: { $in: ["pcat_docinhos"] },
     })
     expect(queries[1].filters).toEqual({ $and: [fixed] })
   })
@@ -163,10 +175,12 @@ describe("buildSearchQueries", () => {
 
 describe("facetOptions", () => {
   const facets: SearchFacets = {
-    category: [
-      { value: "Docinhos", count: 2 },
-      { value: "Caixas para presente", count: 5 },
-      { value: "Categoria fora da lista", count: 1 },
+    category_ids: [
+      { value: "pcat_docinhos", count: 2 },
+      { value: "pcat_presente", count: 5 },
+      { value: "pcat_fora_da_lista", count: 1 },
+      { value: "pcat_kraft_1", count: 3 },
+      { value: "pcat_kraft_2", count: 4 },
     ],
     size: [
       { value: "15.5x12x4", count: 1 },
@@ -211,10 +225,10 @@ describe("facetOptions", () => {
     ])
   })
 
-  it("troca o nome da categoria pelo slug da loja", () => {
+  it("troca o id da categoria pelo slug e pelo nome da loja", () => {
     const options = facetOptions(facets, { ...EMPTY, categoria: ["docinhos"] }, LISTS)
 
-    expect(options.category).toEqual([
+    expect(options.category_ids).toEqual([
       {
         value: "presente",
         label: "Caixas para presente",
@@ -222,6 +236,25 @@ describe("facetOptions", () => {
         selected: false,
       },
       { value: "docinhos", label: "Docinhos", count: 2, selected: true },
+      { value: "kraft-presente", label: "Kraft", count: 3, selected: false },
+      { value: "kraft-docinhos", label: "Kraft", count: 4, selected: false },
+    ])
+  })
+
+  it("separa categorias de mesmo nome pelo id", () => {
+    const [main] = buildSearchQueries(
+      { ...EMPTY, categoria: ["kraft-docinhos"] },
+      LISTS
+    )
+    expect(main.filters).toEqual({ category_ids: { $in: ["pcat_kraft_2"] } })
+
+    const options = facetOptions(
+      { ...facets, category_ids: [] },
+      { ...EMPTY, categoria: ["kraft-docinhos"] },
+      LISTS
+    )
+    expect(options.category_ids).toEqual([
+      { value: "kraft-docinhos", label: "Kraft", count: 0, selected: true },
     ])
   })
 
