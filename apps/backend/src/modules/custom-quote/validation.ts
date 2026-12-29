@@ -16,17 +16,27 @@ export const QUOTE_STATUSES = [
 
 export const QUOTE_QUANTITY_MAX = 1_000_000
 
+/** O formulário da loja manda "" nos campos deixados em branco. */
+const optionalBlank = <T extends z.ZodType>(schema: T) =>
+  z
+    .preprocess(
+      (value) =>
+        typeof value === "string" && !value.trim() ? undefined : value,
+      schema.optional()
+    )
+    .optional()
+
 export const customQuoteInputSchema = z.strictObject({
   name: z.string().trim().min(1).max(120),
   phone: z.string().trim().min(8).max(30),
   email: z.email().max(254),
-  company: z.string().trim().max(120).optional(),
-  purpose: z.enum(QUOTE_PURPOSES).optional(),
-  approx_measure: z.string().trim().max(60).optional(),
+  company: optionalBlank(z.string().trim().max(120)),
+  purpose: optionalBlank(z.enum(QUOTE_PURPOSES)),
+  approx_measure: optionalBlank(z.string().trim().max(60)),
   quantity: z.number().int().min(1).max(QUOTE_QUANTITY_MAX),
   with_brand: z.boolean().optional(),
-  desired_date: z.iso.date().optional(),
-  message: z.string().trim().max(2000).optional(),
+  desired_date: optionalBlank(z.iso.date()),
+  message: optionalBlank(z.string().trim().max(2000)),
   // Honeypot: campo escondido no formulário, que só um robô preenche.
   website: z.string().optional(),
 })

@@ -80,6 +80,25 @@ medusaIntegrationTestRunner({
         })
       })
 
+      it("grava como null os opcionais enviados em branco", async () => {
+        const res = await send({
+          ...quote,
+          company: "",
+          purpose: "",
+          approx_measure: "  ",
+          desired_date: "",
+          message: "",
+        })
+        expect(res.status).toBe(201)
+        expect((await list()).custom_quotes[0]).toMatchObject({
+          company: null,
+          purpose: null,
+          approx_measure: null,
+          desired_date: null,
+          message: null,
+        })
+      })
+
       it("finge sucesso e não grava quando o honeypot vem preenchido", async () => {
         const res = await send({ ...quote, website: "http://spam.example" })
         expect(res.status).toBe(201)

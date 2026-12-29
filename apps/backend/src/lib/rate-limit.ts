@@ -1,4 +1,7 @@
+import { logger } from "@medusajs/framework/logger"
+import { MedusaError } from "@medusajs/framework/utils"
 import Redis from "ioredis"
+import { validateEnv } from "./config/env"
 
 type Options = { limit: number; windowSeconds: number }
 
@@ -6,7 +9,31 @@ const memory = new Map<string, { count: number; expiresAt: number }>()
 /** Acima disso, as janelas vencidas são varridas antes de contar. */
 const MEMORY_SWEEP_SIZE = 10_000
 
+/** Intervalo mínimo entre dois avisos de erro de conexão. */
+const CONNECTION_WARNING_INTERVAL_MS = 60_000
+
 let redis: Redis | undefined
+let lastConnectionWarning: number | undefined
+
+function connect(url: string) {
+  const client = new Redis(url, {
+    maxRetriesPerRequest: 1,
+    // Um Redis que não responde não pode segurar o envio.
+    commandTimeout: 2000,
+  })
+  // Sem um ouvinte, o ioredis imprime cada falha como evento não tratado.
+  client.on("error", (error: Error) => {
+    const now = Date.now()
+    if (
+      lastConnectionWarning === undefined ||
+      now - lastConnectionWarning >= CONNECTION_WARNING_INTERVAL_MS
+    ) {
+      lastConnectionWarning = now
+      logger.warn(`Limite de envios: erro no Redis: ${error.message}`)
+    }
+  })
+  return client
+}
 
 function countInMemory(key: string, windowSeconds: number) {
   const now = Date.now()
@@ -26,33 +53,49 @@ function countInMemory(key: string, windowSeconds: number) {
 }
 
 async function countInRedis(url: string, key: string, windowSeconds: number) {
-  redis ??= new Redis(url, { maxRetriesPerRequest: 1 })
-  // NX: a janela conta do primeiro envio. Na mesma transação do INCR, a chave
-  // nunca fica sem expiração.
+  redis ??= connect(url)
+  // SET NX cria a chave já com prazo e o INCR não mexe nele: a janela conta do
+  // primeiro envio. Na mesma transação, a chave nunca fica sem expiração. Não
+  // usa EXPIRE NX, que só existe a partir do Redis 7.
   const results = await redis
     .multi()
+    .set(key, 0, "EX", windowSeconds, "NX")
     .incr(key)
-    .expire(key, windowSeconds, "NX")
     .exec()
-  const [error, count] = results![0]
-  if (error) {
-    throw error
+  if (!results) {
+    throw new MedusaError(
+      MedusaError.Types.UNEXPECTED_STATE,
+      "transação abortada"
+    )
   }
-  return count as number
+  const failed = results.find(([error]) => error)
+  if (failed) {
+    throw failed[0]
+  }
+  return results[1][1] as number
 }
 
 /**
  * Conta um uso de `key` e devolve `true` quando ele passa do limite da janela.
  * Usa o Redis quando há `REDIS_URL` e a memória do processo quando não há (dev
- * e testes).
+ * e testes). Se o Redis falhar, libera o uso: perder um pedido custa mais que
+ * deixar passar spam.
  */
 export async function hitRateLimit(
   key: string,
   { limit, windowSeconds }: Options
 ): Promise<boolean> {
-  const url = process.env.REDIS_URL?.trim()
-  const count = url
-    ? await countInRedis(url, key, windowSeconds)
-    : countInMemory(key, windowSeconds)
-  return count > limit
+  const { redisUrl } = validateEnv(process.env)
+  if (!redisUrl) {
+    return countInMemory(key, windowSeconds) > limit
+  }
+  try {
+    return (await countInRedis(redisUrl, key, windowSeconds)) > limit
+  } catch (error) {
+    // Sem a chave nem o IP no log.
+    logger.warn(
+      `Limite de envios ignorado por erro no Redis: ${(error as Error).message}`
+    )
+    return false
+  }
 }
