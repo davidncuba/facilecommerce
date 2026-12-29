@@ -5,6 +5,9 @@ import { StoreTokens } from "../tokens/schema"
 const tokensDir = new URL("../tokens/", import.meta.url)
 const themesDir = new URL("../src/themes/", import.meta.url)
 
+/** Escalas que src/styles/base.css já mapeia para utilitários do Tailwind. */
+export const BASE_SCALES: readonly string[] = ["green", "blue", "neutral"]
+
 const fontStack = (family: string) =>
   `"${family}", ui-sans-serif, system-ui, sans-serif`
 
@@ -26,11 +29,26 @@ export function renderTheme(tokens: StoreTokens): string {
     ["shadow-md", shadows.md],
   ]
 
+  // As escalas próprias da marca levam o mapeamento junto com o tema.
+  const ownScales = Object.entries(colors.scales).flatMap(([scale, steps]) =>
+    BASE_SCALES.includes(scale)
+      ? []
+      : Object.keys(steps).map((step) => `${scale}-${step}`)
+  )
+
   return [
     `/* Tema "${tokens.name}": gerado por build-themes — não editar. */`,
     ":root {",
     ...variables.map(([name, value]) => `  --${name}: ${value};`),
     "}",
+    ...(ownScales.length
+      ? [
+          "",
+          "@theme inline {",
+          ...ownScales.map((name) => `  --color-${name}: var(--${name});`),
+          "}",
+        ]
+      : []),
     "",
   ].join("\n")
 }

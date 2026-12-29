@@ -16,6 +16,17 @@ const scale = z.strictObject({
   950: hex,
 })
 
+type Scales = Record<string, z.infer<typeof scale>> & {
+  neutral: z.infer<typeof scale>
+}
+
+// Só a neutra é obrigatória; as demais têm o nome que a marca quiser. Record
+// (e não object) para manter a ordem do arquivo no CSS e no manual.
+const scales = z
+  .record(z.string().regex(/^[a-z]+$/), scale)
+  .refine((value) => "neutral" in value, "falta a escala neutral")
+  .transform((value) => value as Scales)
+
 const semantic = z.strictObject({
   background: hex,
   foreground: hex,
@@ -55,7 +66,7 @@ export const StoreTokens = z.strictObject({
   // Vira o nome do arquivo em src/themes.
   name: z.string().regex(/^[a-z0-9-]+$/),
   colors: z.strictObject({
-    scales: z.strictObject({ green: scale, blue: scale, neutral: scale }),
+    scales,
     semantic,
   }),
   fonts: z.strictObject({ heading: fontFamily, body: fontFamily }),

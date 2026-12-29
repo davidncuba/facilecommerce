@@ -149,7 +149,7 @@ const ROLES: Record<keyof typeof semantic, string> = {
   "wholesale-muted": "Fundo suave de atacado",
 }
 
-const SCALE_NAMES = { green: "Verde", blue: "Azul", neutral: "Neutro (cinza frio)" }
+const SCALE_NAMES: Record<string, string> = { green: "Verde", blue: "Azul", neutral: "Neutro (cinza frio)" }
 
 export function Cores() {
   const linkOnSurface = comma(contrastRatio(semantic.ring, semantic.secondary))

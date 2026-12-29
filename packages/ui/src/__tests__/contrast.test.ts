@@ -1,9 +1,8 @@
 import { describe, expect, it } from "vitest"
 import { StoreTokens } from "../../tokens/schema"
+import makecub from "../../tokens/makecub.json"
 import yespack from "../../tokens/yespack.json"
 import { contrastRatio } from "../lib/contrast"
-
-const { colors, contrastPairs } = StoreTokens.parse(yespack)
 
 describe("contrastRatio", () => {
   it("segue a fórmula de luminância relativa da WCAG 2.x", () => {
@@ -14,7 +13,9 @@ describe("contrastRatio", () => {
   })
 })
 
-describe("contraste dos tokens da Yespack", () => {
+describe.each([yespack, makecub])("contraste dos tokens: $name", (json) => {
+  const { colors, contrastPairs } = StoreTokens.parse(json)
+
   it.each(contrastPairs)("$fg sobre $bg ($kind)", ({ fg, bg, kind }) => {
     const minimum = kind === "text" ? 4.5 : 3
 
