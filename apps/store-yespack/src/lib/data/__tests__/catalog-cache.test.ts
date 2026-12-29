@@ -15,11 +15,7 @@ vi.mock("../regions", () => ({
 }))
 
 import { getCategoryByHandle, listCategories } from "../categories"
-import {
-  getCollectionByHandle,
-  listCollections,
-  retrieveCollection,
-} from "../collections"
+import { getCollectionByHandle } from "../collections"
 import { listProducts } from "../products"
 
 const lastNext = () => fetch.mock.calls.at(-1)?.[1]?.next
@@ -31,7 +27,6 @@ describe("cache do catálogo", () => {
       products: [],
       count: 0,
       collections: [],
-      collection: {},
       product_categories: [],
     })
   })
@@ -49,8 +44,6 @@ describe("cache do catálogo", () => {
       () => getCollectionByHandle("destaque"),
       "collections",
     ],
-    ["listCollections", () => listCollections(), "collections"],
-    ["retrieveCollection", () => retrieveCollection("pcol_1"), "collections"],
   ])("%s revalida em 300 s e mantém a tag", async (_, call, tag) => {
     await call()
 

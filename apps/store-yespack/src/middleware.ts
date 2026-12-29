@@ -1,35 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 
 import { legacyRedirect } from "@lib/yespack/redirects"
-import { STORE_COUNTRY } from "@lib/yespack/region-constants"
-
-// Rotas do starter que continuam com país na URL até a Fase 3 (pedido e
-// conta). O checkout novo é `/checkout`, sem país.
-const COUNTRY_SECTIONS = new Set(["order", "account"])
-
-const COUNTRY = /^[a-z]{2}$/i
-
-/**
- * Caminho com o país da loja para as rotas que ainda precisam dele, ou `null`
- * se o caminho já está certo ou não é uma dessas rotas.
- */
-function withStoreCountry(pathname: string): string | null {
-  const [first = "", second = ""] = pathname.split("/").filter(Boolean)
-
-  if (COUNTRY_SECTIONS.has(first)) {
-    return `/${STORE_COUNTRY}${pathname}`
-  }
-
-  if (
-    COUNTRY.test(first) &&
-    first !== STORE_COUNTRY &&
-    COUNTRY_SECTIONS.has(second)
-  ) {
-    return `/${STORE_COUNTRY}${pathname.slice(first.length + 1)}`
-  }
-
-  return null
-}
 
 export async function middleware(request: NextRequest) {
   const { pathname, search } = request.nextUrl
@@ -43,15 +14,6 @@ export async function middleware(request: NextRequest) {
 
   if (legacy) {
     return NextResponse.redirect(new URL(legacy, request.url), 308)
-  }
-
-  const countryPath = withStoreCountry(pathname)
-
-  if (countryPath) {
-    return NextResponse.redirect(
-      new URL(`${countryPath}${search}`, request.url),
-      307
-    )
   }
 
   const response = NextResponse.next()

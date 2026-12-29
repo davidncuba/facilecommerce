@@ -25,16 +25,24 @@ describe("legacyRedirect", () => {
     ["/br/returns", "/politicas/trocas"],
     ["/br/shipping", "/politicas/entregas"],
     ["/br/contact", "/sobre"],
+    ["/br/checkout", "/checkout"],
+    ["/br/checkout?step=address", "/checkout"],
+    ["/dk/checkout?step=payment", "/checkout"],
+    ["/br/order/order_1/confirmed", "/pedido/order_1/confirmado"],
+    ["/order/order_1/confirmed", "/pedido/order_1/confirmado"],
+    ["/br/account", "/"],
+    ["/br/account/orders", "/"],
+    ["/br/account/orders/details/order_1", "/"],
+    ["/account", "/"],
   ])("%s -> %s", (from, to) => {
     expect(legacyRedirect(from)).toBe(to)
   })
 
   it.each([
-    "/br/checkout",
-    "/br/checkout?step=address",
-    "/br/order/123/confirmed",
-    "/br/account",
-    "/br/account/orders",
+    "/checkout",
+    "/checkout?step=address",
+    "/pedido/order_1/confirmado",
+    "/br/order/order_1",
     "/br/cart/add",
     "/br/cart/resume/cart_123",
     "/cart/add",

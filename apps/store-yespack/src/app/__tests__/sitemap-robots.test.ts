@@ -61,11 +61,23 @@ describe("sitemap", () => {
 })
 
 describe("robots", () => {
-  it("bloqueia as páginas de busca", async () => {
+  const disallow = async () => {
     const rules = (await robots()).rules
 
-    expect(Array.isArray(rules) ? rules[0].disallow : rules.disallow).toContain(
-      "/produtos?*q="
-    )
+    return Array.isArray(rules) ? rules[0].disallow : rules.disallow
+  }
+
+  it("bloqueia as páginas de busca", async () => {
+    expect(await disallow()).toContain("/produtos?*q=")
+  })
+
+  it("bloqueia o checkout e o pedido, sem as rotas do starter", async () => {
+    const paths = await disallow()
+
+    expect(paths).toContain("/checkout")
+    expect(paths).toContain("/pedido/")
+    expect(paths).not.toContain("/*/checkout")
+    expect(paths).not.toContain("/*/account")
+    expect(paths).not.toContain("/*/order/")
   })
 })

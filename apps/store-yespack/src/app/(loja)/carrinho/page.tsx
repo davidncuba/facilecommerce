@@ -1,6 +1,7 @@
 import { Metadata } from "next"
 import Link from "next/link"
 
+import { Alert, AlertDescription } from "@facilecommerce/ui/components/alert"
 import { Button } from "@facilecommerce/ui/components/button"
 import type { WholesaleTier } from "@facilecommerce/ui/lib/wholesale"
 import { retrieveCart } from "@lib/data/cart"
@@ -24,6 +25,31 @@ export const metadata: Metadata = {
 
 // O carrinho é de cada visitante (cookie): nunca pré-renderizar.
 export const dynamic = "force-dynamic"
+
+type Props = {
+  searchParams: Promise<Record<string, string | string[] | undefined>>
+}
+
+// Quem volta de um pagamento ou de um pedido que não deu certo chega com
+// `?error=`. Só estes valores mostram aviso; qualquer outro é ignorado.
+const CART_ERRORS = new Map([
+  ["payment_failed", "Não foi possível concluir o pagamento. Tente de novo."],
+  ["order_failed", "Não foi possível criar o pedido. Tente de novo."],
+])
+
+function CartError({ code }: { code: string | string[] | undefined }) {
+  const message = typeof code === "string" ? CART_ERRORS.get(code) : undefined
+
+  if (!message) {
+    return null
+  }
+
+  return (
+    <Alert variant="destructive">
+      <AlertDescription>{message}</AlertDescription>
+    </Alert>
+  )
+}
 
 const unique = (values: (string | null | undefined)[]) => [
   ...new Set(values.filter((value): value is string => Boolean(value))),
@@ -62,10 +88,11 @@ const loadBasePrices = (productIds: string[]) =>
       return new Map<string, number | null>()
     })
 
-function EmptyCart() {
+function EmptyCart({ error }: { error: string | string[] | undefined }) {
   return (
     <div className="content-container flex flex-col items-start gap-4 py-10">
       <h1 className="font-heading text-2xl font-bold">Carrinho</h1>
+      <CartError code={error} />
       <p className="text-muted-foreground">Seu carrinho está vazio.</p>
       <Button asChild>
         <Link href="/produtos">Ver produtos</Link>
@@ -74,7 +101,8 @@ function EmptyCart() {
   )
 }
 
-export default async function Carrinho() {
+export default async function Carrinho(props: Props) {
+  const { error } = await props.searchParams
   // `retrieveCart` devolve `null` sem carrinho e também quando a leitura falha.
   const cart = await retrieveCart()
   const items = [...(cart?.items ?? [])].sort(
@@ -84,7 +112,7 @@ export default async function Carrinho() {
   )
 
   if (!cart || items.length === 0) {
-    return <EmptyCart />
+    return <EmptyCart error={error} />
   }
 
   const productIds = unique(items.map((item) => item.product_id))
@@ -135,6 +163,7 @@ export default async function Carrinho() {
   return (
     <div className="content-container flex flex-col gap-6 py-6 lg:py-10">
       <h1 className="font-heading text-2xl font-bold">Carrinho</h1>
+      <CartError code={error} />
       <div className="grid gap-8 lg:grid-cols-[1fr_22rem] lg:items-start">
         <ul className="flex flex-col">
           {lines.map((line) => (

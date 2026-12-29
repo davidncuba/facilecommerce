@@ -14,15 +14,23 @@ describe("middleware", () => {
     expect(response.headers.get("location")).toBeNull()
   })
 
-  it("pedido e conta do starter ainda ganham o país", async () => {
+  it("pedido e conta do starter vão para as rotas novas (308)", async () => {
     for (const [path, to] of [
-      ["/order/order_1/confirmed", "/br/order/order_1/confirmed"],
-      ["/account", "/br/account"],
+      ["/br/order/order_1/confirmed", "/pedido/order_1/confirmado"],
+      ["/order/order_1/confirmed", "/pedido/order_1/confirmado"],
+      ["/br/account", "/"],
+      ["/br/account/orders", "/"],
     ]) {
       const response = await run(path)
 
-      expect(response.status).toBe(307)
+      expect(response.status).toBe(308)
       expect(new URL(response.headers.get("location") ?? "").pathname).toBe(to)
     }
+  })
+
+  it("não põe mais o país nas rotas do starter", async () => {
+    const response = await run("/order/order_1/transfer/tok")
+
+    expect(response.headers.get("location")).toBeNull()
   })
 })

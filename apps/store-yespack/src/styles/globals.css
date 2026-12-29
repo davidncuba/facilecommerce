@@ -6,16 +6,12 @@
 @import "@facilecommerce/ui/styles/base.css";
 @import "@facilecommerce/ui/themes/yespack.css";
 
-/* Config legada (Tailwind 3 + @medusajs/ui-preset) das telas do starter. */
-@config "../../tailwind.config.js";
-
 @source "../app";
 @source "../lib";
 @source "../modules";
 
 @layer base {
-  /* O ui-preset do Medusa pinta toda borda com --border-base; "html *" vence
-     o "*" dele e usa a borda do tema. */
+  /* Toda borda usa a cor do tema (o padrão do Tailwind é a cor do texto). */
   html *,
   html ::before,
   html ::after {
@@ -82,56 +78,4 @@
 
 @utility content-container {
   @apply mx-auto w-full max-w-[1440px] px-4 sm:px-6;
-}
-
-@utility text-xsmall-regular {
-  @apply text-[10px] leading-4 font-normal;
-}
-
-@utility text-small-regular {
-  @apply text-xs leading-5 font-normal;
-}
-
-@utility text-small-semi {
-  @apply text-xs leading-5 font-semibold;
-}
-
-@utility text-base-regular {
-  @apply text-sm leading-6 font-normal;
-}
-
-@utility text-base-semi {
-  @apply text-sm leading-6 font-semibold;
-}
-
-@utility text-large-regular {
-  @apply text-base leading-6 font-normal;
-}
-
-@utility text-large-semi {
-  @apply text-base leading-6 font-semibold;
-}
-
-@utility text-xl-regular {
-  @apply text-2xl leading-[36px] font-normal;
-}
-
-@utility text-xl-semi {
-  @apply text-2xl leading-[36px] font-semibold;
-}
-
-@utility text-2xl-regular {
-  @apply text-[30px] leading-[48px] font-normal;
-}
-
-@utility text-2xl-semi {
-  @apply text-[30px] leading-[48px] font-semibold;
-}
-
-@utility text-3xl-regular {
-  @apply text-[32px] leading-[44px] font-normal;
-}
-
-@utility text-3xl-semi {
-  @apply text-[32px] leading-[44px] font-semibold;
 }
