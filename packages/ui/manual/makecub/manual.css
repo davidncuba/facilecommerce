@@ -1,0 +1,30 @@
+/*
+ * CSS do manual: a base compartilhada e o tema, sem layer, como na loja.
+ * A detecção automática parte desta pasta, para as classes de uma marca não
+ * entrarem no manual da outra; os componentes vêm do @source da base.
+ */
+@import "../../src/styles/base.css";
+@import "../../src/themes/makecub.css";
+
+@source "../shared";
+
+@layer base {
+  * {
+    border-color: var(--border);
+  }
+
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    @apply bg-background font-sans text-foreground antialiased;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    @apply font-heading;
+  }
+}

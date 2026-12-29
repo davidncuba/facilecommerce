@@ -1,6 +1,6 @@
 import { contrastRatio } from "@facilecommerce/ui/lib/contrast"
-import { Badge } from "@facilecommerce/ui/components/badge"
-import { Block, logo, Section, SLOGAN, Table, tokens } from "./shared"
+import { ContrastTable, Scales, TokenTable } from "../shared/colour-tables"
+import { Block, logo, Section, SLOGAN, tokens } from "./shared"
 
 const { semantic, scales } = tokens.colors
 const comma = (value: number) => value.toFixed(2).replace(".", ",")
@@ -164,37 +164,15 @@ export function Cores() {
         title="Escalas"
         note="O logo mantém o tom original (500). Componentes usam o tom da escala que der contraste."
       >
-        {(Object.keys(scales) as (keyof typeof scales)[]).map((name) => (
-          <div key={name} className="flex flex-col gap-2">
-            <h4 className="text-sm font-bold">{SCALE_NAMES[name]}</h4>
-            <div className="grid grid-cols-3 gap-2 sm:grid-cols-6 lg:grid-cols-11">
-              {Object.entries(scales[name]).map(([step, hex]) => (
-                <div key={step} className="overflow-hidden rounded-md border border-border">
-                  <div className="h-12" style={{ backgroundColor: hex }} />
-                  <div className="flex flex-col px-2 py-1 text-xs">
-                    <span className="font-medium">{step}</span>
-                    <code className="text-muted-foreground">{hex}</code>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        ))}
+        <Scales scales={scales} names={SCALE_NAMES} />
       </Block>
 
       <Block title="Tokens semânticos" note="O que o código usa. Cada token é uma variável CSS do tema.">
-        <Table head={["Cor", "Token", "Hex", "Papel"]}>
-          {(Object.keys(semantic) as (keyof typeof semantic)[]).map((name) => (
-            <tr key={name}>
-              <td>
-                <div className="size-8 rounded-md border border-border" style={{ backgroundColor: semantic[name] }} />
-              </td>
-              <td><code>--{name}</code></td>
-              <td><code>{semantic[name]}</code></td>
-              <td>{ROLES[name]}</td>
-            </tr>
-          ))}
-        </Table>
+        <TokenTable
+          head={["Cor", "Token", "Hex", "Papel"]}
+          semantic={semantic}
+          roles={ROLES}
+        />
       </Block>
 
       <div className="max-w-2xl rounded-lg border border-warning px-4 py-3 text-sm">
@@ -208,10 +186,10 @@ export function Cores() {
 }
 
 const KINDS = {
-  text: ["Texto", 4.5],
-  large: ["Texto grande", 3],
-  graphic: ["Elemento gráfico", 3],
-} as const
+  text: "Texto",
+  large: "Texto grande",
+  graphic: "Elemento gráfico",
+}
 
 export function Contraste() {
   return (
@@ -220,36 +198,13 @@ export function Contraste() {
       title="Contraste"
       lead="Mínimo WCAG AA: texto 4,5:1; texto grande (24px ou mais, ou 18,66px em negrito) e elementos gráficos 3:1. Razões calculadas a partir dos tokens."
     >
-      <Table head={["Amostra", "Frente / fundo", "Uso", "Razão", "Mínimo", "Resultado"]}>
-        {tokens.contrastPairs.map(({ fg, bg, kind }) => {
-          const ratio = contrastRatio(semantic[fg], semantic[bg])
-          const [label, minimum] = KINDS[kind]
-
-          return (
-            <tr key={`${fg}/${bg}/${kind}`} data-pair={`${fg}/${bg}/${kind}`}>
-              <td>
-                <span
-                  className="inline-flex rounded-sm border border-border px-2 py-1 font-bold"
-                  style={{ color: semantic[fg], backgroundColor: semantic[bg] }}
-                >
-                  {kind === "graphic" ? "■" : "Aa"}
-                </span>
-              </td>
-              <td><code>{fg}</code> / <code>{bg}</code></td>
-              <td>{label}</td>
-              <td className="tabular-nums">{comma(ratio)}:1</td>
-              <td className="tabular-nums">{comma(minimum)}:1</td>
-              <td>
-                {ratio >= minimum ? (
-                  <Badge variant="success">Passa</Badge>
-                ) : (
-                  <Badge variant="destructive">Falha</Badge>
-                )}
-              </td>
-            </tr>
-          )
-        })}
-      </Table>
+      <ContrastTable
+        head={["Amostra", "Frente / fundo", "Uso", "Razão", "Mínimo", "Resultado"]}
+        tokens={tokens}
+        kinds={KINDS}
+        results={["Passa", "Falha"]}
+        decimal=","
+      />
     </Section>
   )
 }

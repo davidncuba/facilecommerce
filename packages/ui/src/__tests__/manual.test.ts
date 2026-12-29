@@ -2,28 +2,39 @@ import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
 import { renderBody } from "../../scripts/build-manual"
 import { StoreTokens } from "../../tokens/schema"
+import makecub from "../../tokens/makecub.json"
 import yespack from "../../tokens/yespack.json"
 import { contrastRatio } from "../lib/contrast"
 
 const repoFile = (path: string) =>
   readFileSync(new URL(`../../../../${path}`, import.meta.url), "utf8")
 
-const { colors, contrastPairs } = StoreTokens.parse(yespack)
-const html = repoFile("docs/brand/yespack/manual.html")
+const manuals = [
+  {
+    brand: "yespack",
+    json: yespack,
+    decimal: ",",
+    sections: [
+      "logo", "cores", "contraste", "tipografia", "espacamento", "componentes",
+      "atacado", "fotos", "tom-de-voz", "exemplo",
+    ],
+  },
+  {
+    brand: "makecub",
+    json: makecub,
+    decimal: ".",
+    sections: [
+      "logo", "colours", "contrast", "typography", "spacing", "icons",
+      "components", "bulk-pricing", "photography", "tone-of-voice", "example",
+    ],
+  },
+] as const
 
-describe("manual da marca", () => {
-  it.each([
-    "logo",
-    "cores",
-    "contraste",
-    "tipografia",
-    "espacamento",
-    "componentes",
-    "atacado",
-    "fotos",
-    "tom-de-voz",
-    "exemplo",
-  ])("tem a seção %s", (id) => {
+describe.each(manuals)("manual da marca $brand", ({ brand, json, decimal, sections }) => {
+  const { colors, contrastPairs, fonts } = StoreTokens.parse(json)
+  const html = repoFile(`docs/brand/${brand}/manual.html`)
+
+  it.each(sections)("tem a seção %s", (id) => {
     expect(html).toContain(`<section id="${id}"`)
   })
 
@@ -41,8 +52,8 @@ describe("manual da marca", () => {
     expect(html).not.toMatch(/@import/)
   })
 
-  it("embute Archivo e Inter", () => {
-    for (const family of ["Archivo", "Inter"]) {
+  it("embute as fontes da marca", () => {
+    for (const family of Object.values(fonts)) {
       expect(html).toContain(
         `@font-face{font-family:"${family}";src:url(data:font/woff2;base64,`
       )
@@ -56,12 +67,13 @@ describe("manual da marca", () => {
         new RegExp(`<tr data-pair="${fg}/${bg}/${kind}">.*?</tr>`)
       )?.[0]
 
-      expect(row).toContain(`>${ratio.toFixed(2).replace(".", ",")}:1<`)
+      expect(row).toContain(`>${ratio.toFixed(2).replace(".", decimal)}:1<`)
     }
   })
 
   it("está sincronizado com as seções e os componentes", () => {
-    expect(html).toContain(renderBody())
+    // toBe evita que o vitest imprima o manual inteiro numa falha
+    expect(html.includes(renderBody(brand))).toBe(true)
   })
 
   it("o README não cita cor fora dos tokens", () => {
@@ -71,11 +83,29 @@ describe("manual da marca", () => {
         ...Object.values(colors.scales).flatMap((s) => Object.values(s)),
       ].map((hex) => hex.toUpperCase())
     )
-    const cited = repoFile("docs/brand/yespack/README.md").match(/#[0-9a-f]{6}\b/gi)
+    const cited = repoFile(`docs/brand/${brand}/README.md`).match(/#[0-9a-f]{6}\b/gi)
 
     expect(cited?.length).toBeGreaterThan(0)
     for (const hex of cited!) {
       expect(known).toContain(hex.toUpperCase())
     }
+  })
+})
+
+describe("idioma do manual da MakeCub", () => {
+  it("está em inglês britânico, sem português nem a outra marca", () => {
+    const body = renderBody("makecub").replace(/data:[^"]+/g, "")
+
+    expect(repoFile("docs/brand/makecub/manual.html")).toContain('<html lang="en-GB">')
+    expect(
+      body.match(/[ãõçáéíóúâêô]|Atacado|FICTÍCIO|Yespack|caixa|Quantidade|R\$/gi)
+    ).toBeNull()
+    expect(body).toContain("[SAMPLE]")
+  })
+
+  it("explica que nomes diferentes não somam no desconto", () => {
+    expect(renderBody("makecub")).toContain(
+      "Bulk prices apply to identical items. Different names or designs are counted separately."
+    )
   })
 })
