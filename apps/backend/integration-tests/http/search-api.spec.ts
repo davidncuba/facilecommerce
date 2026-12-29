@@ -53,24 +53,34 @@ medusaIntegrationTestRunner({
         })
       })
 
-      // A tolerância a erro de digitação é ligada por consulta: o índice só a
-      // permite (`settings.typo_tolerance`), o provider postgres exige o pedido.
-      const titles = async (q: string): Promise<string[]> => {
+      // Só texto completo, salvo quando `typo` liga a tolerância a erro: com ela o
+      // provider também aceita semelhança de trigramas, que acharia tudo sozinha.
+      const titles = async (q: string, typo = false): Promise<string[]> => {
         const res = await api.post(
           "/store/search",
-          { entity: "product", filters: { q }, search_options: { typo_tolerance: true } },
+          {
+            entity: "product",
+            filters: { q },
+            ...(typo ? { search_options: { typo_tolerance: true } } : {}),
+          },
           store
         )
-        return res.data.results[0].hits.map((hit: { document: { title: string } }) => hit.document.title).sort()
+        return res.data.results[0].hits
+          .map((hit: { document: { title: string } }) => hit.document.title)
+          .sort()
       }
 
-      it("acha por plural, frase, erro de digitação e acento", async () => {
+      it("acha por plural, frase, stopword, acento e erro de digitação", async () => {
         await eventually(() => titles("caixas"), (found) =>
           expect(found).toEqual([BRIGADEIRO, OVO].sort())
         )
         expect(await titles("ovo de colher")).toEqual([OVO])
-        expect(await titles("brigadero")).toEqual([BRIGADEIRO])
+        // "de" é stopword em português; em inglês entraria na consulta e falharia.
+        expect(await titles("caixa de brigadeiro")).toEqual([BRIGADEIRO])
+        // O unaccent da configuração casa "colhér" com "Colher".
         expect(await titles("colhér")).toEqual([OVO])
+        expect(await titles("brigadero")).toEqual([])
+        expect(await titles("brigadero", true)).toEqual([BRIGADEIRO])
       })
     })
   },
