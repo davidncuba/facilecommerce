@@ -31,7 +31,12 @@ import {
   checkAttributeOptions,
   loadOptionsWithValues,
 } from '../lib/product-specs/load'
-import { MedusaError } from '@medusajs/framework/utils'
+import {
+  ContainerRegistrationKeys,
+  MedusaError,
+  Modules,
+} from '@medusajs/framework/utils'
+import type { IProductModuleService } from '@medusajs/framework/types'
 
 // Responde direto: o tratador de erros do Medusa troca a mensagem dos erros
 // CONFLICT (409) por um texto padrão.
@@ -52,9 +57,11 @@ function requireWholesale(
 
 type CheckedOption = {
   title: string
-  // `id` é o caminho do valor no corpo, ou o id de um valor já gravado.
+  // `id` é `body:<caminho>` para um valor do corpo, ou o id de um valor gravado.
   values: { id: string; value: string }[]
 }
+
+const BODY = 'body:'
 
 const optionsById = async (req: MedusaRequest, ids: string[]) =>
   new Map(
@@ -72,10 +79,11 @@ const setAtPath = (target: unknown, path: string, value: string) => {
 
 /**
  * Confere as opções Cor/Visor de um pedido que não passa pelos hooks de
- * `workflows/hooks/validate-attribute-options.ts`. Valores do corpo que só
- * diferem do rótulo da lista são trocados no corpo (os dois, cru e validado,
- * pois a ordem em relação à validação do core não é garantida). Valores já
- * gravados só são conferidos: trocá-los aqui escaparia da compensação.
+ * `workflows/hooks/validate-attribute-options.ts`. Um valor que só difere do
+ * rótulo da lista é trocado pelo rótulo: no corpo (cru e validado, pois a
+ * ordem em relação à validação do core não é garantida) ou, se já gravado,
+ * pelo módulo Product. Essa troca não é desfeita se o pedido falhar depois, o
+ * que só deixa o valor com o rótulo certo.
  */
 async function enforceAttributeOptions(req: MedusaRequest, options: CheckedOption[]) {
   const result = await checkAttributeOptions(req.scope, options)
@@ -83,8 +91,14 @@ async function enforceAttributeOptions(req: MedusaRequest, options: CheckedOptio
     throw new MedusaError(MedusaError.Types.INVALID_DATA, result.message)
   }
   for (const { id, value } of result.renames) {
-    setAtPath(req.body, id, value)
-    setAtPath(req.validatedBody, id, value)
+    if (id.startsWith(BODY)) {
+      setAtPath(req.body, id.slice(BODY.length), value)
+      setAtPath(req.validatedBody, id.slice(BODY.length), value)
+    } else {
+      await req.scope
+        .resolve<IProductModuleService>(Modules.PRODUCT)
+        .updateProductOptionValues(id, { value })
+    }
   }
 }
 
@@ -101,7 +115,7 @@ async function checkOptionValueUpdate(
     const option = (await optionsById(req, [req.params.id])).get(req.params.id)
     if (isText(value) && option) {
       await enforceAttributeOptions(req, [
-        { title: option.title, values: [{ id: 'value', value }] },
+        { title: option.title, values: [{ id: `${BODY}value`, value }] },
       ])
     }
     next()
@@ -139,7 +153,7 @@ async function checkProductOptionsBatch(
         options.push({
           title: item.title,
           values: item.values.flatMap((value: unknown, j: number) =>
-            isText(value) ? [{ id: `add.${i}.values.${j}`, value }] : []
+            isText(value) ? [{ id: `${BODY}add.${i}.values.${j}`, value }] : []
           ),
         })
       }
@@ -166,7 +180,7 @@ async function checkProductOptionsBatch(
             ...option.values.filter((v) => linkedIds.includes(v.id)),
             ...item.add.flatMap((value: any, j: number) =>
               isText(value?.value)
-                ? [{ id: `update.${i}.add.${j}.value`, value: value.value }]
+                ? [{ id: `${BODY}update.${i}.add.${j}.value`, value: value.value }]
                 : []
             ),
           ],
@@ -190,6 +204,58 @@ async function checkProductOptionsBatch(
         }
       })
     }
+    next()
+  } catch (error) {
+    next(error)
+  }
+}
+
+/** Opções que `option_ids` liga ao produto e que ele ainda não tem. */
+async function newlyLinkedOptions(
+  req: MedusaRequest,
+  productId: string,
+  optionIds: unknown
+): Promise<CheckedOption[]> {
+  if (!Array.isArray(optionIds) || !optionIds.length) {
+    return []
+  }
+  const { data } = await req.scope.resolve(ContainerRegistrationKeys.QUERY).graph({
+    entity: 'product',
+    fields: ['options.id'],
+    filters: { id: productId },
+  })
+  const current = new Set((data[0]?.options ?? []).map((option: any) => option.id))
+  const added = optionIds.filter((id) => isText(id) && !current.has(id))
+  return loadOptionsWithValues(req.scope, added)
+}
+
+/**
+ * `POST /admin/products/:id` e as alterações de `POST /admin/products/batch`
+ * só mudam opções ligando outras (`option_ids`; o corpo não aceita `options`
+ * desde a 2.16). Confere só as opções novas no produto: uma edição qualquer
+ * de um produto com valor antigo fora da lista continua possível.
+ */
+async function checkProductOptionLinks(
+  req: MedusaRequest,
+  _res: MedusaResponse,
+  next: MedusaNextFunction
+) {
+  try {
+    const body = (req.body ?? {}) as Record<string, any>
+    // `/admin/products/:id` também casa com `/admin/products/batch`.
+    const single = req.params.id && req.params.id !== 'batch'
+    const updates: { id?: unknown; option_ids?: unknown }[] = single
+      ? [{ ...body, id: req.params.id }]
+      : Array.isArray(body.update)
+        ? body.update
+        : []
+    const options: CheckedOption[] = []
+    for (const update of updates) {
+      if (isText(update?.id)) {
+        options.push(...(await newlyLinkedOptions(req, update.id, update.option_ids)))
+      }
+    }
+    await enforceAttributeOptions(req, options)
     next()
   } catch (error) {
     next(error)
@@ -246,6 +312,16 @@ export default defineMiddlewares({
       method: ['POST'],
       matcher: '/admin/products/:id/options/batch',
       middlewares: [checkProductOptionsBatch],
+    },
+    {
+      method: ['POST'],
+      matcher: '/admin/products/batch',
+      middlewares: [checkProductOptionLinks],
+    },
+    {
+      method: ['POST'],
+      matcher: '/admin/products/:id',
+      middlewares: [checkProductOptionLinks],
     },
     {
       method: ['POST'],

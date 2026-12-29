@@ -12,7 +12,6 @@ import {
   createProductOptionsWorkflow,
   createProductsWorkflow,
   updateProductOptionsWorkflow,
-  updateProductsWorkflow,
 } from "@medusajs/medusa/core-flows"
 import {
   checkAttributeOptions,
@@ -24,6 +23,11 @@ import {
 // workflows entram neste arquivo. As rotas que não passam por eles
 // (`/admin/product-options/:id/values/:value_id` e
 // `/admin/products/:id/options/batch`) são conferidas em `api/middlewares.ts`.
+//
+// A alteração de produto (`updateProductsWorkflow`) não tem hook aqui: ele só
+// recebe os produtos gravados, e recusaria qualquer edição de um produto com
+// valor antigo fora da lista. `api/middlewares.ts` confere só as opções que o
+// pedido liga (`option_ids`).
 
 type Rename = { id: string; value: string }
 
@@ -104,12 +108,6 @@ updateProductOptionsWorkflow.hooks.productOptionsUpdated(
 )
 
 createProductsWorkflow.hooks.productsCreated(
-  async ({ products }, { container }) =>
-    enforce(container, await loadProductOptions(container, idsOf(products))),
-  undoRenames
-)
-
-updateProductsWorkflow.hooks.productsUpdated(
   async ({ products }, { container }) =>
     enforce(container, await loadProductOptions(container, idsOf(products))),
   undoRenames

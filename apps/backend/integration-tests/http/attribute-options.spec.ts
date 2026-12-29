@@ -232,6 +232,53 @@ medusaIntegrationTestRunner({
       })
     })
 
+    describe("produto com valor antigo fora da lista", () => {
+      // Gravado direto pelo módulo, sem hooks nem middlewares.
+      const legacyProduct = async () => {
+        const products = getContainer().resolve(Modules.PRODUCT)
+        const [product] = await products.createProducts([
+          { title: "[FICTÍCIO] Antiga", options: [{ title: "Cor", values: ["Azul"] }] },
+        ])
+        const [bad, good] = await products.createProductOptions([
+          { title: "VISOR", values: ["Janela"] },
+          { title: "Visor", values: ["com visor"] },
+        ])
+        const cor = product.options[0]
+        expect(cor).toMatchObject({ title: "Cor" })
+        return { product, cor, bad, good }
+      }
+
+      it("aceita editar o produto sem mexer nas opções", async () => {
+        const { product } = await legacyProduct()
+        const res = await post(`/admin/products/${product.id}`, { title: "[FICTÍCIO] Nova" })
+        expect(res.status).toBe(200)
+        expect(res.data.product.title).toBe("[FICTÍCIO] Nova")
+      })
+
+      it("recusa ligar uma opção fora da lista e troca pelo rótulo a que está na lista", async () => {
+        const { product, cor, bad, good } = await legacyProduct()
+        const url = `/admin/products/${product.id}`
+        const janela = attributeOptionError("window_type", "Janela")
+
+        expectRefused(await post(url, { option_ids: [cor.id, bad.id] }), janela)
+        expectRefused(
+          await post("/admin/products/batch", {
+            update: [{ id: product.id, option_ids: [cor.id, bad.id] }],
+          }),
+          janela
+        )
+        expect((await productOptions(product.id)).map((o: any) => o.title)).toEqual(["Cor"])
+
+        const res = await post(url, { title: "[FICTÍCIO] Nova", option_ids: [cor.id, good.id] })
+        expect(res.status).toBe(200)
+        const options = await productOptions(product.id)
+        expect(options.map((o: any) => o.title)).toEqual(["Cor", "Visor"])
+        expect(options[1].values.map((v: any) => v.value)).toEqual(["Com visor"])
+        // O valor antigo da opção que já estava no produto não muda.
+        expect(options[0].values.map((v: any) => v.value)).toEqual(["Azul"])
+      })
+    })
+
     describe("ficha técnica da variante", () => {
       const variantColor = async (productId: string, variantId: string) =>
         (await get(`/admin/products/${productId}/specs`)).variants.find(
