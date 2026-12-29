@@ -5,16 +5,11 @@ import { STORE_COUNTRY } from "@lib/yespack/region-constants"
 import { HttpTypes } from "@medusajs/types"
 
 import { CARD_PRODUCT_FIELDS, loadCardData } from "./load-card-data"
+import { PAGE_SIZE } from "./page-number"
 import type { ProductCardData } from "./product-card-data"
 
-export const PAGE_SIZE = 24
-
-/** `?page=` válido (inteiro >= 1); qualquer outra coisa é a página 1. */
-export function parsePage(raw: string | string[] | undefined): number {
-  const value = Number(Array.isArray(raw) ? raw[0] : raw)
-
-  return Number.isSafeInteger(value) && value >= 1 ? value : 1
-}
+// Sem `server-only`, para a camada de busca e os componentes de cliente.
+export { PAGE_SIZE, parsePage } from "./page-number"
 
 export type CatalogPage = {
   items: ProductCardData[]
