@@ -95,9 +95,10 @@ async function limitMercadoPagoSync(
 
 /**
  * A Store API repassa o `data` da sessão ao provider. Para o Mercado Pago, o
- * comprador não escolhe a Order (`mp_order_id`, `adopt_token`) nem o carrinho
- * e o e-mail: eles vêm do carrinho ligado à coleção de pagamento. Sem isso,
- * uma Order paga poderia ser reaproveitada em outro carrinho.
+ * comprador não escolhe nada dele: `cart_id` e `email` vêm do carrinho ligado
+ * à coleção de pagamento, e o resto (`mp_order_id`, `adopt_token`,
+ * `session_id`...) é descartado. Sem isso, uma Order paga poderia ser
+ * reaproveitada em outro carrinho.
  */
 async function protectMercadoPagoSession(
   req: MedusaRequest,
@@ -130,12 +131,9 @@ async function protectMercadoPagoSession(
       email = cart?.email ?? undefined
     }
 
-    const sent =
-      body.data && typeof body.data === 'object' && !Array.isArray(body.data)
-        ? (body.data as Record<string, unknown>)
-        : {}
-    const { mp_order_id: _order, adopt_token: _token, ...rest } = sent
-    const data = { ...rest, cart_id: cartId, email }
+    // Lista branca: nada do `data` enviado chega ao provider. O core põe o
+    // próprio `session_id` (o id da sessão nova) depois deste middleware.
+    const data = { cart_id: cartId, email }
     // A ordem em relação à validação do core não é garantida: troca nos dois.
     body.data = data
     const validated = req.validatedBody as { data?: unknown } | undefined

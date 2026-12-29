@@ -80,7 +80,7 @@ describe("initiatePayment", () => {
         total_amount: "123.40",
         payer: { email: "a@b.com" },
       }),
-      "payses_1"
+      "cart_1:payses_1"
     )
     expect(result).toEqual({
       id: "ORD_NEW",
@@ -180,6 +180,36 @@ describe("status", () => {
       status,
       data: sessionData,
     })
+  })
+
+  it("does not authorize the paid order of another cart", async () => {
+    const { provider } = setup(approved({ external_reference: "cart_2" }))
+
+    await expect(
+      provider.authorizePayment({ data: sessionData })
+    ).rejects.toThrow("outro carrinho")
+    expect(await provider.getPaymentStatus({ data: sessionData })).toEqual({
+      status: "error",
+      data: sessionData,
+    })
+  })
+
+  it("does not authorize an order when the session has no cart", async () => {
+    const { provider } = setup(approved())
+    const data = { ...sessionData, cart_id: undefined }
+
+    await expect(provider.authorizePayment({ data })).rejects.toThrow()
+  })
+
+  it("keeps idempotency keys of different carts apart", async () => {
+    const { client, provider } = setup()
+
+    await provider.initiatePayment(initiate({ email: "a@b.com", cart_id: "cart_1" }))
+    await provider.initiatePayment(initiate({ email: "a@b.com", cart_id: "cart_2" }))
+
+    const [first, second] = client.createOrder.mock.calls.map((call) => call[1])
+    expect(first).toBe("cart_1:123.40")
+    expect(second).toBe("cart_2:123.40")
   })
 
   it("capturePayment does not call the client", async () => {
@@ -293,7 +323,7 @@ describe("updatePayment", () => {
     expect(client.cancelOrder).toHaveBeenCalledWith("ORD1", "cancel-ORD1")
     expect(client.createOrder).toHaveBeenCalledWith(
       expect.objectContaining({ total_amount: "200.00" }),
-      "ORD1-200.00"
+      "cart_1:ORD1-200.00"
     )
     expect(result.data).toMatchObject({
       mp_order_id: "ORD_NEW",

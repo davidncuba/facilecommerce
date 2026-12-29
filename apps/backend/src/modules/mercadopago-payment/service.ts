@@ -134,11 +134,15 @@ export default class MercadoPagoPaymentProviderService extends AbstractPaymentPr
       if (!email) {
         throw invalid("Mercado Pago: a sessão precisa de email")
       }
+      // A chave leva o carrinho: uma chave repetida devolve a Order existente,
+      // e ela nunca pode ser a de outro carrinho.
+      const key =
+        text(data?.session_id) ??
+        context?.idempotency_key ??
+        decimal(cents(amount))
       order = await this.createOrder_(
         { cartId, email, cents: cents(amount) },
-        text(data?.session_id) ??
-          context?.idempotency_key ??
-          `${cartId}-${decimal(cents(amount))}`
+        `${cartId}:${key}`
       )
     }
 
@@ -186,10 +190,19 @@ export default class MercadoPagoPaymentProviderService extends AbstractPaymentPr
     return { data: { ...data, ...created.data } }
   }
 
+  /** Uma Order de outro carrinho nunca autoriza a sessão. */
   async authorizePayment({
     data,
   }: AuthorizePaymentInput): Promise<AuthorizePaymentOutput> {
-    return await this.getPaymentStatus({ data })
+    const id = text(data?.mp_order_id)
+    if (!id) {
+      return { status: "pending", data }
+    }
+    const order = await this.client_.getOrder(id)
+    if (!this.ownedBy_(order, data)) {
+      throw notAllowed("Mercado Pago: a Order é de outro carrinho")
+    }
+    return { status: sessionStatusFor(order), data }
   }
 
   /**
@@ -203,7 +216,11 @@ export default class MercadoPagoPaymentProviderService extends AbstractPaymentPr
     if (!id) {
       return { status: "pending", data }
     }
-    return { status: sessionStatusFor(await this.client_.getOrder(id)), data }
+    const order = await this.client_.getOrder(id)
+    if (!this.ownedBy_(order, data)) {
+      return { status: "error", data }
+    }
+    return { status: sessionStatusFor(order), data }
   }
 
   /** A captura é automática no Mercado Pago; aqui só o Medusa a registra. */
@@ -292,6 +309,11 @@ export default class MercadoPagoPaymentProviderService extends AbstractPaymentPr
       }),
       idempotencyKey
     )
+  }
+
+  private ownedBy_(order: MpOrder, data: SessionData): boolean {
+    const cartId = text(data?.cart_id)
+    return !!cartId && order.external_reference === cartId
   }
 
   private sessionData_(order: MpOrder, cartId: string) {

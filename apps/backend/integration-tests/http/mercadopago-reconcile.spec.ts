@@ -395,6 +395,46 @@ medusaIntegrationTestRunner({
       expect(await orderIdOf(b.cartId)).toBeUndefined()
     })
 
+    it("the job records a capture that failed after placing", async () => {
+      const { cartId, mpOrderId } = await cartWithSession()
+      fake.approve(mpOrderId)
+      jest
+        .spyOn(getContainer().resolve(Modules.PAYMENT), "capturePayment")
+        .mockRejectedValueOnce(new Error("falha forçada na captura"))
+
+      const outcome = await reconcileMercadoPagoOrder(getContainer(), mpOrderId)
+
+      expect(outcome.kind).toBe("placed")
+      const before = await orderPayments(outcome.order_id!)
+      expect(before.payment_collections[0].payments[0].captured_at).toBeFalsy()
+
+      await reconcileMercadoPagoJob(getContainer())
+
+      const after = await orderPayments((await orderIdOf(cartId))!)
+      expect(after.payment_collections[0].payments[0].captured_at).toBeTruthy()
+      expect(await allOrders()).toHaveLength(1)
+      expect(fake.moneyCalls()).toEqual([])
+    })
+
+    it("a public session_id cannot reach another cart's Order", async () => {
+      const other = await cartWithSession()
+      fake.approve(other.mpOrderId)
+      const [otherSession] = await sessions(other.collectionId)
+      const { cartId, collectionId } = await prepareCart()
+
+      const res = await startSession(collectionId, { session_id: otherSession.id })
+
+      expect(res.status).toBe(200)
+      const [session] = await sessions(collectionId)
+      expect(session.data.mp_order_id).not.toBe(other.mpOrderId)
+      expect(session.data.session_id).toBeUndefined()
+      expect(fake.orders.get(session.data.mp_order_id)!.external_reference).toBe(cartId)
+      // A Order desta sessão não está paga: o carrinho não conclui.
+      const complete = await post(`/store/carts/${cartId}/complete`, {})
+      expect(complete.data.type).not.toBe("order")
+      expect(await orderIdOf(cartId)).toBeUndefined()
+    })
+
     it("the Store API cannot adopt a paid Order", async () => {
       const { cartId, collectionId } = await prepareCart()
       const cart = await cartRecord(cartId)
