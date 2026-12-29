@@ -1,4 +1,5 @@
 import { BigNumber } from "@medusajs/framework/utils"
+import { adoptionToken } from "../../../lib/mercadopago/adoption"
 import type { MercadoPagoClient } from "../../../lib/mercadopago/client"
 import type { MpCreateOrderBody, MpOrder } from "../../../lib/mercadopago/types"
 import MercadoPagoPaymentProviderService from "../service"
@@ -26,6 +27,8 @@ const approved = (extra: Partial<MpOrder> = {}) =>
     ...extra,
   })
 
+const SECRET = "test-only-secret"
+
 function setup(current: MpOrder = order()) {
   const client = {
     createOrder: jest.fn(async (body: MpCreateOrderBody, _key: string) =>
@@ -37,7 +40,12 @@ function setup(current: MpOrder = order()) {
   } satisfies MercadoPagoClient
   const provider = new MercadoPagoPaymentProviderService(
     {},
-    { accessToken: "test-only", storeUrl: "http://localhost:8100", client }
+    {
+      accessToken: "test-only",
+      webhookSecret: SECRET,
+      storeUrl: "http://localhost:8100",
+      client,
+    }
   )
   return { client, provider }
 }
@@ -85,27 +93,52 @@ describe("initiatePayment", () => {
     })
   })
 
-  it("adopts existing order", async () => {
+  const adoption = (cartId: string, token?: string) =>
+    initiate({
+      email: "a@b.com",
+      cart_id: cartId,
+      mp_order_id: "ORD1",
+      adopt_token: token,
+    })
+
+  it("adopts existing order with a valid token, without keeping the token", async () => {
     const { client, provider } = setup(approved())
 
     const result = await provider.initiatePayment(
-      initiate({ email: "a@b.com", cart_id: "cart_1", mp_order_id: "ORD1" })
+      adoption("cart_1", adoptionToken(SECRET, "ORD1", "cart_1"))
     )
 
     expect(client.getOrder).toHaveBeenCalledWith("ORD1")
     expect(client.createOrder).not.toHaveBeenCalled()
     expect(result.id).toBe("ORD1")
     expect(result.data).toMatchObject({ mp_order_id: "ORD1", amount: "123.40" })
+    // O módulo mescla a entrada com a saída: a chave precisa sobrescrever.
+    expect(result.data).toHaveProperty("adopt_token", undefined)
   })
 
-  it("does not adopt the order of another cart", async () => {
-    const { provider } = setup(approved())
+  it.each([
+    ["missing", undefined],
+    ["wrong", "0".repeat(64)],
+    ["for another cart", adoptionToken(SECRET, "ORD1", "cart_2")],
+  ])("refuses adoption with a %s token without calling MP", async (_, token) => {
+    const { client, provider } = setup(approved())
+
+    await expect(
+      provider.initiatePayment(adoption("cart_1", token))
+    ).rejects.toMatchObject({ type: "not_allowed" })
+    expect(client.getOrder).not.toHaveBeenCalled()
+    expect(client.createOrder).not.toHaveBeenCalled()
+  })
+
+  it("does not adopt the order of another cart, even with a valid token", async () => {
+    const { client, provider } = setup(approved())
 
     await expect(
       provider.initiatePayment(
-        initiate({ email: "a@b.com", cart_id: "cart_2", mp_order_id: "ORD1" })
+        adoption("cart_2", adoptionToken(SECRET, "ORD1", "cart_2"))
       )
-    ).rejects.toThrow()
+    ).rejects.toMatchObject({ type: "not_allowed" })
+    expect(client.createOrder).not.toHaveBeenCalled()
   })
 
   it("rejects non-BRL", async () => {

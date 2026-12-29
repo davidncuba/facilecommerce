@@ -36,7 +36,7 @@ const paymentModules = ({ mercadopago }: AppEnv): ModuleConfig[] => {
   if (!mercadopago) {
     return []
   }
-  const { accessToken, apiUrl, storeUrl } = mercadopago
+  const { accessToken, webhookSecret, apiUrl, storeUrl } = mercadopago
   return [
     {
       resolve: "@medusajs/medusa/payment",
@@ -45,7 +45,7 @@ const paymentModules = ({ mercadopago }: AppEnv): ModuleConfig[] => {
           {
             resolve: "./src/modules/mercadopago-payment",
             id: "mercadopago",
-            options: { accessToken, apiUrl, storeUrl },
+            options: { accessToken, webhookSecret, apiUrl, storeUrl },
           },
         ],
       },

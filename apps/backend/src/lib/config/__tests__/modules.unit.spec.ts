@@ -52,7 +52,7 @@ const paymentModule = {
       {
         resolve: "./src/modules/mercadopago-payment",
         id: "mercadopago",
-        options: { accessToken: "token", apiUrl: undefined, storeUrl: "http://localhost:8100" },
+        options: { accessToken: "token", webhookSecret: "segredo", apiUrl: undefined, storeUrl: "http://localhost:8100" },
       },
     ],
   },

@@ -25,6 +25,7 @@ import {
   BigNumber,
   MedusaError,
 } from "@medusajs/framework/utils"
+import { verifyAdoptionToken } from "../../lib/mercadopago/adoption"
 import { buildCheckoutOrder } from "../../lib/mercadopago/build-order"
 import {
   createMercadoPagoClient,
@@ -40,6 +41,8 @@ import type { MpOrder } from "../../lib/mercadopago/types"
 
 export type MercadoPagoProviderOptions = {
   accessToken: string
+  /** Assina também a adoção de uma Order existente (`adoptionToken`). */
+  webhookSecret: string
   apiUrl?: string
   storeUrl: string
   /** Só para os testes unitários. */
@@ -56,6 +59,10 @@ const decimal = (value: number) => (value / 100).toFixed(2)
 const text = (value: unknown) =>
   typeof value === "string" && value ? value : undefined
 
+function notAllowed(message: string): MedusaError {
+  return new MedusaError(MedusaError.Types.NOT_ALLOWED, message)
+}
+
 function invalid(message: string): MedusaError {
   return new MedusaError(MedusaError.Types.INVALID_DATA, message)
 }
@@ -69,6 +76,7 @@ export default class MercadoPagoPaymentProviderService extends AbstractPaymentPr
 
   private readonly client_: MercadoPagoClient
   private readonly storeUrl_: string
+  private readonly webhookSecret_: string
 
   constructor(
     cradle: Record<string, unknown>,
@@ -76,6 +84,7 @@ export default class MercadoPagoPaymentProviderService extends AbstractPaymentPr
   ) {
     super(cradle, options)
     this.storeUrl_ = options.storeUrl
+    this.webhookSecret_ = options.webhookSecret
     this.client_ =
       options.client ??
       createMercadoPagoClient({
@@ -84,7 +93,11 @@ export default class MercadoPagoPaymentProviderService extends AbstractPaymentPr
       })
   }
 
-  /** Com `data.mp_order_id`, adota a Order existente em vez de criar outra. */
+  /**
+   * Com `data.mp_order_id`, adota a Order existente em vez de criar outra. Só o
+   * servidor pode pedir isso (`data.adopt_token`). O total não é comparado: a
+   * Order divergente também é adotada, para o pedido sair marcado.
+   */
   async initiatePayment({
     amount,
     currency_code,
@@ -102,9 +115,19 @@ export default class MercadoPagoPaymentProviderService extends AbstractPaymentPr
     const adoptedId = text(data?.mp_order_id)
     let order: MpOrder
     if (adoptedId) {
+      if (
+        !verifyAdoptionToken(
+          this.webhookSecret_,
+          adoptedId,
+          cartId,
+          data?.adopt_token
+        )
+      ) {
+        throw notAllowed("Mercado Pago: adoção de Order não autorizada")
+      }
       order = await this.client_.getOrder(adoptedId)
       if (order.external_reference !== cartId) {
-        throw invalid("Mercado Pago: a Order é de outro carrinho")
+        throw notAllowed("Mercado Pago: a Order é de outro carrinho")
       }
     } else {
       const email = text(data?.email) ?? context?.customer?.email
@@ -119,7 +142,11 @@ export default class MercadoPagoPaymentProviderService extends AbstractPaymentPr
       )
     }
 
-    return { id: order.id, data: this.sessionData_(order, cartId) }
+    return {
+      id: order.id,
+      // O módulo grava a entrada junto com a saída: o token não pode ficar.
+      data: { ...this.sessionData_(order, cartId), adopt_token: undefined },
+    }
   }
 
   async updatePayment({
