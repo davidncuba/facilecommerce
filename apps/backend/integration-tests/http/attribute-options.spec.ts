@@ -1,9 +1,11 @@
 import path from "path"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
-import { generateJwtToken, Modules } from "@medusajs/framework/utils"
+import { generateJwtToken, Modules, ProductStatus } from "@medusajs/framework/utils"
 import { PRODUCT_SPECS_MODULE } from "../../src/modules/product-specs"
 import ProductSpecsModuleService from "../../src/modules/product-specs/service"
 import { attributeOptionError } from "../../src/lib/product-specs/attribute-options"
+import { seedStore } from "../../src/lib/seed/seed-store"
+import { loadStoreProfile } from "../../src/lib/store-profile"
 
 jest.setTimeout(120_000)
 
@@ -342,6 +344,189 @@ medusaIntegrationTestRunner({
         })
         expect(res.status).toBe(200)
         expect(await variantColor(product.id, variantId)).toBe("Preto")
+      })
+    })
+
+    describe("Atributo renomeado ou em uso", () => {
+      const inUse = (action: string, titles: string[]) =>
+        `O valor está em uso e não pode ser ${action}. Troque nestes produtos antes: ${titles.join(", ")}.`
+
+      const expectInUse = (res: any, action: string, products: { id: string; title: string }[]) => {
+        expect(res.status).toBe(409)
+        expect(res.data).toEqual({
+          type: "conflict",
+          message: inUse(action, products.map((p) => p.title)),
+          products: products.map(({ id, title }) => ({ id, title })),
+        })
+      }
+
+      /** Produto só com a opção, sem variantes: nenhuma ficha recebe a cor. */
+      const optionOnlyProduct = async (title: string, values: string[]) => {
+        const [product] = await getContainer()
+          .resolve(Modules.PRODUCT)
+          .createProducts([{ title, options: [{ title: "Cor", values }] }])
+        return product
+      }
+
+      it("renomeia em cascata os valores das opções e reindexa a busca", async () => {
+        const container = getContainer()
+        const seeded = await seedStore(
+          container,
+          loadStoreProfile(onPath)
+        )
+        await container.resolve(Modules.SEARCH).reindex({ index: "product" })
+        const store = { headers: { "x-publishable-api-key": seeded.publishableKey } }
+
+        const res = await post("/admin/products", {
+          ...productBody(["Branco", "Preto"]),
+          status: ProductStatus.PUBLISHED,
+          sales_channels: [{ id: seeded.salesChannelId }],
+        })
+        expect(res.status).toBe(200)
+        const product = res.data.product
+        // Valor com outra grafia em outra opção Cor, também trocado.
+        const other = await optionOnlyProduct("[FICTÍCIO] Outra", ["branco"])
+
+        const titles = async (color: string) =>
+          (
+            await api.post(
+              "/store/search",
+              { entity: "product", filters: { color: { $in: [color] } } },
+              store
+            )
+          ).data.results[0].hits.map((hit: any) => hit.document.title)
+        await eventually(() => titles("branco"), (found) => expect(found).toEqual([product.title]))
+
+        const renamed = await post(`/admin/attribute-values/${colors.Branco}`, { label: "Branco neve" })
+        expect(renamed.status).toBe(200)
+        expect(renamed.data.attribute_value.slug).toBe("branco-neve")
+
+        expect((await productOptions(product.id))[0].values.map((v: any) => v.value).sort()).toEqual([
+          "Branco neve",
+          "Preto",
+        ])
+        expect((await productOptions(other.id))[0].values.map((v: any) => v.value)).toEqual(["Branco neve"])
+        await eventually(
+          () => titles("branco-neve"),
+          (found) => expect(found).toEqual([product.title])
+        )
+        expect(await titles("branco")).toEqual([])
+      })
+
+      it("recusa passar para review um Atributo usado por opção ou ficha", async () => {
+        const byOption = await optionOnlyProduct("[FICTÍCIO] Com opção", ["Preto"])
+        expectInUse(
+          await post(`/admin/attribute-values/${colors.Preto}`, { status: "review" }),
+          "desativado",
+          [byOption]
+        )
+
+        const bySpec = (await post("/admin/products", productBody(["P"], "Tamanho"))).data.product
+        const saved = await post(`/admin/products/${bySpec.id}/specs`, {
+          product: { color_id: colors.Kraft },
+        })
+        expect(saved.status).toBe(200)
+        expectInUse(
+          await post(`/admin/attribute-values/${colors.Kraft}`, { status: "review" }),
+          "desativado",
+          [bySpec]
+        )
+
+        const values = await get("/admin/attribute-values?kind=color")
+        const statuses = Object.fromEntries(
+          values.attribute_values.map((v: any) => [v.label, v.status])
+        )
+        expect(statuses).toMatchObject({ Preto: "active", Kraft: "active" })
+      })
+
+      it("recusa excluir um Atributo usado só por opção", async () => {
+        const product = await optionOnlyProduct("[FICTÍCIO] Com opção", ["preto"])
+        const res = await getContainer()
+          .resolve(Modules.PRODUCT)
+          .listProducts({ id: product.id }, { relations: ["options.values"] })
+        expect(res[0].options[0].values.map((v) => v.value)).toEqual(["preto"])
+
+        const removed = await api
+          .delete(`/admin/attribute-values/${colors.Preto}`, admin)
+          .catch((e: any) => e.response)
+        expectInUse(removed, "excluído", [product])
+        expect((await get("/admin/attribute-values?kind=color")).attribute_values.map((v: any) => v.label))
+          .toContain("Preto")
+      })
+
+      it("aceita desativar e excluir sem uso", async () => {
+        await optionOnlyProduct("[FICTÍCIO] Com opção", ["Branco"])
+        const review = await post(`/admin/attribute-values/${colors.Preto}`, { status: "review" })
+        expect(review.status).toBe(200)
+        expect(review.data.attribute_value.status).toBe("review")
+        const removed = await api.delete(`/admin/attribute-values/${colors.Preto}`, admin)
+        expect(removed.status).toBe(200)
+      })
+    })
+
+    describe("widget das opções", () => {
+      /** Gravado direto pelo módulo, sem hooks nem middlewares. */
+      const legacyProduct = async () => {
+        const [product] = await getContainer()
+          .resolve(Modules.PRODUCT)
+          .createProducts([
+            {
+              title: "[FICTÍCIO] Antiga",
+              options: [
+                { title: "Cor", values: ["Azul", "Branco"] },
+                { title: "Tamanho", values: ["P"] },
+              ],
+              variants: ["Azul", "Branco"].map((cor) => ({
+                title: cor,
+                options: { Cor: cor, Tamanho: "P" },
+              })),
+            },
+          ])
+        const variant = (title: string) => product.variants.find((v) => v.title === title)!.id
+        return { product, azul: variant("Azul"), branco: variant("Branco") }
+      }
+
+      const variantColor = async (productId: string, variantId: string) =>
+        (await get(`/admin/products/${productId}/specs`)).variants.find(
+          (v: any) => v.variant_id === variantId
+        )?.spec?.color?.label ?? null
+
+      it("aponta o valor fora da lista e troca pelo rótulo", async () => {
+        const { product, azul, branco } = await legacyProduct()
+        const url = `/admin/products/${product.id}/attribute-options`
+
+        const before = await get(url)
+        expect(before.options).toEqual([
+          {
+            option_id: expect.any(String),
+            title: "Cor",
+            kind: "color",
+            values: [
+              { id: expect.any(String), value: "Azul", valid: false },
+              { id: expect.any(String), value: "Branco", valid: true },
+            ],
+          },
+        ])
+        expect(before.choices.color.map((c: any) => c.label).sort()).toEqual(["Branco", "Kraft", "Preto"])
+        expect(before.choices.window_type).toEqual([{ id: colors["Com visor"], label: "Com visor" }])
+        expect(before.locked_variants).toEqual({ [azul]: [], [branco]: ["color"] })
+
+        const azulValue = before.options[0].values[0].id
+        expectRefused(await post(url, { value_id: azulValue, label: "Azul petróleo" }))
+        expect((await post(url, { value_id: "optval_nao_existe", label: "Preto" })).status).toBe(404)
+        expect((await post(url, { value_id: azulValue, label: "branco" })).data.message).toBe(
+          'A opção Cor já tem o valor "Branco".'
+        )
+
+        const swapped = await post(url, { value_id: azulValue, label: "preto" })
+        expect(swapped.status).toBe(200)
+        expect(swapped.data.options[0].values).toEqual([
+          { id: expect.any(String), value: "Branco", valid: true },
+          { id: azulValue, value: "Preto", valid: true },
+        ])
+        expect(swapped.data.locked_variants).toEqual({ [azul]: ["color"], [branco]: ["color"] })
+        // A ficha é copiada na própria requisição.
+        expect(await variantColor(product.id, azul)).toBe("Preto")
       })
     })
   },

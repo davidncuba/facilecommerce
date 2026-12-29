@@ -10,6 +10,7 @@ import {
   attributeKindForOption,
   checkOptionValues,
   findAttribute,
+  normalizeLabel,
   OPTION_ATTRIBUTE_KINDS,
   OptionAttributeKind,
 } from "./attribute-options"
@@ -211,4 +212,199 @@ export async function loadOptionsWithValues(
     filters: { id: ids },
   })
   return data as OptionWithValues[]
+}
+
+export type ProductRef = { id: string; title: string }
+
+/**
+ * Valores de opção de Atributo do tipo `kind` iguais a `label` (comparados
+ * por `normalizeLabel`), com os produtos que ligam cada um.
+ */
+export async function loadOptionValuesForLabel(
+  container: MedusaContainer,
+  kind: string,
+  label: string
+): Promise<{ id: string; value: string; products: ProductRef[] }[]> {
+  const map = loadCurrentStoreProfile().attributeOptions
+  if (!(OPTION_ATTRIBUTE_KINDS as readonly string[]).includes(kind) || !map?.[kind as OptionAttributeKind]) {
+    return []
+  }
+  const query = container.resolve(ContainerRegistrationKeys.QUERY)
+  const { data: options } = await query.graph({
+    entity: "product_option",
+    fields: ["id", "title"],
+  })
+  const optionIds = options
+    .filter((option) => attributeKindForOption(option.title, map) === kind)
+    .map((option) => option.id)
+  if (!optionIds.length) {
+    return []
+  }
+  const { data: values } = await query.graph({
+    entity: "product_option_value",
+    fields: [
+      "id",
+      "value",
+      "product_options.product.id",
+      "product_options.product.title",
+    ],
+    filters: { option_id: optionIds },
+  })
+  const normalized = normalizeLabel(label)
+  // Os campos do pivô não aparecem nos tipos gerados do query.graph.
+  return (values as any[])
+    .filter((value) => normalizeLabel(value.value) === normalized)
+    .map((value) => ({
+      id: value.id as string,
+      value: value.value as string,
+      products: uniqueProducts(
+        (value.product_options ?? []).map((link: any) => link?.product)
+      ),
+    }))
+}
+
+const uniqueProducts = (products: (ProductRef | null | undefined)[]) => [
+  ...new Map(
+    products
+      .filter((product): product is ProductRef => !!product?.id)
+      .map(({ id, title }) => [id, { id, title }])
+  ).values(),
+]
+
+const usesAttribute = (id: string) => ({
+  $or: [{ material_id: id }, { color_id: id }, { window_type_id: id }],
+})
+
+/** Produtos com o Atributo na ficha do produto ou de uma variante. */
+export async function loadProductIdsWithAttributeInSpecs(
+  container: MedusaContainer,
+  id: string
+): Promise<string[]> {
+  const query = container.resolve(ContainerRegistrationKeys.QUERY)
+  const [productSpecs, variantSpecs] = await Promise.all([
+    query.graph({
+      entity: "product_spec",
+      fields: ["product.id"],
+      filters: usesAttribute(id),
+    }),
+    query.graph({
+      entity: "variant_spec",
+      fields: ["product_variant.product_id"],
+      filters: usesAttribute(id),
+    }),
+  ])
+  // Os campos dos links não aparecem nos tipos gerados do query.graph.
+  const ids = [
+    ...(productSpecs.data as any[]).map((spec) => spec.product?.id),
+    ...(variantSpecs.data as any[]).map(
+      (spec) => spec.product_variant?.product_id
+    ),
+  ].filter((productId): productId is string => Boolean(productId))
+  return [...new Set(ids)]
+}
+
+/**
+ * Onde o Atributo é usado: produtos com ele na ficha e valores de opção com o
+ * rótulo dele. `products` junta os dois, com título, para a mensagem de uso.
+ */
+export async function loadAttributeUsage(
+  container: MedusaContainer,
+  attribute: { id: string; kind: string; label: string }
+) {
+  const [specProductIds, optionValues] = await Promise.all([
+    loadProductIdsWithAttributeInSpecs(container, attribute.id),
+    loadOptionValuesForLabel(container, attribute.kind, attribute.label),
+  ])
+  const fromOptions = optionValues.flatMap((value) => value.products)
+  const known = new Set(fromOptions.map((product) => product.id))
+  const missing = specProductIds.filter((id) => !known.has(id))
+  let fromSpecs: ProductRef[] = []
+  if (missing.length) {
+    const { data } = await container
+      .resolve(ContainerRegistrationKeys.QUERY)
+      .graph({ entity: "product", fields: ["id", "title"], filters: { id: missing } })
+    fromSpecs = data.map(({ id, title }) => ({ id, title }))
+  }
+  return {
+    specProductIds,
+    optionValues,
+    products: uniqueProducts([...fromOptions, ...fromSpecs]).sort((a, b) =>
+      a.title.localeCompare(b.title, "pt-BR")
+    ),
+  }
+}
+
+export type ProductAttributeOptions = {
+  options: {
+    option_id: string
+    title: string
+    kind: OptionAttributeKind
+    values: { id: string; value: string; valid: boolean }[]
+  }[]
+  choices: Record<OptionAttributeKind, { id: string; label: string }[]>
+  locked_variants: Record<string, OptionAttributeKind[]>
+}
+
+/** Formato de `GET /admin/products/:id/attribute-options`. */
+export async function loadProductAttributeOptions(
+  container: MedusaContainer,
+  productId: string
+): Promise<ProductAttributeOptions> {
+  const map = loadCurrentStoreProfile().attributeOptions
+  const { data } = await container
+    .resolve(ContainerRegistrationKeys.QUERY)
+    .graph({
+      entity: "product",
+      fields: [
+        "id",
+        "options.id",
+        "options.title",
+        "options.values.id",
+        "options.values.value",
+        "variants.id",
+      ],
+      filters: { id: productId },
+    })
+  const product = data[0] as
+    | {
+        options?: OptionWithValues[] | null
+        variants?: { id: string }[] | null
+      }
+    | undefined
+  if (!product) {
+    throw new MedusaError(
+      MedusaError.Types.NOT_FOUND,
+      `Produto ${productId} não encontrado.`
+    )
+  }
+  const [choices, fromOptions] = await Promise.all([
+    loadActiveOptionAttributes(container),
+    loadVariantOptionAttributes(container, productId),
+  ])
+  const options: ProductAttributeOptions["options"] = (
+    product.options ?? []
+  ).flatMap((option) => {
+    const kind = attributeKindForOption(option.title, map)
+    if (!kind) {
+      return []
+    }
+    const values = [...(option.values ?? [])]
+      .map(({ id, value }) => ({
+        id,
+        value,
+        valid: !!findAttribute(value, choices[kind]),
+      }))
+      .sort((a, b) => a.value.localeCompare(b.value, "pt-BR"))
+    return [{ option_id: option.id, title: option.title, kind, values }]
+  })
+  // Campos da ficha que vêm da opção: os de valor na lista ativa, como na
+  // recusa da gravação da ficha.
+  const locked_variants: Record<string, OptionAttributeKind[]> = {}
+  for (const variant of product.variants ?? []) {
+    const attributes = fromOptions.get(variant.id) ?? {}
+    locked_variants[variant.id] = OPTION_ATTRIBUTE_KINDS.filter(
+      (kind) => !!attributes[kind]
+    )
+  }
+  return { options, choices, locked_variants }
 }

@@ -6,14 +6,37 @@ import {
   updateAttributeValueWorkflow,
 } from "../../../../workflows/product-specs/attribute-values"
 
+/**
+ * Responde o 409 de valor em uso com a mensagem e os produtos: o tratador
+ * padrão troca a mensagem de CONFLICT por um texto genérico, e o admin precisa
+ * dizer onde o valor está em uso. Devolve `false` para os outros erros.
+ */
+function sendInUse(error: unknown, res: MedusaResponse): boolean {
+  if (
+    !MedusaError.isMedusaError(error) ||
+    error.type !== MedusaError.Types.CONFLICT
+  ) {
+    return false
+  }
+  const { products = [] } = error as { products?: unknown[] }
+  res.status(409).json({ type: error.type, message: error.message, products })
+  return true
+}
+
 export async function POST(
   req: MedusaRequest<AttributeValueUpdate>,
   res: MedusaResponse
 ) {
-  const { result } = await updateAttributeValueWorkflow(req.scope).run({
-    input: { ...req.validatedBody, id: req.params.id },
-  })
-  res.json({ attribute_value: result })
+  try {
+    const { result } = await updateAttributeValueWorkflow(req.scope).run({
+      input: { ...req.validatedBody, id: req.params.id },
+    })
+    res.json({ attribute_value: result })
+  } catch (error) {
+    if (!sendInUse(error, res)) {
+      throw error
+    }
+  }
 }
 
 export async function DELETE(req: MedusaRequest, res: MedusaResponse) {
@@ -21,15 +44,9 @@ export async function DELETE(req: MedusaRequest, res: MedusaResponse) {
   try {
     await deleteAttributeValueWorkflow(req.scope).run({ input: id })
   } catch (error) {
-    // O tratador padrão troca a mensagem de CONFLICT por um texto genérico, e
-    // o admin precisa dizer que o valor está em uso.
-    if (
-      !MedusaError.isMedusaError(error) ||
-      error.type !== MedusaError.Types.CONFLICT
-    ) {
+    if (!sendInUse(error, res)) {
       throw error
     }
-    res.status(409).json({ type: error.type, message: error.message })
     return
   }
   res.json({ id, object: "attribute_value", deleted: true })

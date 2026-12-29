@@ -9,6 +9,7 @@ import {
 } from '@medusajs/framework/http'
 import { createFindParams } from '@medusajs/medusa/api/utils/validators'
 import {
+  attributeOptionSwapSchema,
   attributeValueInputSchema,
   attributeValueQuerySchema,
   attributeValueUpdateSchema,
@@ -322,6 +323,11 @@ export default defineMiddlewares({
       method: ['POST'],
       matcher: '/admin/products/:id',
       middlewares: [checkProductOptionLinks],
+    },
+    {
+      method: ['POST'],
+      matcher: '/admin/products/:id/attribute-options',
+      middlewares: [validateAndTransformBody(attributeOptionSwapSchema)],
     },
     {
       method: ['POST'],

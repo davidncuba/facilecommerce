@@ -12,7 +12,11 @@ import {
   specsKey,
 } from "../components/spec-form"
 import { WholesaleVariantSection } from "../components/wholesale-variant-section"
-import { useAttributeValues } from "../lib/api"
+import {
+  AttributeKind,
+  useAttributeValues,
+  useProductAttributeOptions,
+} from "../lib/api"
 import { sdk } from "../lib/sdk"
 
 const ProductSpecsWidget = ({ data }: DetailWidgetProps<AdminProduct>) => {
@@ -24,6 +28,8 @@ const ProductSpecsWidget = ({ data }: DetailWidgetProps<AdminProduct>) => {
       ),
   })
   const attributes = useAttributeValues()
+  // Sem a resposta, nenhum campo trava: a gravação recusa o que vem da opção.
+  const attributeOptions = useProductAttributeOptions(data.id)
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
 
   const toggle = (id: string) => {
@@ -35,6 +41,19 @@ const ProductSpecsWidget = ({ data }: DetailWidgetProps<AdminProduct>) => {
   }
 
   const loaded = specs.data && attributes.data
+
+  /** Campos da variante que vêm de uma opção Cor/Visor, com o título dela. */
+  const lockedFrom = (variantId: string) => {
+    const result = attributeOptions.data
+    const locked: Partial<Record<AttributeKind, string>> = {}
+    for (const kind of result?.locked_variants[variantId] ?? []) {
+      const option = result?.options.find((o) => o.kind === kind)
+      if (option) {
+        locked[kind] = option.title
+      }
+    }
+    return locked
+  }
 
   return (
     <Container className="divide-y p-0">
@@ -99,6 +118,7 @@ const ProductSpecsWidget = ({ data }: DetailWidgetProps<AdminProduct>) => {
                     spec={variant.spec}
                     productSpec={specs.data.product}
                     attributes={attributes.data.attribute_values}
+                    lockedFrom={lockedFrom(variant.variant_id)}
                   />
                 )}
               </div>

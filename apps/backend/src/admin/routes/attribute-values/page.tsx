@@ -107,13 +107,26 @@ const ValueRow = ({ value }: { value: AttributeValue }) => {
   const prompt = usePrompt()
   const [editing, setEditing] = useState<string | null>(null)
   const [error, setError] = useState("")
+  // Recusa de valor em uso: a mensagem traz os produtos e fica na linha.
+  const [inUse, setInUse] = useState("")
+
+  /** O 409 fica na linha; os outros erros vão para o aviso. */
+  const showError = (e: unknown) => {
+    if (errorStatus(e) === 409) {
+      setInUse(labelError(e))
+    } else {
+      toast.error(labelError(e))
+    }
+  }
 
   const update = useMutation({
-    mutationFn: (body: { label?: string; status?: AttributeStatus }) =>
-      sdk.client.fetch(`/admin/attribute-values/${value.id}`, {
+    mutationFn: (body: { label?: string; status?: AttributeStatus }) => {
+      setInUse("")
+      return sdk.client.fetch(`/admin/attribute-values/${value.id}`, {
         method: "POST",
         body,
-      }),
+      })
+    },
     onSuccess: async () => {
       await invalidate()
       setEditing(null)
@@ -123,22 +136,23 @@ const ValueRow = ({ value }: { value: AttributeValue }) => {
       if (body.label !== undefined) {
         setError(labelError(e))
       } else {
-        toast.error(labelError(e))
+        showError(e)
       }
     },
   })
 
   const remove = useMutation({
-    mutationFn: () =>
-      sdk.client.fetch(`/admin/attribute-values/${value.id}`, {
+    mutationFn: () => {
+      setInUse("")
+      return sdk.client.fetch(`/admin/attribute-values/${value.id}`, {
         method: "DELETE",
-      }),
+      })
+    },
     onSuccess: async () => {
       await invalidate()
       toast.success("Valor excluído.")
     },
-    // No 409 a API já devolve a mensagem de valor em uso.
-    onError: (e) => toast.error(labelError(e)),
+    onError: showError,
   })
 
   const confirmRemove = async () => {
@@ -157,7 +171,18 @@ const ValueRow = ({ value }: { value: AttributeValue }) => {
     <Table.Row>
       <Table.Cell>
         {editing === null ? (
-          value.label
+          <div className="flex flex-col gap-y-1 py-2">
+            <span>{value.label}</span>
+            {inUse && (
+              <Text
+                size="xsmall"
+                role="alert"
+                className="text-ui-fg-error whitespace-normal"
+              >
+                {inUse}
+              </Text>
+            )}
+          </div>
         ) : (
           <form
             className="flex flex-col gap-y-1 py-1"

@@ -69,7 +69,7 @@ medusaIntegrationTestRunner({
         },
       })
       const byTitle = Object.fromEntries(product.variants.map((v) => [v.title, v.id]))
-      return { id: product.id, p: byTitle.P, g: byTitle.G }
+      return { id: product.id, title: product.title, p: byTitle.P, g: byTitle.G }
     }
 
     const createAttribute = async (kind: string, label: string) => {
@@ -147,9 +147,40 @@ medusaIntegrationTestRunner({
             .delete(`/admin/attribute-values/${id}`, admin)
             .catch((e: any) => e.response)
           expect(res.status).toBe(409)
-          expect(res.data.message).toContain("em uso")
+          expect(res.data).toEqual({
+            type: "conflict",
+            message: `O valor está em uso e não pode ser excluído. Troque nestes produtos antes: ${product.title}.`,
+            products: [{ id: product.id, title: product.title }],
+          })
         }
         expect(await specs().listAttributeValues()).toHaveLength(2)
+      })
+
+      it("recusa com 409 passar para review um valor em uso na ficha, e aceita sem uso", async () => {
+        const product = await createProduct()
+        const kraft = await createAttribute("material", "Kraft")
+        const duplex = await createAttribute("material", "Duplex")
+        await saveSpecs(product.id, {
+          variants: [{ variant_id: product.g, spec: { material_id: kraft.id } }],
+        })
+
+        const refused = await api
+          .post(`/admin/attribute-values/${kraft.id}`, { status: "review" }, admin)
+          .catch((e: any) => e.response)
+        expect(refused.status).toBe(409)
+        expect(refused.data).toEqual({
+          type: "conflict",
+          message: `O valor está em uso e não pode ser desativado. Troque nestes produtos antes: ${product.title}.`,
+          products: [{ id: product.id, title: product.title }],
+        })
+        expect((await specs().retrieveAttributeValue(kraft.id)).status).toBe("active")
+
+        // Renomear um valor em uso continua possível.
+        const renamed = await api.post(`/admin/attribute-values/${kraft.id}`, { label: "Kraft Natural" }, admin)
+        expect(renamed.data.attribute_value.slug).toBe("kraft-natural")
+
+        const ok = await api.post(`/admin/attribute-values/${duplex.id}`, { status: "review" }, admin)
+        expect(ok.data.attribute_value.status).toBe("review")
       })
     })
 

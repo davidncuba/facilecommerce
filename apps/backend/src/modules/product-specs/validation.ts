@@ -90,7 +90,14 @@ export const productSpecsInputSchema = z.strictObject({
     .optional(),
 })
 
+/** Troca de um valor de opção Cor/Visor pelo rótulo da lista. */
+export const attributeOptionSwapSchema = z.strictObject({
+  value_id: z.string().min(1),
+  label: z.string().trim().min(1),
+})
+
 export type AttributeValueInput = z.infer<typeof attributeValueInputSchema>
 export type AttributeValueUpdate = z.infer<typeof attributeValueUpdateSchema>
 export type SpecInput = z.infer<typeof specInputSchema>
 export type ProductSpecsInput = z.infer<typeof productSpecsInputSchema>
+export type AttributeOptionSwap = z.infer<typeof attributeOptionSwapSchema>

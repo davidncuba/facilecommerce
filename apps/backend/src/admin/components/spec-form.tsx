@@ -80,6 +80,8 @@ type SpecFormProps = {
   spec: SpecRecord | null
   productSpec: SpecRecord | null
   attributes: AttributeValue[]
+  /** Campos da variante que vêm de uma opção do produto, com o título dela. */
+  lockedFrom?: Partial<Record<AttributeKind, string>>
 }
 
 export const SpecForm = ({
@@ -88,6 +90,7 @@ export const SpecForm = ({
   spec,
   productSpec,
   attributes,
+  lockedFrom = {},
 }: SpecFormProps) => {
   const queryClient = useQueryClient()
   const [draft, setDraft] = useState<Draft>(() => toDraft(spec))
@@ -152,8 +155,11 @@ export const SpecForm = ({
   const submit = () => {
     const fields: Record<string, string | number | null> = {}
     const invalid: Record<string, string> = {}
+    // Os campos que vêm da opção não são enviados: a API os mantém.
     for (const kind of ATTRIBUTE_FIELDS) {
-      fields[`${kind}_id`] = draft[kind]
+      if (!lockedFrom[kind]) {
+        fields[`${kind}_id`] = draft[kind]
+      }
     }
     for (const [key] of NUMBER_FIELDS) {
       const value = parseNumber(draft[key] ?? "")
@@ -185,6 +191,22 @@ export const SpecForm = ({
     control: (id: string) => React.ReactNode
   ) => {
     const id = `${prefix}-${key}`
+    const lockedBy = lockedFrom[key as AttributeKind]
+    if (lockedBy) {
+      return (
+        <div key={key} className="flex flex-col gap-y-1">
+          <Label size="small" weight="plus">
+            {label}
+          </Label>
+          <Text size="small" className="py-1.5">
+            {spec?.[key as AttributeKind]?.label ?? "Não definido"}
+          </Text>
+          <Text size="xsmall" className="text-ui-fg-muted">
+            Vem da opção {lockedBy}
+          </Text>
+        </div>
+      )
+    }
     const inherits = !!variantId && !open.has(key)
     return (
       <div key={key} className="flex flex-col gap-y-1">

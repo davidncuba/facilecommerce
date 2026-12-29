@@ -36,6 +36,35 @@ export type TiersResponse = {
   tiers: Tier[]
 }
 
+export type OptionAttributeKind = "color" | "window_type"
+
+/** Formato de `GET /admin/products/:id/attribute-options`. */
+export type ProductAttributeOptions = {
+  options: {
+    option_id: string
+    title: string
+    kind: OptionAttributeKind
+    values: { id: string; value: string; valid: boolean }[]
+  }[]
+  choices: Record<OptionAttributeKind, { id: string; label: string }[]>
+  /** Campos da ficha de cada variante que vêm da opção. */
+  locked_variants: Record<string, OptionAttributeKind[]>
+}
+
+export const attributeOptionsKey = (productId: string) => [
+  "product-attribute-options",
+  productId,
+]
+
+export const useProductAttributeOptions = (productId: string) =>
+  useQuery({
+    queryKey: attributeOptionsKey(productId),
+    queryFn: () =>
+      sdk.client.fetch<ProductAttributeOptions>(
+        `/admin/products/${productId}/attribute-options`
+      ),
+  })
+
 export const TIERS_KEY = ["wholesale", "tiers"]
 export const OVERRIDES_KEY = ["wholesale", "overrides"]
 export const ATTRIBUTES_KEY = ["attribute-values"]
