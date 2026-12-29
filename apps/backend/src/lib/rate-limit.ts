@@ -1,3 +1,4 @@
+import type { MedusaRequest } from "@medusajs/framework/http"
 import { logger } from "@medusajs/framework/logger"
 import { MedusaError } from "@medusajs/framework/utils"
 import Redis from "ioredis"
@@ -74,6 +75,13 @@ async function countInRedis(url: string, key: string, windowSeconds: number) {
   }
   return results[1][1] as number
 }
+
+/**
+ * A loja chama pelo servidor e repassa o IP do cliente em `x-forwarded-for`.
+ * Quem chama direto pode forjar o cabeçalho: é só uma barreira contra spam.
+ */
+export const clientIp = (req: MedusaRequest) =>
+  [req.headers["x-forwarded-for"]].flat()[0]?.split(",")[0].trim() || req.ip
 
 /**
  * Conta um uso de `key` e devolve `true` quando ele passa do limite da janela.

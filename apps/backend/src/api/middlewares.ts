@@ -28,6 +28,7 @@ import {
   customQuoteStatusSchema,
 } from '../modules/custom-quote/validation'
 import { loadCurrentStoreProfile } from '../lib/store-profile'
+import { clientIp, hitRateLimit } from '../lib/rate-limit'
 import {
   checkAttributeOptions,
   loadOptionsWithValues,
@@ -50,6 +51,24 @@ function requireWholesale(
     res.status(409).json({
       type: 'conflict',
       message: 'Atacado desligado para esta loja.',
+    })
+    return
+  }
+  next()
+}
+
+// Cada CEP novo vira uma chamada a um serviço de terceiros.
+const CEP_RATE_LIMIT = { limit: 30, windowSeconds: 10 * 60 }
+
+async function limitCepLookups(
+  req: MedusaRequest,
+  res: MedusaResponse,
+  next: MedusaNextFunction
+) {
+  if (await hitRateLimit(`rl:cep:${clientIp(req)}`, CEP_RATE_LIMIT)) {
+    res.status(429).json({
+      message:
+        'Muitas consultas em pouco tempo. Tente de novo em alguns minutos.',
     })
     return
   }
@@ -367,6 +386,11 @@ export default defineMiddlewares({
       method: ['GET'],
       matcher: '/store/wholesale/variants',
       middlewares: [validateAndTransformQuery(storeVariantsQuerySchema, {})],
+    },
+    {
+      method: ['GET'],
+      matcher: '/store/cep/:cep',
+      middlewares: [limitCepLookups],
     },
     {
       method: ['POST'],
