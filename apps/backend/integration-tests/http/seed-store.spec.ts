@@ -9,7 +9,7 @@ import { WHOLESALE_MODULE } from "../../src/modules/wholesale"
 import WholesaleModuleService from "../../src/modules/wholesale/service"
 import { upsertProductSpecsWorkflow } from "../../src/workflows/product-specs/upsert-product-specs"
 import { saveWholesaleTiersWorkflow } from "../../src/workflows/wholesale/save-tiers"
-import { updateProductVariantsWorkflow } from "@medusajs/medusa/core-flows"
+import { updateProductsWorkflow, updateProductVariantsWorkflow } from "@medusajs/medusa/core-flows"
 import { TIERS, tierPrices } from "../helpers/wholesale"
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 
@@ -202,6 +202,84 @@ medusaIntegrationTestRunner({
         expect(await wholesaleService().listWholesaleTiers({}, { take: null })).toHaveLength(2)
         const variant = await demoVariant("FICT-0808-03")
         expect(await tierPrices(getContainer(), variant.id)).toHaveLength(2)
+      })
+
+      const demoCatalog = async () => {
+        const query = getContainer().resolve(ContainerRegistrationKeys.QUERY)
+        const { data } = await query.graph({
+          entity: "product",
+          fields: ["id", "handle", "categories.handle", "collection.handle"],
+        })
+        return Object.fromEntries(
+          data.map((p: any) => [
+            p.handle,
+            {
+              id: p.id as string,
+              categories: (p.categories ?? []).map((c: any) => c.handle).sort(),
+              collection: p.collection?.handle ?? null,
+            },
+          ])
+        )
+      }
+
+      it("cria categorias e a coleção destaque visíveis na loja", async () => {
+        await seedDemo()
+        const headers = await storeHeaders()
+
+        const docinhos = await api.get("/store/product-categories?handle=docinhos", headers)
+        expect(docinhos.data.product_categories).toHaveLength(1)
+        const all = await api.get("/store/product-categories?order=rank", headers)
+        expect(all.data.product_categories.map((c: any) => [c.handle, c.name])).toEqual([
+          ["docinhos", "Docinhos [FICTÍCIO]"],
+          ["ovo-de-colher", "Ovo de colher [FICTÍCIO]"],
+          ["caixas-para-presente", "Caixas para presente [FICTÍCIO]"],
+          ["brownies-e-bombons", "Brownies e bombons [FICTÍCIO]"],
+          ["flores-e-cachepos", "Flores e cachepôs [FICTÍCIO]"],
+          ["com-visor", "Com visor [FICTÍCIO]"],
+        ])
+
+        const { data: { collections } } = await api.get("/store/collections?handle[]=destaque", headers)
+        expect(collections.map((c: any) => c.title)).toEqual(["Destaque [FICTÍCIO]"])
+        const featured = await api.get(`/store/products?collection_id[]=${collections[0].id}`, headers)
+        expect(featured.data.products.map((p: any) => p.handle).sort()).toEqual([
+          "ficticio-caixa-15x12x4",
+          "ficticio-caixa-19x15x6",
+          "ficticio-caixa-8x8x3",
+        ])
+
+        const products = await demoCatalog()
+        expect(products["ficticio-caixa-8x8x3"].categories).toEqual(["docinhos"])
+        expect(products["ficticio-caixa-15x12x4"].categories).toEqual(["caixas-para-presente", "ovo-de-colher"])
+        expect(products["ficticio-caixa-19x15x6"].categories).toEqual(["caixas-para-presente", "com-visor"])
+      })
+
+      it("um segundo seed:demo mantém categorias, coleção e vínculos", async () => {
+        await seedDemo()
+        await seedDemo()
+        const service = getContainer().resolve(Modules.PRODUCT)
+        expect(await service.listProductCategories({}, { take: null })).toHaveLength(6)
+        expect(await service.listProductCollections({}, { take: null })).toHaveLength(1)
+        expect((await demoCatalog())["ficticio-caixa-15x12x4"].categories).toHaveLength(2)
+      })
+
+      it("rodar de novo não desfaz a categoria e a coleção escolhidas no admin", async () => {
+        await seedDemo()
+        const service = getContainer().resolve(Modules.PRODUCT)
+        const [category] = await service.listProductCategories({ handle: "brownies-e-bombons" })
+        const [collection] = await service.createProductCollections([
+          { title: "[FICTÍCIO] Outra", handle: "outra" },
+        ])
+        const { id } = (await demoCatalog())["ficticio-caixa-8x8x3"]
+        await updateProductsWorkflow(getContainer()).run({
+          input: { products: [{ id, category_ids: [category.id], collection_id: collection.id }] },
+        })
+
+        await seedDemo()
+
+        expect((await demoCatalog())["ficticio-caixa-8x8x3"]).toMatchObject({
+          categories: ["brownies-e-bombons"],
+          collection: "outra",
+        })
       })
 
       it("rodar de novo não sobrescreve o que foi editado no admin e repõe medidas ausentes", async () => {

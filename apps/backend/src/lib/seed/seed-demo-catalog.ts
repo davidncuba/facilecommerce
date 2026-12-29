@@ -5,9 +5,12 @@ import {
   ProductStatus,
 } from "@medusajs/framework/utils"
 import {
+  createCollectionsWorkflow,
   createInventoryLevelsWorkflow,
+  createProductCategoriesWorkflow,
   createProductsWorkflow,
   linkProductsToSalesChannelWorkflow,
+  updateProductsWorkflow,
   updateProductVariantsWorkflow,
 } from "@medusajs/medusa/core-flows"
 import { PRODUCT_SPECS_MODULE } from "../../modules/product-specs"
@@ -41,6 +44,8 @@ type DemoProduct = {
   assembled: [number, number, number]
   /** Medidas nativas de expedição: peso em g e dimensões em cm. */
   shipping: { weight: number; length: number; width: number; height: number }
+  /** Handles em `DEMO_CATEGORIES`. */
+  categories: string[]
   /** Gramatura que a variante sobrescreve sobre a do produto. */
   variantGrammage?: number
 }
@@ -55,6 +60,7 @@ export const DEMO_PRODUCTS: readonly DemoProduct[] = [
     material: "cardboard",
     assembled: [8, 8, 3],
     shipping: { weight: 20, length: 9, width: 9, height: 4 },
+    categories: ["docinhos"],
   },
   {
     handle: "ficticio-caixa-15x12x4",
@@ -64,6 +70,7 @@ export const DEMO_PRODUCTS: readonly DemoProduct[] = [
     material: "cardboard",
     assembled: [15, 12, 4],
     shipping: { weight: 45, length: 16, width: 13, height: 5 },
+    categories: ["ovo-de-colher", "caixas-para-presente"],
   },
   {
     handle: "ficticio-caixa-19x15x6",
@@ -73,9 +80,23 @@ export const DEMO_PRODUCTS: readonly DemoProduct[] = [
     material: "kraft",
     assembled: [19, 15, 6],
     shipping: { weight: 80, length: 20, width: 16, height: 7 },
+    categories: ["caixas-para-presente", "com-visor"],
     variantGrammage: 350,
   },
 ]
+
+/** Categorias de demonstração; a posição na lista é o `rank`. */
+const DEMO_CATEGORIES = [
+  { handle: "docinhos", name: "Docinhos [FICTÍCIO]" },
+  { handle: "ovo-de-colher", name: "Ovo de colher [FICTÍCIO]" },
+  { handle: "caixas-para-presente", name: "Caixas para presente [FICTÍCIO]" },
+  { handle: "brownies-e-bombons", name: "Brownies e bombons [FICTÍCIO]" },
+  { handle: "flores-e-cachepos", name: "Flores e cachepôs [FICTÍCIO]" },
+  { handle: "com-visor", name: "Com visor [FICTÍCIO]" },
+]
+
+/** Coleção com os produtos de destaque da home. */
+const DEMO_COLLECTION = { handle: "destaque", title: "Destaque [FICTÍCIO]" }
 
 /** Regras de venda comuns aos três produtos. */
 const DEMO_SPEC = {
@@ -192,6 +213,78 @@ async function ensureDemoSpecs(
 }
 
 /**
+ * Cria as categorias e a coleção que faltarem (pelo `handle`) e vincula os
+ * produtos de demonstração. Só vincula o produto que não tem nenhuma categoria
+ * ou coleção: o que foi escolhido no admin fica como está.
+ */
+async function ensureDemoMerchandising(
+  container: MedusaContainer,
+  products: { id: string; handle: string }[]
+) {
+  const query = container.resolve(ContainerRegistrationKeys.QUERY)
+
+  const { data: categories } = await query.graph({
+    entity: "product_category",
+    fields: ["id", "handle"],
+    filters: { handle: DEMO_CATEGORIES.map((c) => c.handle) },
+  })
+  const categoryIds = new Map(categories.map((c) => [c.handle, c.id]))
+  const missing = DEMO_CATEGORIES.map((category, rank) => ({
+    ...category,
+    rank,
+    is_active: true,
+    is_internal: false,
+  })).filter((category) => !categoryIds.has(category.handle))
+  if (missing.length) {
+    const { result } = await createProductCategoriesWorkflow(container).run({
+      input: { product_categories: missing },
+    })
+    for (const category of result) {
+      categoryIds.set(category.handle, category.id)
+    }
+  }
+
+  const {
+    data: [existing],
+  } = await query.graph({
+    entity: "product_collection",
+    fields: ["id"],
+    filters: { handle: DEMO_COLLECTION.handle },
+  })
+  const collectionId =
+    existing?.id ??
+    (
+      await createCollectionsWorkflow(container).run({
+        input: { collections: [DEMO_COLLECTION] },
+      })
+    ).result[0].id
+
+  const { data: current } = await query.graph({
+    entity: "product",
+    fields: ["id", "handle", "collection_id", "categories.id"],
+    filters: { id: products.map((p) => p.id) },
+  })
+  const updates = current.flatMap((product) => {
+    const demo = DEMO_PRODUCTS.find((p) => p.handle === product.handle)
+    if (!demo) {
+      return []
+    }
+    const update = {
+      ...(product.categories?.length
+        ? {}
+        : { category_ids: demo.categories.map((h) => categoryIds.get(h)!) }),
+      ...(product.collection_id ? {} : { collection_id: collectionId }),
+    }
+    return Object.keys(update).length ? [{ id: product.id, ...update }] : []
+  })
+  if (updates.length) {
+    await updateProductsWorkflow(container).run({
+      input: { products: updates },
+    })
+  }
+}
+
+/**
  * Cria as faixas de demonstração quando a loja não tem nenhuma e recalcula os
  * preços das variantes de demonstração.
  */
@@ -218,9 +311,10 @@ async function ensureDemoWholesale(
 
 /**
  * Cria os produtos fictícios publicados no canal do perfil, com estoque no
- * local do perfil, com dados técnicos, medidas de expedição e faixas de atacado
- * de demonstração. Idempotente pelo `handle`; reruns recriam o que faltar
- * (estoque, vínculo de canal, especificações, faixas). Requer `seedStore` antes.
+ * local do perfil, com dados técnicos, medidas de expedição, categorias, coleção
+ * de destaque e faixas de atacado de demonstração. Idempotente pelo `handle`;
+ * reruns recriam o que faltar (estoque, vínculo de canal, especificações,
+ * categorias, coleção, faixas). Requer `seedStore` antes.
  */
 export async function seedDemoCatalog(
   container: MedusaContainer,
@@ -352,6 +446,7 @@ export async function seedDemoCatalog(
   }
 
   await ensureDemoSpecs(container, products)
+  await ensureDemoMerchandising(container, products)
   await ensureDemoWholesale(
     container,
     profile,

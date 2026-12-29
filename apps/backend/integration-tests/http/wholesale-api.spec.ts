@@ -310,6 +310,22 @@ medusaIntegrationTestRunner({
       })
     })
 
+    describe("faixas padrão na loja", () => {
+      it("devolve as faixas salvas na ordem do mínimo", async () => {
+        await saveTiers([...TIERS].reverse())
+        const res = await api.get("/store/wholesale/tiers", fixture.store)
+        expect(res.status).toBe(200)
+        expect(res.data).toEqual({ tiers: TIERS })
+      })
+
+      it("sem a publishable key é 400", async () => {
+        const res = await api
+          .get("/store/wholesale/tiers")
+          .catch((e: any) => e.response)
+        expect(res.status).toBe(400)
+      })
+    })
+
     describe("loja", () => {
       const storeGet = (ids: string, headers: unknown = fixture.store) =>
         api

@@ -203,5 +203,16 @@ medusaIntegrationTestRunner({
         false
       )
     })
+
+    it("atacado desligado: as faixas padrão vêm vazias, mesmo com faixas salvas", async () => {
+      useProfile(onPath)
+      const saved = await api.post("/admin/wholesale/tiers", { tiers: TIERS }, fixture.admin)
+      expect(saved.status).toBe(200)
+
+      useProfile(offPath)
+      const res = await api.get("/store/wholesale/tiers", fixture.store)
+      expect(res.status).toBe(200)
+      expect(res.data).toEqual({ tiers: [] })
+    })
   },
 })
