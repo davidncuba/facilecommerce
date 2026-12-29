@@ -1,141 +1,69 @@
-import { HttpTypes } from "@medusajs/types"
 import { NextRequest, NextResponse } from "next/server"
 
-const BACKEND_URL = process.env.NEXT_PUBLIC_MEDUSA_BACKEND_URL
-const PUBLISHABLE_API_KEY = process.env.NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY
-const DEFAULT_REGION = process.env.NEXT_PUBLIC_DEFAULT_REGION || "dk"
+import { legacyRedirect } from "@lib/yespack/redirects"
+import { STORE_COUNTRY } from "@lib/yespack/region-constants"
 
-const regionMapCache = {
-  regionMap: new Map<string, HttpTypes.StoreRegion>(),
-  regionMapUpdated: Date.now(),
-}
+// Rotas do starter que continuam com país na URL até a Fase 3 (checkout,
+// pedido, conta e as rotas de carrinho usadas pelo checkout e por agentes).
+const COUNTRY_SECTIONS = new Set(["checkout", "order", "account", "cart"])
 
-async function getRegionMap(cacheId: string) {
-  const { regionMap, regionMapUpdated } = regionMapCache
+const COUNTRY = /^[a-z]{2}$/i
 
-  if (!BACKEND_URL) {
-    throw new Error(
-      "Middleware.ts: Error fetching regions. Did you set up regions in your Medusa Admin and define a NEXT_PUBLIC_MEDUSA_BACKEND_URL environment variable."
-    )
+/**
+ * Caminho com o país da loja para as rotas que ainda precisam dele, ou `null`
+ * se o caminho já está certo ou não é uma dessas rotas.
+ */
+function withStoreCountry(pathname: string): string | null {
+  const [first = "", second = ""] = pathname.split("/").filter(Boolean)
+
+  if (COUNTRY_SECTIONS.has(first)) {
+    return `/${STORE_COUNTRY}${pathname}`
   }
 
   if (
-    !regionMap.keys().next().value ||
-    regionMapUpdated < Date.now() - 3600 * 1000
+    COUNTRY.test(first) &&
+    first !== STORE_COUNTRY &&
+    COUNTRY_SECTIONS.has(second)
   ) {
-    let regions: HttpTypes.StoreRegion[] | undefined
-
-    try {
-      // Fetch regions from Medusa. We can't use the JS client here because middleware is running on Edge and the client needs a Node environment.
-      const response = await fetch(`${BACKEND_URL}/store/regions`, {
-        method: "GET",
-        headers: {
-          "x-publishable-api-key": PUBLISHABLE_API_KEY!,
-        },
-        next: {
-          revalidate: 3600,
-          tags: [`regions-${cacheId}`],
-        },
-        cache: "force-cache",
-      })
-
-      if (!response.ok) {
-        throw new Error(`Backend returned ${response.status}`)
-      }
-
-      ;({ regions } = await response.json())
-    } catch (error) {
-      // Keep using the regions we have until the backend is back, so an outage doesn't break every page
-      if (regionMap.size) {
-        return regionMap
-      }
-
-      throw error
-    }
-
-    if (!regions?.length) {
-      return new Map<string, HttpTypes.StoreRegion>()
-    }
-
-    // Create a map of country codes to regions.
-    const newRegionMap = new Map<string, HttpTypes.StoreRegion>()
-    regions.forEach((region: HttpTypes.StoreRegion) => {
-      region.countries?.forEach((c) => {
-        newRegionMap.set(c.iso_2 ?? "", region)
-      })
-    })
-
-    regionMapCache.regionMap = newRegionMap
-    regionMapCache.regionMapUpdated = Date.now()
+    return `/${STORE_COUNTRY}${pathname.slice(first.length + 1)}`
   }
 
-  return regionMapCache.regionMap
+  return null
 }
 
-/**
- * Resolves the country code from the URL, falling back to the store default.
- * Not IP-based, so crawlers and AI agents get a stable redirect.
- */
-async function getCountryCode(
-  request: NextRequest,
-  regionMap: Map<string, HttpTypes.StoreRegion | number>
-) {
-  let countryCode
-
-  const urlCountryCode = request.nextUrl.pathname.split("/")[1]?.toLowerCase()
-
-  if (urlCountryCode && regionMap.has(urlCountryCode)) {
-    countryCode = urlCountryCode
-  } else if (regionMap.has(DEFAULT_REGION)) {
-    countryCode = DEFAULT_REGION
-  } else if (regionMap.keys().next().value) {
-    countryCode = regionMap.keys().next().value
-  }
-
-  return countryCode
-}
-
-/**
- * Middleware to handle region selection and onboarding status.
- */
 export async function middleware(request: NextRequest) {
-  // A file name only, like /robots.txt. A "." in an earlier segment, like /_2010_.html/store, is a page.
-  if (/\.[a-z0-9]+$/i.test(request.nextUrl.pathname)) {
+  const { pathname, search } = request.nextUrl
+
+  // Um nome de arquivo, como /robots.txt. Um "." num segmento anterior é página.
+  if (/\.[a-z0-9]+$/i.test(pathname)) {
     return NextResponse.next()
   }
 
-  const cacheIdCookie = request.cookies.get("_medusa_cache_id")
-  const cacheId = cacheIdCookie?.value || crypto.randomUUID()
+  const legacy = legacyRedirect(`${pathname}${search}`)
 
-  const regionMap = await getRegionMap(cacheId)
-  const countryCode = await getCountryCode(request, regionMap)
-
-  // if the country code is available, use it, otherwise use the default region
-  const country = countryCode || DEFAULT_REGION
-  const firstPathSegment = request.nextUrl.pathname.split("/")[1]?.toLowerCase()
-  const urlHasCountry = firstPathSegment === country.toLowerCase()
-
-  // Serve the default region at "/" instead of redirecting, so agents and
-  // crawlers get the storefront content directly from the root URL.
-  if (urlHasCountry || request.nextUrl.pathname === "/") {
-    const response = urlHasCountry
-      ? NextResponse.next()
-      : NextResponse.rewrite(new URL(`/${country}`, request.url))
-    if (!cacheIdCookie) {
-      response.cookies.set("_medusa_cache_id", cacheId, {
-        maxAge: 60 * 60 * 24,
-      })
-    }
-    return response
+  if (legacy) {
+    return NextResponse.redirect(new URL(legacy, request.url), 308)
   }
 
-  // if the url doesn't have the country, redirect to it
-  const redirectPath =
-    request.nextUrl.pathname === "/" ? "" : request.nextUrl.pathname
-  const queryString = request.nextUrl.search || ""
-  const redirectUrl = `${request.nextUrl.origin}/${country}${redirectPath}${queryString}`
+  const countryPath = withStoreCountry(pathname)
 
-  return NextResponse.redirect(redirectUrl, 307)
+  if (countryPath) {
+    return NextResponse.redirect(
+      new URL(`${countryPath}${search}`, request.url),
+      307
+    )
+  }
+
+  const response = NextResponse.next()
+
+  // Identifica o visitante nas tags de cache dos dados do Medusa.
+  if (!request.cookies.get("_medusa_cache_id")) {
+    response.cookies.set("_medusa_cache_id", crypto.randomUUID(), {
+      maxAge: 60 * 60 * 24,
+    })
+  }
+
+  return response
 }
 
 export const config = {

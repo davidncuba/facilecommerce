@@ -104,7 +104,11 @@ cd apps/backend && <pm> run lint       # medusa lint
 cd apps/store-yespack && <pm> run lint    # eslint (flat config)
 ```
 
-### Test (backend only; the storefront has no test suite)
+### Test
+
+Storefront (Vitest, `src/**/*.test.{ts,tsx}`): `pnpm --filter @facilecommerce/store-yespack test`.
+
+Backend:
 
 Run the suites from `apps/backend` — it defines no plain `test` script, so the root `<pm> run test` runs nothing there.
 

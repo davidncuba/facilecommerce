@@ -1,6 +1,5 @@
 import Image from "next/image"
-
-import LocalizedClientLink from "@modules/common/components/localized-client-link"
+import Link from "next/link"
 
 type LogoProps = {
   variant?: "color" | "mono-dark"
@@ -18,7 +17,7 @@ const WIDTH = 1965
 const HEIGHT = 453
 
 const Logo = ({ variant = "color", className, ...props }: LogoProps) => (
-  <LocalizedClientLink
+  <Link
     href="/"
     className="inline-flex shrink-0 items-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
     data-testid={props["data-testid"]}
@@ -31,7 +30,7 @@ const Logo = ({ variant = "color", className, ...props }: LogoProps) => (
       priority={variant === "color"}
       className={className ?? "h-8 w-auto"}
     />
-  </LocalizedClientLink>
+  </Link>
 )
 
 export default Logo

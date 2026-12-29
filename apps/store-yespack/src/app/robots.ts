@@ -9,6 +9,7 @@ export default async function robots(): Promise<MetadataRoute.Robots> {
       userAgent: "*",
       allow: "/",
       disallow: [
+        "/carrinho",
         "/*/cart",
         "/*/checkout",
         "/*/account",
