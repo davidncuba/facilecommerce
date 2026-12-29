@@ -97,9 +97,8 @@ Legenda: 🛑 = ponto que exige aprovação/insumo do responsável antes de segu
   - `next/image` `remotePatterns` só aceita localhost e `*.s3.*.amazonaws.com`: incluir o host real das fotos.
   - Erro de local de estoque mal configurado aparece como "sem estoque": conferir na configuração.
 **Antes da loja UK (Fase 7):**
-- Renomear as escalas `green`/`blue`/`neutral` do schema e da base para nomes de papel (`brand`/`info`/`neutral`).
-- Textos pt-BR fixos nos componentes compartilhados ("Faltam", "caixas", aria-labels): prop de rótulos ou i18n.
-- Testes de tokens e contraste percorrerem todos os `tokens/*.json`. Erro para `name` duplicado no gerador.
+- Feito na identidade MakeCub: escalas com nome por marca, textos por `locale`, testes de tokens e contraste para as duas marcas.
+- Erro para `name` duplicado no gerador de temas.
 - Escala tipográfica e papéis de cor nos tokens (hoje escritos à mão no manual e no README).
 - Tema importado fora de `layer(...)`: documentar no `docs/brand/yespack/README.md`. Opcional: `:where(:root)` no tema gerado.
 - Plugin `react-hooks` no ESLint do `packages/ui` (dependência faltando no `useEffect` do `QuantitySelector`).
@@ -158,6 +157,8 @@ Legenda: 🛑 = ponto que exige aprovação/insumo do responsável antes de segu
 **🛑 Do responsável:** todos os dados de `YESPACK_PROJETO.md` §12; revisão de políticas/fiscal com contador; autorização explícita para credenciais live e para o pedido piloto.
 
 ## Fase 7 — Loja UK
+
+**Marca pronta:** MakeCub, em `docs/brand/makecub/` e `packages/ui` (tema `makecub`). Plano: `docs/superpowers/plans/2026-12-29-identidade-visual-makecub.md`. O site será feito em trabalho próprio.
 
 **Entrega:** escolha do agregador de frete UK (preferência atual ShipStation; Sendcloud se houver UE) e provider correspondente; Stripe; perfil `stores/<uk>/` (GBP, VAT); extração de `packages/storefront-core` com o que for comum entre as duas lojas; app Next.js próprio da loja UK; políticas UK GDPR/consumer law; EC2 → t4g.medium se necessário (🛑 custo).
 **Aceite:** pedido de teste UK ponta a ponta em sandbox, isolado da Yespack.

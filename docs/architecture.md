@@ -6,7 +6,7 @@ Resumo do design completo em [`superpowers/specs/2026-12-28-plataforma-ecommerce
 
 - **Plataforma multi-loja.** A Yespack é a primeira loja; uma loja no Reino Unido é a segunda prevista.
 - **Um código de backend, uma instância Medusa e um banco por loja.** Isolamento de dados, admin, clientes e pagamentos, com infraestrutura compartilhada. Sem fork por loja: o que é específico vira módulo ou flag.
-- **Um frontend por loja** (`apps/store-<slug>`), cada um um projeto na Vercel. Pacotes compartilhados (`packages/storefront-core`, `packages/ui`) são opcionais e ainda não existem.
+- **Um frontend por loja** (`apps/store-<slug>`), cada um um projeto na Vercel. `packages/ui` traz componentes, temas e manuais de marca; `packages/storefront-core` ainda não existe.
 - **Regras no backend.** Preço, desconto, estoque e frete nunca são decididos pelo navegador.
 - **Integrações por configuração.** Yespack: Mercado Pago, Melhor Envio, FacilWork (ERP), Amazon SES. Loja UK: Stripe e agregador de frete britânico (a decidir).
 - **Atacado** usa o preço por faixa de quantidade nativo do Medusa, por variante.
@@ -75,6 +75,21 @@ Plano: [`superpowers/plans/2026-12-29-fase-2b-paginas-loja.md`](superpowers/plan
 - Modelo `custom_quote`: nome, telefone, e-mail, empresa, finalidade, medida aproximada, quantidade, com marca, data desejada, mensagem e status (`novo`, `em_contato`, `fechado`, `perdido`). Validação em `validation.ts`; gravação por workflows (`workflows/custom-quote`).
 - `POST /store/custom-quotes`: a loja envia pelo servidor (server action em `lib/yespack/quote.ts`) e repassa o IP do cliente em `x-forwarded-for`. Limite de 5 envios por IP a cada 10 minutos (`lib/rate-limit.ts`), no Redis do projeto quando há `REDIS_URL` e em memória quando não há; se o Redis falhar, o envio passa. Campo isca (`website`) preenchido responde sucesso sem gravar.
 - Admin: página **Personalizadas** (`admin/routes/custom-quotes`) lista os pedidos e troca o status (`GET /admin/custom-quotes`, `POST /admin/custom-quotes/:id`).
+
+## Marcas (`packages/ui`)
+
+Duas marcas: Yespack e MakeCub (loja UK, ainda sem frontend). Os componentes são os mesmos; cada marca tem:
+
+| Onde | O quê |
+|---|---|
+| `packages/ui/tokens/<marca>.json` | cores, fontes, raio, sombras e pares de contraste; `build:themes` gera `src/themes/<marca>.css` |
+| `packages/ui/scripts/brands/<marca>.ts` | desenho do logo e destino das exportações; registrar em `build-brand-assets.ts` (`build:brand`) |
+| `packages/ui/manual/<marca>/` | textos e exemplos do manual, com `manual.css` próprio; registrar em `build-manual.tsx` (`build:manual`) |
+| `docs/brand/<marca>/` | `README.md`, `manual.html` gerado, `logo/` e, enquanto não houver loja, `app/` com favicon e ícones |
+
+- Incluir a marca nas listas dos testes `tokens`, `contrast`, `brand-assets` e `manual`.
+- Só a escala `neutral` é obrigatória. `green` e `blue` são mapeadas em `base.css`; as demais levam o mapeamento no próprio tema.
+- Textos e leitura de números dos componentes seguem o `locale` (`src/lib/labels.ts`): inglês para `en*`, português nos demais.
 
 ## Desvios do starter
 
