@@ -17,6 +17,8 @@ import {
 
 const NO_OPTIONS =
   "Não há entrega para este endereço. Confira o CEP na seção Entrega."
+const LOAD_FAILED =
+  "Não foi possível carregar as opções de frete. Recarregue a página."
 const CHOOSE = "Escolha uma opção de frete."
 
 const money = (amount: number) =>
@@ -48,6 +50,7 @@ function OptionLabel({
 export default function ShippingSection({
   state,
   options,
+  loadFailed = false,
   productionDays,
   initialOptionId,
   onSaved,
@@ -56,6 +59,8 @@ export default function ShippingSection({
 }: {
   state: SectionState
   options: ShippingChoice[]
+  /** As opções não carregaram (e não é que não haja entrega). */
+  loadFailed?: boolean
   /** O maior prazo de produção entre as linhas (0 sem ficha). */
   productionDays: number
   initialOptionId: string | null
@@ -93,7 +98,11 @@ export default function ShippingSection({
         chosen && <OptionLabel option={chosen} productionDays={productionDays} />
       }
     >
-      {options.length === 0 ? (
+      {loadFailed ? (
+        <p role="alert" className="text-sm font-medium text-destructive">
+          {LOAD_FAILED}
+        </p>
+      ) : options.length === 0 ? (
         <p className="text-sm text-muted-foreground">{NO_OPTIONS}</p>
       ) : (
         <form onSubmit={submit} noValidate className="flex flex-col gap-4">

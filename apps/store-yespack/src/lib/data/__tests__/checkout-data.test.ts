@@ -58,4 +58,14 @@ describe("listCartShippingMethods", () => {
       fields: "+metadata",
     })
   })
+
+  it("falha na leitura: null, com o erro no log", async () => {
+    const failure = new Error("HTTP 500")
+    const error = vi.spyOn(console, "error").mockImplementation(() => {})
+    fetch.mockRejectedValue(failure)
+
+    await expect(listCartShippingMethods("cart_1")).resolves.toBeNull()
+    expect(error).toHaveBeenCalledWith(expect.any(String), failure)
+    error.mockRestore()
+  })
 })

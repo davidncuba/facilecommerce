@@ -86,6 +86,8 @@ export default async function Checkout() {
       <CheckoutForm
         initial={checkoutInitial(cart, choices)}
         shippingOptions={choices}
+        // `null` é falha ao carregar; `[]`, sem entrega para o endereço.
+        shippingLoadFailed={options === null}
         productionDays={productionDays}
         summary={<CheckoutSummary cart={cart} />}
       />

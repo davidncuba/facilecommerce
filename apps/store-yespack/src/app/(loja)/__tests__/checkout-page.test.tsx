@@ -199,6 +199,28 @@ describe("página /checkout", () => {
     )
   })
 
+  it.each([
+    [
+      "falha ao carregar as opções",
+      null,
+      "Não foi possível carregar as opções de frete. Recarregue a página.",
+    ],
+    [
+      "nenhuma opção para o endereço",
+      [],
+      "Não há entrega para este endereço. Confira o CEP na seção Entrega.",
+    ],
+  ])("frete com %s: mensagem própria", async (_case, options, message) => {
+    retrieveCart.mockResolvedValue({ ...savedCart, shipping_methods: [] })
+    listCartShippingMethods.mockResolvedValue(options)
+
+    render(await Checkout())
+
+    expect(text(screen.getByRole("region", { name: "Frete" }))).toContain(
+      message
+    )
+  })
+
   it("carrinho só com contato: abre o Comprador", async () => {
     retrieveCart.mockResolvedValue({
       ...savedCart,

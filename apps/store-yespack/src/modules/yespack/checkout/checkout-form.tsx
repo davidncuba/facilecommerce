@@ -29,11 +29,14 @@ const ORDER_FAILED = "Não foi possível criar o pedido. Tente de novo."
 export default function CheckoutForm({
   initial,
   shippingOptions,
+  shippingLoadFailed = false,
   productionDays,
   summary,
 }: {
   initial: CheckoutInitial
   shippingOptions: ShippingChoice[]
+  /** As opções de frete não carregaram. */
+  shippingLoadFailed?: boolean
   productionDays: number
   /** Resumo com os valores do carrinho do servidor. */
   summary: React.ReactNode
@@ -150,6 +153,7 @@ export default function CheckoutForm({
           <ShippingSection
             {...common("shipping")}
             options={shippingOptions}
+            loadFailed={shippingLoadFailed}
             productionDays={productionDays}
             initialOptionId={initial.shippingOptionId}
           />

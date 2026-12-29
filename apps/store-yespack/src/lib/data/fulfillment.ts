@@ -30,7 +30,9 @@ export const listCartShippingMethods = async (cartId: string) => {
       }
     )
     .then(({ shipping_options }) => shipping_options)
-    .catch(() => {
+    .catch((error) => {
+      // `null` é falha ao carregar; `[]`, nenhuma entrega para o endereço.
+      console.error("[checkout] opções de frete indisponíveis:", error)
       return null
     })
 }
