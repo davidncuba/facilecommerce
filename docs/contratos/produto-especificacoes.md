@@ -31,7 +31,7 @@ Fonte das decisões: [design da Fase 2 parte 1](../superpowers/specs/2026-12-28-
 | `weight` | número, g | expedição (Melhor Envio) |
 | `length`, `width`, `height` | número, cm | medidas de **expedição** (não são as da caixa montada) |
 | preço sem `min_quantity`, na moeda do perfil | decimal (`2.5` = R$ 2,50) | preço base |
-| opções da variante | texto | cor e tipo de visor, quando variam entre as variantes; os valores vêm das listas abaixo (o backend não confere) |
+| opções da variante | texto | cor e tipo de visor, quando variam entre as variantes; os valores vêm das listas abaixo e o backend confere (veja [Opções Cor e Visor](#opções-cor-e-visor)) |
 
 ### Módulo `productSpecs`
 
@@ -69,6 +69,31 @@ O par (`kind`, `slug`) é único entre os não excluídos.
 3. Senão, criar com `status: "review"`. Alguém revisa na página **Atributos** do admin.
 
 A comparação é só pelo slug: "Papelão" e "papelao" são o mesmo valor; "Papel Kraft" e "Kraft" são dois.
+
+## Opções Cor e Visor
+
+Uma opção de produto segue uma lista de Atributos quando o título dela (sem acento e em minúsculas) é o que o perfil da loja diz em `attributeOptions` (Yespack: `{ "color": "Cor", "window_type": "Visor" }`). Sem `attributeOptions`, nada é conferido.
+
+- **Valor aceito:** rótulo de um Atributo **ativo** da lista, sem diferença de maiúsculas e acentos; é gravado como o rótulo da lista. Fora disso, o pedido é recusado sem gravar: `A cor "{valor}" não está na lista de Atributos. Cadastre em Atributos ou escolha um valor da lista.` (`O visor "{valor}" …`).
+- **Onde é conferido:** criação de produto e criação ou alteração de opção (hooks, `workflows/hooks/validate-attribute-options.ts`) e, por middleware, `POST /admin/product-options/:id/values/:value_id`, `POST /admin/products/:id/options/batch`, `POST /admin/products/:id` e `POST /admin/products/batch`. Nas duas últimas, só as opções que o pedido liga (`option_ids`): um produto com valor antigo fora da lista continua editável. Quem grava direto no módulo Product não é conferido. A importação CSV do admin ficou fora: a atualização de produtos existentes não passa por essa conferência (a criação passa pelo hook, sem teste próprio).
+- **A opção manda na ficha técnica:** o subscriber `sync-option-attributes` (produto ou variante criados e alterados, valor de opção alterado) copia o Atributo da opção para `color`/`window_type` da variante. É assíncrono. Valor fora da lista não é copiado.
+- `POST /admin/products/:id/specs` recusa uma cor ou visor diferente do da opção; no painel de dados técnicos o campo fica só leitura.
+- **Trocar um valor fora da lista:** widget **Opções de Atributo** na página do produto (`GET`/`POST /admin/products/:id/attribute-options`, corpo `{value_id, label}`).
+
+## Alterar as listas
+
+| Alteração em `attribute_value` | Efeito |
+|---|---|
+| renomear | o slug segue o rótulo, os valores de opção com o rótulo antigo passam ao novo e os produtos atingidos são reindexados, num só workflow |
+| passar para `review` ou apagar um valor em uso (opção ou ficha) | recusado com 409 e a lista dos produtos (`products`) |
+
+A integração com um valor `review` (desconhecido, veja [Listas](#listas-attribute_value)) pode gravá-lo na ficha técnica, mas **não** numa opção Cor/Visor: a opção só aceita valor ativo. Atributo `review` também não aparece na busca nem nos filtros.
+
+## Evento `product-spec.updated`
+
+Payload `{ "id": "<product_id>" }`, um por produto. Sai quando a ficha técnica é gravada (`upsertProductSpecsWorkflow`) e quando um Atributo muda (`updateAttributeValueWorkflow`). O índice de busca reindexa o produto ao recebê-lo: quem gravar fora desses workflows deixa a busca atrasada até o job de hora em hora (`jobs/reindex-products.ts`).
+
+A loja lê os rótulos ativos em `GET /store/attribute-values` (com chave publicável).
 
 ## Como gravar e ler
 
@@ -110,3 +135,4 @@ Leitura pela loja (com chave publicável, só produto publicado no canal): `GET 
 - Como as fotos são enviadas.
 - Quais campos são obrigatórios na criação.
 - Produto ou variante descontinuados no FacilWork.
+- Cor ou visor desconhecido numa opção de variante: a opção recusa valor que não seja ativo na lista (veja acima).

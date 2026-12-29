@@ -85,6 +85,8 @@ Separadamente: `pnpm backend:dev` e `pnpm store:dev`.
 
 O `seed:demo` cria exemplos `[FICTÍCIO]` (mínimo 10, múltiplo 5, faixas de 10% a partir de 50 e 18% a partir de 200). Ele só grava o que falta; se a loja ficar sem nenhuma faixa, recria as de demonstração. **Os percentuais não são reais: troque no admin.** Num banco anterior a estes módulos, rode `pnpm medusa db:migrate` antes.
 
+As opções de variante **Cor** e **Visor** só aceitam valores das listas de **Atributos**.
+
 Campos e rotas: [`docs/contratos/produto-especificacoes.md`](docs/contratos/produto-especificacoes.md).
 
 ## Loja (`apps/store-yespack`)
@@ -106,6 +108,23 @@ Campos e rotas: [`docs/contratos/produto-especificacoes.md`](docs/contratos/prod
 | `/politicas/[slug]` | `privacidade`, `entregas`, `trocas` e `condicoes` |
 
 Checkout, pedido e conta continuam com o país na URL (`/br/checkout`, `/br/order/...`, `/br/account`) até a Fase 3. Os endereços antigos do starter (`/br/store`, `/br/products/...`, `/br/cart`, `/cart`...) redirecionam com 308 para as rotas novas (`src/lib/yespack/redirects.ts`, aplicado no `src/middleware.ts`).
+
+**Busca e filtros** (`/produtos` e `/categoria/[slug]`), pela URL:
+
+| Parâmetro | Valor |
+|---|---|
+| `q` | texto buscado (português, aceita acento faltando e erro de digitação) |
+| `categoria` | slug da categoria (só em `/produtos`) |
+| `medida` | caixa montada `CxLxA` em cm: `8x8x3`, `15.5x12x4` |
+| `material`, `cor`, `visor` | slug do Atributo |
+| `ordem` | `relevancia` (padrão com `q`), `novidades` (padrão sem `q`), `menor-preco`, `maior-preco` |
+| `page` | página, a partir de 2 |
+
+Vários valores repetem o parâmetro (`?cor=kraft&cor=branca`). Valor desconhecido é ignorado. O endereço é montado em `src/lib/yespack/search/params.ts`.
+
+**Fotos.** O `next/image` só otimiza imagens do backend local (`http://localhost:9000/static/...`, em desenvolvimento) e das origens listadas em `NEXT_PUBLIC_IMAGE_HOSTS`, separadas por vírgula, cada uma `https://host[/caminho]`. Foto de qualquer outro host falha. Defina a variável antes de servir imagens do S3 ou CloudFront (ela substitui os antigos `MEDUSA_CLOUD_S3_*`) e reinicie ou refaça o build. A URL do backend em produção nunca pode ser local.
+
+**Reindexar a busca.** O índice se atualiza pelos eventos do catálogo e da ficha técnica, e um job o reconstrói de hora em hora. Para fazer na hora: no admin, **Settings > Search**, índice `product`, reindexar. Faça isso depois de atualizar um banco que já existia antes da busca em português (depois do `db:migrate`), ou se a busca vier vazia.
 
 O catálogo (produtos, categorias, atacado e especificações) fica em cache por 5 minutos: o que muda no admin chega à loja nesse prazo. Os textos de Sobre, Políticas e diferenciais (`src/content/`) são `[FICTÍCIO]`.
 

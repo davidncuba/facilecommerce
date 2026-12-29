@@ -39,7 +39,7 @@ Legenda: 🛑 = ponto que exige aprovação/insumo do responsável antes de segu
 - `pnpm backend:dev` (turbo) não repassa variáveis do shell (ex.: `STORE_CORS`) para subir a loja em outra porta. Documentar no README.
 **Feito:** parte 1, dados de produto e admin (módulos `product-specs` e `wholesale`, validação no carrinho, atacado contra promoções, telas do admin, seed demo, contrato `docs/contratos/produto-especificacoes.md`). Ver `docs/superpowers/plans/2026-12-28-fase-2a-produtos-admin.md`.
 **Herdado da parte 1 (Fase 2a):**
-- **Decidido (2026-12-28): fazer na parte 3 (busca e filtros).** Quando cor ou visor são opção da variante, conferir os valores contra as listas de Atributos (spec da 2a, linha 53): validação no backend + seletor no admin. Até lá, digitar os valores iguais aos da página Atributos.
+- ~~**Decidido (2026-12-28): fazer na parte 3 (busca e filtros).** Quando cor ou visor são opção da variante, conferir os valores contra as listas de Atributos (spec da 2a, linha 53): validação no backend + seletor no admin. Até lá, digitar os valores iguais aos da página Atributos.~~ Resolvido na parte 3.
 - Loja (parte 2):
   - ~~Mostrar "cupom não se aplica a itens em atacado" quando um código enviado some de `cart.promotions`. O cupom não volta sozinho se a quantidade cair abaixo da faixa.~~ Resolvido na parte 2.
   - ~~O selo de atacado vem de `metadata.wholesale_tier_min_quantity` da linha.~~ Resolvido na parte 2.
@@ -87,15 +87,25 @@ Legenda: 🛑 = ponto que exige aprovação/insumo do responsável antes de segu
   - Galeria: placeholder duplicado do `packages/ui` e índice depois de foto que falhou; seletor de variantes só testado em unidade (sem produto com várias variantes no seed).
   - Após um ajuste automático recusado, o seletor mostra o valor ajustado enquanto o carrinho tem o antigo.
   - Heurística de `cartErrorMessage` (`\b` não é Unicode; erro de configuração de estoque vira "sem estoque" e só `warn`).
-  - JSON-LD do produto saiu com o starter (`product-structured-data`, no histórico em `45728da`): refazer no SEO.
+  - ~~JSON-LD do produto saiu com o starter (`product-structured-data`, no histórico em `45728da`): refazer no SEO.~~ Resolvido na parte 3.
 - Checkout (Fase 3):
   - `/carrinho` ignora `?error=payment_failed|order_failed` do retorno do pagamento: mostrar a mensagem (grave depois de pagamento autorizado).
   - "Voltar ao carrinho" do checkout aponta para `/cart` (redirect).
   - `/br/checkout` abre direto pela URL com linha acima do estoque (o servidor recusa na conclusão).
 - Deploy (Fase 5):
   - O proxy precisa sobrescrever `x-forwarded-for` (o limite de envios das Personalizadas usa o primeiro IP).
-  - `next/image` `remotePatterns` só aceita localhost e `*.s3.*.amazonaws.com`: incluir o host real das fotos.
+  - ~~`next/image` `remotePatterns` só aceita localhost e `*.s3.*.amazonaws.com`: incluir o host real das fotos.~~ Resolvido na parte 3 (`NEXT_PUBLIC_IMAGE_HOSTS`, ver abaixo).
   - Erro de local de estoque mal configurado aparece como "sem estoque": conferir na configuração.
+**Feito:** parte 3, busca, filtros, SEO e Cor/Visor (busca em português com tolerância a erro no Postgres, filtros com contagem e ordenação em `/produtos` e `/categoria/[slug]`, canonical, sitemap, robots e JSON-LD, imagens otimizadas, opções Cor/Visor presas às listas de Atributos com widget no admin). Ver `docs/superpowers/plans/2026-12-29-fase-2c-busca-filtros-seo.md`.
+**Herdado da parte 3 (Fase 2c):**
+- Admin:
+  - A importação CSV de produtos ficou fora da conferência de Cor/Visor: a atualização de produtos existentes não é conferida (a criação passa pelo hook, sem teste próprio).
+  - Rotas sem hook de workflow, conferidas por middleware (rever ao atualizar o Medusa): `POST /admin/product-options/:id/values/:value_id`, `/admin/products/:id/options/batch`, `/admin/products/:id` e `/admin/products/batch`.
+- Deploy (Fase 5):
+  - Num banco que já existe, reindexar o `product` depois do `db:migrate` (senão, até 1h de busca em inglês).
+  - Definir `NEXT_PUBLIC_IMAGE_HOSTS` antes de servir imagens do S3/CloudFront: foto de host fora da lista falha.
+  - A URL do backend em produção nunca pode ser local (liga `dangerouslyAllowLocalIP` no otimizador de imagens).
+
 **Antes da loja UK (Fase 7):**
 - Feito na identidade MakeCub: escalas com nome por marca, textos por `locale`, testes de tokens e contraste para as duas marcas.
 - Erro para `name` duplicado no gerador de temas.

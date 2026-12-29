@@ -76,6 +76,28 @@ Plano: [`superpowers/plans/2026-12-29-fase-2b-paginas-loja.md`](superpowers/plan
 - `POST /store/custom-quotes`: a loja envia pelo servidor (server action em `lib/yespack/quote.ts`) e repassa o IP do cliente em `x-forwarded-for`. Limite de 5 envios por IP a cada 10 minutos (`lib/rate-limit.ts`), no Redis do projeto quando há `REDIS_URL` e em memória quando não há; se o Redis falhar, o envio passa. Campo isca (`website`) preenchido responde sucesso sem gravar.
 - Admin: página **Personalizadas** (`admin/routes/custom-quotes`) lista os pedidos e troca o status (`GET /admin/custom-quotes`, `POST /admin/custom-quotes/:id`).
 
+## Busca, filtros, SEO e Cor/Visor (Fase 2, parte 3)
+
+Spec: [`superpowers/specs/2026-12-29-fase-2c-busca-filtros-seo-design.md`](superpowers/specs/2026-12-29-fase-2c-busca-filtros-seo-design.md). Plano: [`superpowers/plans/2026-12-29-fase-2c-busca-filtros-seo.md`](superpowers/plans/2026-12-29-fase-2c-busca-filtros-seo.md).
+
+**Busca** (backend, caminhos relativos a `apps/backend/src`):
+
+- Módulo Search do Medusa com o provider `search-postgres` (`engine: "native"`), no Postgres que já existe. Rota `POST /store/search` (só publicados do canal da chave).
+- A língua vem de `profile.locale` (`lib/search/language.ts`: `pt*` → `portuguese`, o resto → `english`). A configuração de texto `medusa_search_portuguese` (`unaccent` + `portuguese_stem`) é criada pela nossa migração `modules/product-specs/migrations/Migration20261229130000_search_text_config.ts`.
+- Tolerância a erro de digitação só quando o pedido manda `search_options.typo_tolerance: true` (a loja manda em toda consulta com `q`).
+- Índice `product` (`search/product.ts`): além dos campos do starter, `material`, `color` e `window_type` (slugs de Atributo), `size` (`8x8x3`, cm) e `spec_labels` (rótulos, para o texto). Vale o dado de cada variante, ou o do produto; Atributo a revisar fica fora.
+- Atualização: eventos do catálogo e `product-spec.updated` (ficha ou Atributo). Price lists não emitem evento: o job `jobs/reindex-products.ts` reconstrói o índice de hora em hora.
+- **Depois do deploy desta parte num banco que já existe, reindexe o `product`** (Settings > Search no admin). A língua não entra no hash da definição do índice: sem reindexar, os documentos antigos podem ficar em inglês até o job seguinte (até 1 hora).
+
+**Cor e Visor:** as opções de variante com os títulos de `profile.attributeOptions` só aceitam rótulos ativos das listas de Atributos, e o valor é copiado para a ficha da variante. Regras e rotas no [contrato](contratos/produto-especificacoes.md#opções-cor-e-visor).
+
+**Loja** (`apps/store-yespack/src`):
+
+- `lib/yespack/search/`: parâmetros da URL (`q`, `categoria`, `medida`, `material`, `cor`, `visor`, `ordem`, `page`), consulta ao índice e contagens. Valor desconhecido é descartado. Dentro de um grupo vale "ou", entre grupos "e"; cada grupo é contado sem a própria escolha (uma consulta a mais por grupo escolhido).
+- Do índice vêm ids, ordem e contagens; os cards são montados como antes. Se a busca ou as listas falham, a página mostra o catálogo sem filtros com o aviso "A busca está indisponível agora".
+- SEO: `title`, description e canonical por página; catálogo com busca, filtro ou ordem leva `noindex, follow`; JSON-LD (`Product`/`AggregateOffer`, `BreadcrumbList`, `Organization`, `WebSite` com `SearchAction`), sem avaliações; `sitemap.ts` e `robots.ts`.
+- Imagens otimizadas pelo `next/image` (`image-hosts.js`): fora o backend local, só as origens de `NEXT_PUBLIC_IMAGE_HOSTS`. `dangerouslyAllowLocalIP` só liga quando a URL do backend é local, então **a URL do backend em produção nunca pode ser local**.
+
 ## Marcas (`packages/ui`)
 
 Duas marcas: Yespack e MakeCub (loja UK, ainda sem frontend). Os componentes são os mesmos; cada marca tem:
