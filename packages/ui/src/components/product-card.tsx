@@ -3,6 +3,7 @@
 import * as React from "react"
 import { Badge } from "@facilecommerce/ui/components/badge"
 import { Price } from "@facilecommerce/ui/components/price"
+import { labelsFor } from "@facilecommerce/ui/lib/labels"
 import { formatMoney } from "@facilecommerce/ui/lib/money"
 import { cn } from "@facilecommerce/ui/lib/utils"
 import { Package } from "lucide-react"
@@ -40,6 +41,7 @@ function ProductCard({
   imageComponent?: React.ElementType
   className?: string
 }) {
+  const labels = labelsFor(locale)
   // guarda a url que falhou: uma url nova volta a ser tentada
   const [failedUrl, setFailedUrl] = React.useState<string | null>(null)
 
@@ -77,16 +79,14 @@ function ProductCard({
           <p className="truncate text-xs text-muted-foreground">{subtitle}</p>
         )}
         <Price amount={price} currencyCode={currencyCode} locale={locale} />
-        {soldOut && <Badge variant="secondary">Esgotado</Badge>}
+        {soldOut && <Badge variant="secondary">{labels.soldOut}</Badge>}
         {!soldOut &&
           wholesaleFromAmount !== undefined &&
           wholesaleFromAmount < price && (
             <p className="text-xs font-medium text-wholesale tabular-nums">
               {wholesaleFromQuantity === undefined
-                ? "Atacado: "
-                : `Atacado a partir de ${wholesaleFromQuantity} ${
-                    wholesaleFromQuantity === 1 ? "caixa" : "caixas"
-                  }: `}
+                ? labels.wholesale
+                : labels.wholesaleFrom(wholesaleFromQuantity)}
               <span className="font-heading">
                 {formatMoney(wholesaleFromAmount, currencyCode, locale)}
               </span>

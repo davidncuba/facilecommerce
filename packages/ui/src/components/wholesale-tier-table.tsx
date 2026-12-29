@@ -1,3 +1,4 @@
+import { labelsFor, type UiLabels } from "@facilecommerce/ui/lib/labels"
 import { formatMoney } from "@facilecommerce/ui/lib/money"
 import { cn } from "@facilecommerce/ui/lib/utils"
 import {
@@ -5,10 +6,13 @@ import {
   type WholesaleTier,
 } from "@facilecommerce/ui/lib/wholesale"
 
-const rangeLabel = ({ minQuantity, maxQuantity }: WholesaleTier) => {
-  if (maxQuantity === null) return `${minQuantity} ou mais`
+const rangeLabel = (
+  { minQuantity, maxQuantity }: WholesaleTier,
+  labels: UiLabels
+) => {
+  if (maxQuantity === null) return labels.orMore(minQuantity)
   if (maxQuantity === minQuantity) return `${minQuantity}`
-  return `${minQuantity} a ${maxQuantity}`
+  return labels.range(minQuantity, maxQuantity)
 }
 
 function WholesaleTierTable({
@@ -24,6 +28,7 @@ function WholesaleTierTable({
   activeQuantity?: number
   className?: string
 }) {
+  const labels = labelsFor(locale)
   const active =
     activeQuantity === undefined ? null : getActiveTier(tiers, activeQuantity)
 
@@ -32,14 +37,14 @@ function WholesaleTierTable({
       data-slot="wholesale-tier-table"
       className={cn("w-full border border-border text-sm", className)}
     >
-      <caption className="sr-only">Preços de atacado por quantidade</caption>
+      <caption className="sr-only">{labels.tiersCaption}</caption>
       <thead className="bg-muted text-muted-foreground">
         <tr>
           <th scope="col" className="px-3 py-2 text-left font-medium">
-            Quantidade
+            {labels.quantity}
           </th>
           <th scope="col" className="px-3 py-2 text-right font-medium">
-            Preço por caixa
+            {labels.unitPrice}
           </th>
         </tr>
       </thead>
@@ -55,7 +60,7 @@ function WholesaleTierTable({
                 tier === active && "bg-wholesale-muted font-bold text-wholesale"
               )}
             >
-              <td className="px-3 py-2 tabular-nums">{rangeLabel(tier)}</td>
+              <td className="px-3 py-2 tabular-nums">{rangeLabel(tier, labels)}</td>
               <td className="px-3 py-2 text-right font-heading tabular-nums">
                 {formatMoney(tier.unitAmount, currencyCode, locale)}
               </td>

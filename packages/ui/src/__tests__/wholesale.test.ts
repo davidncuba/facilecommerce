@@ -3,6 +3,7 @@ import {
   getActiveTier,
   getNextTier,
   normalizeQuantity,
+  parseQuantity,
   type WholesaleTier,
 } from "../lib/wholesale"
 
@@ -51,6 +52,28 @@ describe("normalizeQuantity", () => {
   it("passo ou minimo invalidos caem para 1", () => {
     expect(normalizeQuantity(3, { min: 0, step: 0 })).toBe(3)
     expect(normalizeQuantity("", { min: NaN, step: -5 })).toBe(1)
+  })
+})
+
+describe("quantidade por idioma", () => {
+  it.each([
+    ["1,000", "en-GB", 1000],
+    ["12,000.5", "en-GB", 12000.5],
+    ["2.5", "en-GB", 2.5],
+    ["1.000", "pt-BR", 1000],
+    ["1.000", undefined, 1000],
+  ])("%s em %s vale %d", (raw, locale, expected) => {
+    expect(parseQuantity(raw, locale)).toBe(expected)
+  })
+
+  it("vírgula fora do lugar em inglês não é decimal", () => {
+    expect(parseQuantity("12,4", "en-GB")).toBeNaN()
+  })
+
+  it("normalizeQuantity repassa o idioma", () => {
+    expect(
+      normalizeQuantity("1,000", { min: 1, step: 1, locale: "en-GB" })
+    ).toBe(1000)
   })
 })
 

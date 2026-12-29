@@ -1,3 +1,4 @@
+import { labelsFor } from "@facilecommerce/ui/lib/labels"
 import { formatMoney } from "@facilecommerce/ui/lib/money"
 import { cn } from "@facilecommerce/ui/lib/utils"
 
@@ -17,6 +18,7 @@ function Price({
   className?: string
 }) {
   const format = (value: number) => formatMoney(value, currencyCode, locale)
+  const labels = labelsFor(locale)
 
   return (
     <div
@@ -28,7 +30,7 @@ function Price({
     >
       {compareAtAmount !== undefined && compareAtAmount > amount && (
         <span className="text-sm text-muted-foreground">
-          <span className="sr-only">Preço anterior: </span>
+          <span className="sr-only">{labels.previousPrice}</span>
           <s>{format(compareAtAmount)}</s>
         </span>
       )}
@@ -37,7 +39,8 @@ function Price({
       </span>
       {wholesaleAmount !== undefined && wholesaleAmount < amount && (
         <span className="rounded-sm bg-wholesale-muted px-2 py-0.5 text-sm font-bold text-wholesale">
-          Atacado: {format(wholesaleAmount)}
+          {labels.wholesale}
+          {format(wholesaleAmount)}
         </span>
       )}
     </div>

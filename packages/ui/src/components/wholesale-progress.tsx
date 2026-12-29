@@ -1,3 +1,4 @@
+import { labelsFor } from "@facilecommerce/ui/lib/labels"
 import { formatMoney } from "@facilecommerce/ui/lib/money"
 import { cn } from "@facilecommerce/ui/lib/utils"
 import {
@@ -9,8 +10,8 @@ import {
 function WholesaleProgress({
   tiers,
   quantity,
-  unit = "caixas",
-  unitSingular = unit === "caixas" ? "caixa" : unit,
+  unit,
+  unitSingular,
   currencyCode = "brl",
   locale = "pt-BR",
   className,
@@ -23,6 +24,7 @@ function WholesaleProgress({
   locale?: string
   className?: string
 }) {
+  const labels = labelsFor(locale)
   // sem faixas, ou todas pelo mesmo preço, não há desconto a mostrar
   if (tiers.every((tier) => tier.unitAmount === tiers[0]?.unitAmount)) {
     return null
@@ -39,6 +41,13 @@ function WholesaleProgress({
   // abaixo da primeira faixa e sem próxima mais barata, não há o que dizer
   if (!next && !active) return null
 
+  const plural = unit ?? labels.unit
+  const singular =
+    unitSingular ?? (plural === labels.unit ? labels.unitSingular : plural)
+  const [before, after] = next
+    ? labels.missing(next.missing, next.missing === 1 ? singular : plural)
+    : []
+
   return (
     <p
       data-slot="wholesale-progress"
@@ -50,15 +59,14 @@ function WholesaleProgress({
     >
       {next ? (
         <>
-          {next.missing === 1 ? "Falta" : "Faltam"} {next.missing}{" "}
-          {next.missing === 1 ? unitSingular : unit} para o preço de atacado (
+          {before}
           <span className="font-heading">
             {formatMoney(next.tier.unitAmount, currencyCode, locale)}
-          </span>{" "}
-          cada)
+          </span>
+          {after}
         </>
       ) : (
-        "Você já está no melhor preço de atacado"
+        labels.bestPrice
       )}
     </p>
   )
