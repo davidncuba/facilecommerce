@@ -74,20 +74,28 @@ async function loadExample(
 }
 
 // Cada bloco cai sozinho: uma API fora do ar esconde o bloco, não a home.
-const orEmpty = <T>(promise: Promise<T>, fallback: T): Promise<T> =>
-  promise.catch(() => fallback)
+const orEmpty = <T>(
+  block: string,
+  promise: Promise<T>,
+  fallback: T
+): Promise<T> =>
+  promise.catch((error: unknown) => {
+    console.error(`[home] bloco "${block}" escondido:`, error)
+    return fallback
+  })
 
 export async function loadHome(): Promise<HomeData> {
   const [featured, categories, tiers] = await Promise.all([
-    orEmpty(loadFeatured(), { collection: null, products: [] }),
+    orEmpty("destaque", loadFeatured(), { collection: null, products: [] }),
     orEmpty(
+      "categorias",
       listCategories({
         fields: "id,name,handle,rank,parent_category_id",
         parent_category_id: "null",
       }),
       []
     ),
-    orEmpty(getStoreTiers(), []),
+    orEmpty("atacado", getStoreTiers(), []),
   ])
 
   const [items, example] = await Promise.all([
@@ -95,6 +103,7 @@ export async function loadHome(): Promise<HomeData> {
     tiers.length === 0
       ? null
       : orEmpty(
+          "exemplo de economia",
           (async () =>
             loadExample(
               featured.products[0] ?? (await products({ limit: 1 }))[0]

@@ -1,6 +1,7 @@
 "use server"
 
 import { sdk } from "@lib/config"
+import { CATALOG_REVALIDATE_SECONDS } from "@lib/yespack/cache"
 import { OptionValueIds } from "@lib/util/product-option-filters"
 import { SortOptions, sortProducts } from "@lib/util/sort-products"
 import { HttpTypes } from "@medusajs/types"
@@ -57,6 +58,7 @@ export const listProducts = async ({
 
   const next = {
     ...(await getCacheOptions("products")),
+    revalidate: CATALOG_REVALIDATE_SECONDS,
   }
 
   return sdk.client

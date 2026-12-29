@@ -26,12 +26,18 @@ export async function loadVariantTiers(
     return new Map()
   }
 
-  return getVariantTiers(ids).catch(() => new Map())
+  return getVariantTiers(ids).catch((error: unknown) => {
+    console.error("[catálogo] faixas de atacado indisponíveis:", error)
+    return new Map()
+  })
 }
 
 /** Especificações de um produto; sem elas o card fica sem medida. */
 const loadSpecs = (productId: string): Promise<Map<string, VariantSpecView>> =>
-  getProductSpecs(productId).catch(() => new Map())
+  getProductSpecs(productId).catch((error: unknown) => {
+    console.error(`[catálogo] especificações do produto ${productId}:`, error)
+    return new Map()
+  })
 
 export async function loadCardData(
   products: HttpTypes.StoreProduct[]

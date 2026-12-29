@@ -1,5 +1,6 @@
 import type { WholesaleTier } from "@facilecommerce/ui/lib/wholesale"
 import { sdk } from "@lib/config"
+import { CATALOG_REVALIDATE_SECONDS } from "@lib/yespack/cache"
 import { getAuthHeaders, getCacheOptions } from "@lib/data/cookies"
 
 export type StoreTier = {
@@ -24,7 +25,7 @@ const fetchWholesale = async <T>(
     headers: { ...(await getAuthHeaders()) },
     // O revalidate faz uma mudança feita no admin aparecer sem novo deploy.
     next: {
-      revalidate: 300,
+      revalidate: CATALOG_REVALIDATE_SECONDS,
       tags: [tag, ...((await getCacheOptions(tag)).tags ?? [])],
     },
     cache: "force-cache",

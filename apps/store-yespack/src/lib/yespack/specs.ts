@@ -1,4 +1,5 @@
 import { sdk } from "@lib/config"
+import { CATALOG_REVALIDATE_SECONDS } from "@lib/yespack/cache"
 import { getAuthHeaders, getCacheOptions } from "@lib/data/cookies"
 
 export type Dims = { length: number; width: number; height: number }
@@ -75,7 +76,7 @@ export async function getProductSpecs(
       method: "GET",
       headers: { ...(await getAuthHeaders()) },
       next: {
-        revalidate: 300,
+        revalidate: CATALOG_REVALIDATE_SECONDS,
         tags: [
           "product-specs",
           ...((await getCacheOptions("product-specs")).tags ?? []),
