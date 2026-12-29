@@ -74,6 +74,28 @@ Legenda: 🛑 = ponto que exige aprovação/insumo do responsável antes de segu
   - O relatório de simulação (spec da plataforma :183) ainda diz "criado/alterado".
 - Pagamento (Fase 3): recusar a quantidade na conclusão depois de um pagamento capturado gera estorno.
 **Feito:** parte 2, páginas da loja (rotas em português com região fixa no Brasil, home, catálogo, categoria, produto com faixas e estoque, carrinho com atacado e cupom, atacado, Personalizadas com o módulo `custom-quote` e a página no admin, sobre e políticas `[FICTÍCIO]`, redirects do starter e limpeza do starter). Ver `docs/superpowers/plans/2026-12-29-fase-2b-paginas-loja.md`.
+**Herdado da parte 2 (Fase 2b):**
+- Para decidir com o responsável:
+  - Cupom aplicado some sem aviso quando a quantidade entra no atacado (hoje só avisa no momento de aplicar).
+  - O selo do carrinho no cabeçalho conta caixas (quase sempre "99+" para quem compra 50 a 500): contar linhas?
+- Loja (parte 3 ou antes do lançamento):
+  - A estimativa da página do produto ignora o que já está no carrinho (a faixa cobrada pode ser maior que a mostrada).
+  - Total do carrinho usa `discount_total` (inclui desconto de frete): trocar por `item_discount_total`.
+  - Honeypot `website` do formulário Personalizadas pode ser preenchido por autofill: trocar o nome (loja e backend).
+  - Testes: tabela das regras do formulário contra o zod do backend, `parsePage`, `withStoreCountry`, textos institucionais (intro e descrições).
+  - `validateQuote` fora do `try` em `submitQuote`; escolha do produto do exemplo de economia repetida em `load-home.ts`.
+  - Galeria: placeholder duplicado do `packages/ui` e índice depois de foto que falhou; seletor de variantes só testado em unidade (sem produto com várias variantes no seed).
+  - Após um ajuste automático recusado, o seletor mostra o valor ajustado enquanto o carrinho tem o antigo.
+  - Heurística de `cartErrorMessage` (`\b` não é Unicode; erro de configuração de estoque vira "sem estoque" e só `warn`).
+  - JSON-LD do produto saiu com o starter (`product-structured-data`, no histórico em `45728da`): refazer no SEO.
+- Checkout (Fase 3):
+  - `/carrinho` ignora `?error=payment_failed|order_failed` do retorno do pagamento: mostrar a mensagem (grave depois de pagamento autorizado).
+  - "Voltar ao carrinho" do checkout aponta para `/cart` (redirect).
+  - `/br/checkout` abre direto pela URL com linha acima do estoque (o servidor recusa na conclusão).
+- Deploy (Fase 5):
+  - O proxy precisa sobrescrever `x-forwarded-for` (o limite de envios das Personalizadas usa o primeiro IP).
+  - `next/image` `remotePatterns` só aceita localhost e `*.s3.*.amazonaws.com`: incluir o host real das fotos.
+  - Erro de local de estoque mal configurado aparece como "sem estoque": conferir na configuração.
 **Antes da loja UK (Fase 7):**
 - Renomear as escalas `green`/`blue`/`neutral` do schema e da base para nomes de papel (`brand`/`info`/`neutral`).
 - Textos pt-BR fixos nos componentes compartilhados ("Faltam", "caixas", aria-labels): prop de rótulos ou i18n.
