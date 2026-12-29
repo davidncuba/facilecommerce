@@ -14,5 +14,6 @@
     "address": { "city": "São Paulo", "countryCode": "br" }
   },
   "publishableKeyTitle": "store-yespack",
-  "features": { "wholesale": true }
+  "features": { "wholesale": true },
+  "attributeOptions": { "color": "Cor", "window_type": "Visor" }
 }

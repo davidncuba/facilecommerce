@@ -37,6 +37,20 @@ describe("loadStoreProfile", () => {
     expect(() => loadStoreProfile(p)).toThrow("region.countries.0")
     expect(() => loadStoreProfile(p)).toThrow(p)
   })
+  it("lê os títulos das opções de Atributo e aceita o perfil sem eles", () => {
+    const base = require("../../../../../stores/yespack/profile.json")
+    expect(loadStoreProfile(write("opts.json", JSON.stringify(base))).attributeOptions).toEqual({
+      color: "Cor",
+      window_type: "Visor",
+    })
+    const { attributeOptions: _, ...without } = base
+    expect(loadStoreProfile(write("no-opts.json", JSON.stringify(without))).attributeOptions).toBeUndefined()
+  })
+  it("rejeita tipo desconhecido em attributeOptions", () => {
+    const base = require("../../../../../stores/yespack/profile.json")
+    const p = write("bad-opts.json", JSON.stringify({ ...base, attributeOptions: { material: "Material" } }))
+    expect(() => loadStoreProfile(p)).toThrow(/attributeOptions/)
+  })
   it("rejeita chave desconhecida", () => {
     const p = write("extra.json", JSON.stringify({ ...require("../../../../../stores/yespack/profile.json"), extra: true }))
     expect(() => loadStoreProfile(p)).toThrow(/extra"/)

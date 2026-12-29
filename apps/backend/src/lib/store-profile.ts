@@ -23,6 +23,13 @@ export const StoreProfileSchema = z.strictObject({
   }),
   publishableKeyTitle: text,
   features: z.strictObject({ wholesale: z.boolean() }),
+  /**
+   * Títulos das opções de produto cujos valores vêm das listas de Atributos
+   * (cor e visor). Ausente, nenhuma opção é conferida.
+   */
+  attributeOptions: z
+    .strictObject({ color: text.optional(), window_type: text.optional() })
+    .optional(),
 })
 
 export type StoreProfile = z.infer<typeof StoreProfileSchema>

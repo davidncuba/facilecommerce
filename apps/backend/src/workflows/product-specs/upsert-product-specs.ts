@@ -22,6 +22,13 @@ import { upsertVariantSpecsStep } from "./steps/upsert-variant-specs"
 export const PRODUCT_SPEC_UPDATED = "product-spec.updated"
 
 /**
+ * Trava das gravações da ficha de um produto. Rodando como passo de outro
+ * workflow, este não trava: quem o chama trava com esta mesma chave.
+ */
+export const productSpecsLockKey = (productId: string) =>
+  `product-specs:${productId}`
+
+/**
  * Alteração parcial: campo ausente é mantido e null volta a herdar. Variantes
  * não enviadas não mudam.
  */
@@ -30,7 +37,7 @@ export const upsertProductSpecsWorkflow = createWorkflow(
   function (input: UpsertProductSpecsInput) {
     const lockKey = transform(
       { input },
-      ({ input }) => `product-specs:${input.product_id}`
+      ({ input }) => productSpecsLockKey(input.product_id)
     )
     // Duas gravações simultâneas criariam dois registros para o mesmo produto.
     acquireLockStep({ key: lockKey, timeout: 5, ttl: 30 })

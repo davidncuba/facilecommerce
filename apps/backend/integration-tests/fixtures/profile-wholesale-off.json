@@ -23,5 +23,9 @@
   "publishableKeyTitle": "store-yespack",
   "features": {
     "wholesale": false
+  },
+  "attributeOptions": {
+    "color": "Cor",
+    "window_type": "Visor"
   }
 }

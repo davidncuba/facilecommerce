@@ -1,6 +1,14 @@
 import { createStep, StepResponse } from "@medusajs/framework/workflows-sdk"
 import { MedusaError } from "@medusajs/framework/utils"
-import { loadProductWithSpecs } from "../../../lib/product-specs/load"
+import {
+  OPTION_ATTRIBUTE_KINDS,
+  optionLockedError,
+} from "../../../lib/product-specs/attribute-options"
+import {
+  loadProductWithSpecs,
+  loadVariantOptionAttributes,
+} from "../../../lib/product-specs/load"
+import { loadCurrentStoreProfile } from "../../../lib/store-profile"
 import { PRODUCT_SPECS_MODULE } from "../../../modules/product-specs"
 import ProductSpecsModuleService from "../../../modules/product-specs/service"
 import {
@@ -60,6 +68,25 @@ export const planProductSpecsStep = createStep(
         throw invalid(`A variante ${variant_id} foi enviada mais de uma vez.`)
       }
       inputsById.set(variant_id, spec)
+    }
+
+    // Cor e visor de uma variante com opção de Atributo vêm da opção.
+    const sendsOptionKind = [...inputsById.values()].some((spec) =>
+      OPTION_ATTRIBUTE_KINDS.some((kind) => spec[`${kind}_id`] !== undefined)
+    )
+    if (sendsOptionKind) {
+      const fromOptions = await loadVariantOptionAttributes(container, product_id)
+      const titles = loadCurrentStoreProfile().attributeOptions ?? {}
+      for (const [variantId, spec] of inputsById) {
+        const locked = fromOptions.get(variantId) ?? {}
+        for (const kind of OPTION_ATTRIBUTE_KINDS) {
+          const sent = spec[`${kind}_id`]
+          const attributeId = locked[kind]
+          if (attributeId && sent !== undefined && sent !== attributeId) {
+            throw invalid(optionLockedError(kind, titles[kind]!))
+          }
+        }
+      }
     }
 
     const specs = [productInput ?? {}, ...inputsById.values()]

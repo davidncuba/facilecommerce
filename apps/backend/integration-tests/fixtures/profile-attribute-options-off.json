@@ -1,0 +1,27 @@
+{
+  "slug": "yespack",
+  "storeName": "Yespack Brasil",
+  "locale": "pt-BR",
+  "currency": "brl",
+  "region": {
+    "name": "Brasil",
+    "countries": [
+      "br"
+    ],
+    "automaticTaxes": false
+  },
+  "salesChannel": {
+    "name": "Loja Yespack"
+  },
+  "stockLocation": {
+    "name": "Fábrica (FICTÍCIO)",
+    "address": {
+      "city": "São Paulo",
+      "countryCode": "br"
+    }
+  },
+  "publishableKeyTitle": "store-yespack",
+  "features": {
+    "wholesale": true
+  }
+}
