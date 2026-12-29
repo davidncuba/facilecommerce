@@ -21,6 +21,11 @@ import {
   storeVariantsQuerySchema,
   tiersBodySchema,
 } from '../modules/wholesale/validation'
+import {
+  customQuoteInputSchema,
+  customQuoteQuerySchema,
+  customQuoteStatusSchema,
+} from '../modules/custom-quote/validation'
 import { loadCurrentStoreProfile } from '../lib/store-profile'
 
 // Responde direto: o tratador de erros do Medusa troca a mensagem dos erros
@@ -119,6 +124,45 @@ export default defineMiddlewares({
       method: ['GET'],
       matcher: '/store/wholesale/variants',
       middlewares: [validateAndTransformQuery(storeVariantsQuerySchema, {})],
+    },
+    {
+      method: ['POST'],
+      matcher: '/store/custom-quotes',
+      middlewares: [validateAndTransformBody(customQuoteInputSchema)],
+    },
+    {
+      method: ['GET'],
+      matcher: '/admin/custom-quotes',
+      middlewares: [
+        validateAndTransformQuery(
+          createFindParams({ limit: 20, order: '-created_at' }).extend(
+            customQuoteQuerySchema.shape
+          ),
+          {
+            defaults: [
+              'id',
+              'name',
+              'phone',
+              'email',
+              'company',
+              'purpose',
+              'approx_measure',
+              'quantity',
+              'with_brand',
+              'desired_date',
+              'message',
+              'status',
+              'created_at',
+            ],
+            isList: true,
+          }
+        ),
+      ],
+    },
+    {
+      method: ['POST'],
+      matcher: '/admin/custom-quotes/:id',
+      middlewares: [validateAndTransformBody(customQuoteStatusSchema)],
     },
   ],
 })

@@ -6,6 +6,7 @@ type ModuleConfig = { resolve: string; options?: Record<string, unknown> }
 const customModules: ModuleConfig[] = [
   { resolve: "./src/modules/product-specs" },
   { resolve: "./src/modules/wholesale" },
+  { resolve: "./src/modules/custom-quote" },
 ]
 
 /**
