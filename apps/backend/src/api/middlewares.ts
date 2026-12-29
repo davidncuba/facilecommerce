@@ -39,6 +39,7 @@ import {
   Modules,
 } from '@medusajs/framework/utils'
 import type { IProductModuleService } from '@medusajs/framework/types'
+import { MERCADOPAGO_PROVIDER_ID } from '../modules/mercadopago-payment'
 
 // Responde direto: o tratador de erros do Medusa troca a mensagem dos erros
 // CONFLICT (409) por um texto padrão.
@@ -73,6 +74,78 @@ async function limitCepLookups(
     return
   }
   next()
+}
+
+// A rota de sync reconcilia com a API do MP a cada chamada.
+const MERCADOPAGO_SYNC_RATE_LIMIT = { limit: 20, windowSeconds: 60 }
+
+async function limitMercadoPagoSync(
+  req: MedusaRequest,
+  res: MedusaResponse,
+  next: MedusaNextFunction
+) {
+  if (await hitRateLimit(`rl:mp-sync:${clientIp(req)}`, MERCADOPAGO_SYNC_RATE_LIMIT)) {
+    res.status(429).json({
+      message: 'Muitas consultas em pouco tempo. Tente de novo em instantes.',
+    })
+    return
+  }
+  next()
+}
+
+/**
+ * A Store API repassa o `data` da sessão ao provider. Para o Mercado Pago, o
+ * comprador não escolhe a Order (`mp_order_id`, `adopt_token`) nem o carrinho
+ * e o e-mail: eles vêm do carrinho ligado à coleção de pagamento. Sem isso,
+ * uma Order paga poderia ser reaproveitada em outro carrinho.
+ */
+async function protectMercadoPagoSession(
+  req: MedusaRequest,
+  _res: MedusaResponse,
+  next: MedusaNextFunction
+) {
+  try {
+    const body = req.body as { provider_id?: unknown; data?: unknown } | undefined
+    if (body?.provider_id !== MERCADOPAGO_PROVIDER_ID) {
+      return next()
+    }
+    const query = req.scope.resolve(ContainerRegistrationKeys.QUERY)
+    const {
+      data: [link],
+    } = await query.graph({
+      entity: 'cart_payment_collection',
+      fields: ['cart_id'],
+      filters: { payment_collection_id: req.params.id },
+    })
+    const cartId: string | undefined = link?.cart_id
+    let email: string | undefined
+    if (cartId) {
+      const {
+        data: [cart],
+      } = await query.graph({
+        entity: 'cart',
+        fields: ['email'],
+        filters: { id: cartId },
+      })
+      email = cart?.email ?? undefined
+    }
+
+    const sent =
+      body.data && typeof body.data === 'object' && !Array.isArray(body.data)
+        ? (body.data as Record<string, unknown>)
+        : {}
+    const { mp_order_id: _order, adopt_token: _token, ...rest } = sent
+    const data = { ...rest, cart_id: cartId, email }
+    // A ordem em relação à validação do core não é garantida: troca nos dois.
+    body.data = data
+    const validated = req.validatedBody as { data?: unknown } | undefined
+    if (validated && typeof validated === 'object') {
+      validated.data = data
+    }
+    next()
+  } catch (error) {
+    next(error)
+  }
 }
 
 type CheckedOption = {
@@ -391,6 +464,16 @@ export default defineMiddlewares({
       method: ['GET'],
       matcher: '/store/cep/:cep',
       middlewares: [limitCepLookups],
+    },
+    {
+      method: ['POST'],
+      matcher: '/store/payment-collections/:id/payment-sessions',
+      middlewares: [protectMercadoPagoSession],
+    },
+    {
+      method: ['POST'],
+      matcher: '/store/mercadopago/carts/:id/sync',
+      middlewares: [limitMercadoPagoSync],
     },
     {
       method: ['POST'],
