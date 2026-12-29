@@ -59,11 +59,11 @@ export function attributeInUseError(
   products: ProductRef[]
 ) {
   const titles = products.map((product) => product.title).join(", ")
+  const message = titles
+    ? `O valor está em uso e não pode ser ${action}. Troque nestes produtos antes: ${titles}.`
+    : `O valor está em uso numa ficha e não pode ser ${action}.`
   return Object.assign(
-    new MedusaError(
-      MedusaError.Types.CONFLICT,
-      `O valor está em uso e não pode ser ${action}. Troque nestes produtos antes: ${titles}.`
-    ),
+    new MedusaError(MedusaError.Types.CONFLICT, message),
     { products }
   )
 }
@@ -82,7 +82,7 @@ const checkAttributeUpdateStep = createStep(
     if (
       input.status === "review" &&
       current.status === "active" &&
-      usage.products.length
+      usage.inUse
     ) {
       throw attributeInUseError("desativado", usage.products)
     }
@@ -185,8 +185,8 @@ const deleteAttributeValueStep = createStep(
       container.resolve<ProductSpecsModuleService>(PRODUCT_SPECS_MODULE)
     const current = await service.retrieveAttributeValue(id)
 
-    const { products } = await loadAttributeUsage(container, current)
-    if (products.length) {
+    const { products, inUse } = await loadAttributeUsage(container, current)
+    if (inUse) {
       throw attributeInUseError("excluído", products)
     }
 

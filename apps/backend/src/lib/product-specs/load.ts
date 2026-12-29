@@ -304,16 +304,32 @@ export async function loadProductIdsWithAttributeInSpecs(
 }
 
 /**
+ * Se alguma ficha de produto ou de variante usa o Atributo, contado no módulo:
+ * uma ficha cujo produto não se resolve pelo link continua contando.
+ */
+async function isAttributeInSpecs(container: MedusaContainer, id: string) {
+  const service =
+    container.resolve<ProductSpecsModuleService>(PRODUCT_SPECS_MODULE)
+  const [productSpecs, variantSpecs] = await Promise.all([
+    service.listProductSpecs(usesAttribute(id), { select: ["id"], take: 1 }),
+    service.listVariantSpecs(usesAttribute(id), { select: ["id"], take: 1 }),
+  ])
+  return productSpecs.length > 0 || variantSpecs.length > 0
+}
+
+/**
  * Onde o Atributo é usado: produtos com ele na ficha e valores de opção com o
- * rótulo dele. `products` junta os dois, com título, para a mensagem de uso.
+ * rótulo dele. `products` junta os dois, com título, para a mensagem de uso;
+ * `inUse` decide a recusa e também vale para ficha sem produto resolvido.
  */
 export async function loadAttributeUsage(
   container: MedusaContainer,
   attribute: { id: string; kind: string; label: string }
 ) {
-  const [specProductIds, optionValues] = await Promise.all([
+  const [specProductIds, optionValues, inSpecs] = await Promise.all([
     loadProductIdsWithAttributeInSpecs(container, attribute.id),
     loadOptionValuesForLabel(container, attribute.kind, attribute.label),
+    isAttributeInSpecs(container, attribute.id),
   ])
   const fromOptions = optionValues.flatMap((value) => value.products)
   const known = new Set(fromOptions.map((product) => product.id))
@@ -325,12 +341,14 @@ export async function loadAttributeUsage(
       .graph({ entity: "product", fields: ["id", "title"], filters: { id: missing } })
     fromSpecs = data.map(({ id, title }) => ({ id, title }))
   }
+  const products = uniqueProducts([...fromOptions, ...fromSpecs]).sort(
+    (a, b) => a.title.localeCompare(b.title, "pt-BR")
+  )
   return {
     specProductIds,
     optionValues,
-    products: uniqueProducts([...fromOptions, ...fromSpecs]).sort((a, b) =>
-      a.title.localeCompare(b.title, "pt-BR")
-    ),
+    products,
+    inUse: inSpecs || products.length > 0,
   }
 }
 

@@ -182,6 +182,38 @@ medusaIntegrationTestRunner({
         const ok = await api.post(`/admin/attribute-values/${duplex.id}`, { status: "review" }, admin)
         expect(ok.data.attribute_value.status).toBe("review")
       })
+
+      it("recusa com 409 excluir um valor usado só na ficha de uma variante", async () => {
+        const product = await createProduct()
+        const white = await createAttribute("color", "Branco")
+        await saveSpecs(product.id, {
+          variants: [{ variant_id: product.p, spec: { color_id: white.id } }],
+        })
+
+        const res = await api
+          .delete(`/admin/attribute-values/${white.id}`, admin)
+          .catch((e: any) => e.response)
+        expect(res.status).toBe(409)
+        expect(res.data.products).toEqual([{ id: product.id, title: product.title }])
+      })
+
+      // A recusa conta as fichas no módulo: não depende de achar o produto pelo link.
+      it("recusa com 409 excluir e revisar um valor numa ficha de variante sem produto", async () => {
+        const white = await createAttribute("color", "Branco")
+        await specs().createVariantSpecs({ color_id: white.id })
+
+        for (const call of [
+          () => api.delete(`/admin/attribute-values/${white.id}`, admin),
+          () => api.post(`/admin/attribute-values/${white.id}`, { status: "review" }, admin),
+        ]) {
+          const res = await call().catch((e: any) => e.response)
+          expect(res.status).toBe(409)
+          expect(res.data.products).toEqual([])
+        }
+        expect(await specs().retrieveAttributeValue(white.id)).toMatchObject({
+          status: "active",
+        })
+      })
     })
 
     describe("especificações no admin", () => {

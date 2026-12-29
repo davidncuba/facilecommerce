@@ -214,6 +214,7 @@ medusaIntegrationTestRunner({
       let admin: { headers: Record<string, string> }
       let attrs: Record<string, { id: string }>
       let products: Record<string, string>
+      let channelId: string
 
       const createProduct = async (
         title: string,
@@ -247,6 +248,7 @@ medusaIntegrationTestRunner({
         store = { headers: { "x-publishable-api-key": seeded.publishableKey } }
         await container.resolve(Modules.SEARCH).reindex({ index: "product" })
 
+        channelId = seeded.salesChannelId
         const user = await container
           .resolve(Modules.USER)
           .createUsers({ email: "admin@example.com" })
@@ -377,6 +379,40 @@ medusaIntegrationTestRunner({
         )
         expect(await titles({ color: { $in: ["branco-neve"] } })).toEqual(["P1"])
         expect(await titles({ color: { $in: ["branco"] } })).toEqual([])
+      })
+
+      it("reindexa o produto da variante que usa o Atributo renomeado", async () => {
+        const {
+          result: [product],
+        } = await createProductsWorkflow(getContainer()).run({
+          input: {
+            products: [
+              {
+                title: "P6",
+                status: ProductStatus.PUBLISHED,
+                options: [{ title: "Tamanho", values: ["Único"] }],
+                sales_channels: [{ id: channelId }],
+                variants: [{ title: "Único", options: { Tamanho: "Único" }, prices: [] }],
+              },
+            ],
+          },
+        })
+        const res = await api.post(
+          `/admin/products/${product.id}/specs`,
+          { variants: [{ variant_id: product.variants[0].id, spec: { color_id: attrs.Preto.id } }] },
+          admin
+        )
+        expect(res.status).toBe(200)
+        await eventually(
+          () => titles({ color: { $in: ["preto"] } }),
+          (found) => expect(found).toEqual(["P6"])
+        )
+
+        await api.post(`/admin/attribute-values/${attrs.Preto.id}`, { label: "Preto fosco" }, admin)
+        await eventually(
+          () => titles({ color: { $in: ["preto-fosco"] } }),
+          (found) => expect(found).toEqual(["P6"])
+        )
       })
 
       it("o job reindexa e mantém os produtos", async () => {
