@@ -144,7 +144,7 @@ export function Colours() {
       <Rules
         items={[
           "Coral is only for the main action and the logo. One coral button per view.",
-          "Text on coral or lilac is always navy, never white.",
+          "Text on coral is always navy. Text on lilac is navy or dark lilac. Never white.",
           "Links and focus use the dark lilac (ring), not coral.",
           "Errors use the dark red with an icon or a message, never colour alone.",
           "Product colours are product data. They are not part of this palette.",

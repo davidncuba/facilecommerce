@@ -51,14 +51,26 @@ function SwatchPicker({
             disabled={option.disabled}
             aria-label={option.label}
             title={option.label}
-            className="flex size-10 items-center justify-center rounded-full border-2 border-transparent outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-40 data-[state=checked]:border-foreground"
+            className="relative flex size-10 items-center justify-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed data-[state=checked]:border-2 data-[state=checked]:border-foreground"
           >
             <span
               data-slot="swatch"
               aria-hidden
-              className="size-7 rounded-full border border-input"
+              className="size-7 rounded-full border border-input forced-color-adjust-none"
               style={{ backgroundColor: option.hex }}
             />
+            {option.disabled && (
+              // Risco com contorno claro: aparece sobre qualquer cor.
+              <svg
+                data-slot="unavailable"
+                aria-hidden
+                viewBox="0 0 40 40"
+                className="absolute inset-0 size-full"
+              >
+                <path d="M6 34 34 6" strokeWidth="6" className="stroke-background" />
+                <path d="M6 34 34 6" strokeWidth="2" className="stroke-foreground" />
+              </svg>
+            )}
           </RadioGroup.Item>
         ))}
       </RadioGroup.Root>

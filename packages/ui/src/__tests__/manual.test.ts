@@ -108,4 +108,12 @@ describe("idioma do manual da MakeCub", () => {
       "Bulk prices apply to identical items. Different names or designs are counted separately."
     )
   })
+
+  it("mostra Sold out no mesmo selo que o card usa", () => {
+    const badges = renderBody("makecub").match(
+      /<span[^>]*data-slot="badge"[^>]*>Sold out<\/span>/g
+    )!
+
+    expect(new Set(badges).size).toBe(1)
+  })
 })

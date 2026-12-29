@@ -127,6 +127,44 @@ describe("SwatchPicker", () => {
   })
 })
 
+describe("estados que não dependem só da cor", () => {
+  it("cor indisponível leva um risco e não fica desbotada", () => {
+    render(
+      <SwatchPicker label="Colour" options={colours} value="navy" onValueChange={() => {}} />
+    )
+    const mark = (name: string) =>
+      screen.getByRole("radio", { name }).querySelector('[data-slot="unavailable"]')
+
+    expect(mark("Coral")).toBeTruthy()
+    expect(mark("Navy")).toBeNull()
+    expect(screen.getByRole("radio", { name: "Coral" }).className).not.toMatch(/opacity/)
+  })
+
+  it("alto contraste mantém a amostra e só a escolhida tem anel", () => {
+    render(
+      <SwatchPicker label="Colour" options={colours} value="navy" onValueChange={() => {}} />
+    )
+    const navy = screen.getByRole("radio", { name: "Navy" })
+
+    expect(navy.querySelector('[data-slot="swatch"]')!.className).toContain(
+      "forced-color-adjust-none"
+    )
+    // borda transparente fica visível em alto contraste
+    expect(navy.className).not.toContain("border-transparent")
+    expect(navy.className).toContain("data-[state=checked]:border-2")
+  })
+
+  it("alto contraste destaca a opção escolhida com cor do sistema", () => {
+    render(
+      <OptionGroup label="Finish" options={finishes} value="standard" onValueChange={() => {}} />
+    )
+
+    expect(screen.getByRole("radio", { name: "Standard" }).className).toContain(
+      "forced-colors:data-[state=checked]:bg-[Highlight]"
+    )
+  })
+})
+
 describe("DimensionLine", () => {
   it("mostra a medida em mm com nome acessível", () => {
     render(<DimensionLine valueMm={78} label="Width" locale="en-GB" />)

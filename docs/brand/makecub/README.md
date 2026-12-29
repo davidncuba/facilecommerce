@@ -47,7 +47,7 @@ into the shop.
 | Soft lilac | `#E6EDFF` | Product stage, highlights |
 | Dark lilac | `#4357B4` | Links and focus |
 
-- Text on coral or lilac is always navy, never white.
+- Text on coral is always navy. Text on lilac is navy or dark lilac. Never white.
 - Coral is only for the main action and the logo. One coral button per view.
 - Contrast is WCAG AA: 4.5:1 for text, 3:1 for large text and essential graphics.
 

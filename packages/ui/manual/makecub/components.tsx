@@ -27,12 +27,12 @@ const BUTTONS = [
 ] as const
 
 const BADGES = [
-  ["secondary", "78 mm"],
+  ["secondary", "Sold out"],
   ["outline", "With NFC"],
   ["wholesale", "Bulk price"],
   ["success", "Paid"],
   ["warning", "Awaiting payment"],
-  ["destructive", "Sold out"],
+  ["destructive", "Payment failed"],
 ] as const
 
 const TOASTS = [
@@ -86,7 +86,7 @@ export function Components() {
         </Row>
       </Block>
 
-      <Block title="Colour picker" note="The chosen colour is always written next to the label. Every swatch has a border and an accessible name. Arrow keys move between options.">
+      <Block title="Colour picker" note="The chosen colour is always written next to the label. Every swatch has a border and an accessible name, and unavailable colours are struck through, not faded. Arrow keys move between options.">
         <Row>
           <State label="Default"><SwatchPicker label="Colour" options={COLOURS} value="navy" onValueChange={noop} /></State>
           <State label="White chosen, coral unavailable">
