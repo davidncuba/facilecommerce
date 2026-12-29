@@ -2,15 +2,13 @@ import { Metadata } from "next"
 import { notFound } from "next/navigation"
 
 import { getCategoryByHandle } from "@lib/data/categories"
-import {
-  loadCatalogPage,
-  parsePage,
-} from "@modules/yespack/catalog/catalog-page"
+import { parseCatalogParams } from "@lib/yespack/search/params"
+import { loadFilteredCatalog } from "@modules/yespack/catalog/catalog-page"
 import CatalogView from "@modules/yespack/catalog/catalog-view"
 
 type Props = {
   params: Promise<{ slug: string }>
-  searchParams: Promise<{ page?: string | string[] }>
+  searchParams: Promise<Record<string, string | string[] | undefined>>
 }
 
 const findCategory = (slug: string) => getCategoryByHandle([slug])
@@ -36,10 +34,13 @@ export default async function CategoriaPage(props: Props) {
     notFound()
   }
 
-  const page = parsePage((await props.searchParams).page)
-  const catalog = await loadCatalogPage(page, { category_id: [category.id] })
+  const filters = parseCatalogParams(await props.searchParams)
+  const result = await loadFilteredCatalog(filters, {
+    categoryName: category.name,
+    categoryId: category.id,
+  })
 
-  if (page > catalog.totalPages) {
+  if (result.catalog.page > result.catalog.totalPages) {
     notFound()
   }
 
@@ -48,7 +49,8 @@ export default async function CategoriaPage(props: Props) {
       title={category.name}
       description={category.description}
       basePath={`/categoria/${category.handle}`}
-      catalog={catalog}
+      result={result}
+      hideCategory
     />
   )
 }

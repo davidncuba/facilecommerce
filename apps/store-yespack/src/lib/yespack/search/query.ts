@@ -1,7 +1,12 @@
 import { PAGE_SIZE } from "@modules/yespack/catalog/page-number"
 import { STORE_LOCALE } from "@lib/yespack/region-constants"
 
-import type { CatalogFilters, CatalogOrder, FilterParam } from "./params"
+import {
+  defaultOrder,
+  type CatalogFilters,
+  type CatalogOrder,
+  type FilterParam,
+} from "./params"
 import { sizeLabel, sizeVolume } from "./size"
 
 /** Os campos do índice `product` que viram filtro, na ordem da tela. */
@@ -72,7 +77,8 @@ export type FacetOption = {
 /** Folga sobre o padrão do provider (10): um grupo mostra todos os valores. */
 const FACET_LIMIT = 100
 
-const PARAM_OF: Record<FacetField, FilterParam> = {
+/** O parâmetro da URL de cada grupo. */
+export const PARAM_OF: Record<FacetField, FilterParam> = {
   category: "categoria",
   size: "medida",
   material: "material",
@@ -178,6 +184,31 @@ export function buildSearchQueries(
   ]
 }
 
+/** As opções de cada grupo, como `facetOptions` as monta. */
+export type FacetGroups = Record<FacetField, FacetOption[]>
+
+/**
+ * Os filtros da URL só com valores das listas reais, os mesmos que a consulta
+ * usa: assim links, contagens e chips não levam `?cor=roxa` adiante. A medida
+ * já chega no formato certo. Relevância sem busca vira a ordem padrão.
+ */
+export function knownFilters(
+  f: CatalogFilters,
+  lists: CatalogLists
+): CatalogFilters {
+  const known = (map: Record<string, string>) => (value: string) =>
+    Object.hasOwn(map, value)
+
+  return {
+    ...f,
+    categoria: f.categoria.filter(known(lists.categories)),
+    material: f.material.filter(known(lists.labels.material)),
+    cor: f.cor.filter(known(lists.labels.color)),
+    visor: f.visor.filter(known(lists.labels.window_type)),
+    ordem: f.ordem === "relevancia" && !f.q ? defaultOrder(f.q) : f.ordem,
+  }
+}
+
 const byLabel = (a: FacetOption, b: FacetOption) =>
   a.label.localeCompare(b.label, STORE_LOCALE)
 
@@ -193,7 +224,7 @@ export function facetOptions(
   facets: SearchFacets,
   filters: CatalogFilters,
   lists: CatalogLists
-): Record<FacetField, FacetOption[]> {
+): FacetGroups {
   const categorySlugs = new Map(
     Object.entries(lists.categories).map(([slug, name]) => [name, slug])
   )
@@ -256,5 +287,5 @@ export function facetOptions(
 
   return Object.fromEntries(
     FACET_FIELDS.map((field) => [field, options(field)])
-  ) as Record<FacetField, FacetOption[]>
+  ) as FacetGroups
 }

@@ -5,6 +5,7 @@ import { getStoreNavigation } from "@lib/yespack/navigation"
 import Logo from "@modules/layout/components/logo"
 
 import CartLink from "./cart-link"
+import HeaderSearch from "./header-search"
 
 const linkClass =
   "whitespace-nowrap font-heading text-sm font-semibold text-foreground transition-colors hover:text-primary"
@@ -15,12 +16,14 @@ export default async function Header() {
   return (
     <div className="sticky inset-x-0 top-0 z-50">
       <header className="border-b border-border bg-background">
-        <div className="content-container flex h-16 items-center gap-2 lg:gap-6">
-          <Logo className="h-6 w-auto sm:h-8" data-testid="nav-store-link" />
+        <div className="content-container relative flex h-16 items-center gap-1 sm:gap-2 lg:gap-6">
+          <Logo className="h-5 w-auto sm:h-8" data-testid="nav-store-link" />
+
+          <HeaderSearch />
 
           <nav
             aria-label="Seções"
-            className="ml-auto flex min-w-0 items-center sm:gap-1"
+            className="flex min-w-0 items-center sm:ml-auto sm:gap-1"
           >
             {wholesale && (
               <Button

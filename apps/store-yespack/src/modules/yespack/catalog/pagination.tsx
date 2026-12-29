@@ -1,23 +1,29 @@
 import Link from "next/link"
 
 import { Button } from "@facilecommerce/ui/components/button"
+import { catalogHref, type CatalogFilters } from "@lib/yespack/search/params"
 
-/** Anterior/próxima com `?page=`; com uma página só, não aparece. */
+/**
+ * Anterior/próxima com `?page=`, mantendo a busca, os filtros e a ordem; com
+ * uma página só, não aparece.
+ */
 export default function Pagination({
   basePath,
-  page,
+  filters,
   totalPages,
 }: {
   basePath: string
-  page: number
+  filters: CatalogFilters
   totalPages: number
 }) {
+  const { page } = filters
+
   if (totalPages <= 1) {
     return null
   }
 
   const href = (target: number) =>
-    target <= 1 ? basePath : `${basePath}?page=${target}`
+    catalogHref(basePath, filters, { page: target })
 
   return (
     <nav

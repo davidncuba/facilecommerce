@@ -131,6 +131,15 @@ export function catalogHref(
   return query ? `${basePath}?${query}` : basePath
 }
 
+/** A mudança que tira todos os filtros (a busca e a ordem ficam). */
+export const NO_FILTERS: Pick<CatalogFilters, FilterParam> = {
+  categoria: [],
+  medida: [],
+  material: [],
+  cor: [],
+  visor: [],
+}
+
 /** Quantos valores estão escolhidos nos grupos de filtro. */
 export function activeFilterCount(f: CatalogFilters): number {
   return FILTER_PARAMS.reduce((total, param) => total + f[param].length, 0)

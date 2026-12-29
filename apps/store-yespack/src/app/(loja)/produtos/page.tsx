@@ -1,10 +1,8 @@
 import { Metadata } from "next"
 import { notFound } from "next/navigation"
 
-import {
-  loadCatalogPage,
-  parsePage,
-} from "@modules/yespack/catalog/catalog-page"
+import { parseCatalogParams } from "@lib/yespack/search/params"
+import { loadFilteredCatalog } from "@modules/yespack/catalog/catalog-page"
 import CatalogView from "@modules/yespack/catalog/catalog-view"
 
 export const metadata: Metadata = {
@@ -13,20 +11,23 @@ export const metadata: Metadata = {
 }
 
 export default async function ProdutosPage(props: {
-  searchParams: Promise<{ page?: string | string[] }>
+  searchParams: Promise<Record<string, string | string[] | undefined>>
 }) {
-  const page = parsePage((await props.searchParams).page)
-  const catalog = await loadCatalogPage(page)
+  const filters = parseCatalogParams(await props.searchParams)
+  const result = await loadFilteredCatalog(filters, {})
 
-  if (page > catalog.totalPages) {
+  if (result.catalog.page > result.catalog.totalPages) {
     notFound()
   }
 
+  // Com a busca fora do ar a grade é a do catálogo todo, sem o texto buscado.
+  const q = result.kind === "search" ? result.filters.q : null
+
   return (
     <CatalogView
-      title="Todos os produtos"
+      title={q ? `Resultados para "${q}"` : "Todos os produtos"}
       basePath="/produtos"
-      catalog={catalog}
+      result={result}
     />
   )
 }
