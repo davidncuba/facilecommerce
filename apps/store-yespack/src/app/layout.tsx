@@ -31,9 +31,6 @@ export default function RootLayout(props: { children: React.ReactNode }) {
       data-mode="light"
       className={`${archivo.variable} ${inter.variable}`}
     >
-      <head>
-        <link rel="ucp" href="/.well-known/ucp" />
-      </head>
       <body>
         <main className="relative">{props.children}</main>
         <Toaster position="top-center" />

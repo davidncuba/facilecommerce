@@ -9,7 +9,7 @@ export const metadata: Metadata = {
 }
 
 // Rotas da loja em português, sem país na URL: a região é fixa no Brasil
-// (`@lib/yespack/region`).
+// (`@lib/yespack/region-constants`).
 export default function LojaLayout(props: { children: React.ReactNode }) {
   return (
     <>
