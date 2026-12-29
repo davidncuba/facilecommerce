@@ -561,12 +561,24 @@ describe("placeOrderAction", () => {
     retrieveCart.mockResolvedValue(
       cart([{ provider_id: "pp_system_default", status: "pending" }])
     )
-    placeOrder.mockResolvedValue({ id: "cart_1" })
+    placeOrder.mockResolvedValue({
+      ...cart([{ provider_id: "pp_system_default", status: "error" }]),
+      email: "maria@example.com",
+      metadata: { buyer: pfBuyer },
+    })
 
     await expect(placeOrderAction()).resolves.toEqual({
       ok: false,
       message: "Não foi possível concluir o pagamento. Tente de novo.",
     })
+    // O carrinho devolvido vai para o log, sem os dados do comprador.
+    expect(warn).toHaveBeenCalledWith(
+      "[checkout] pagamento não autorizado na conclusão",
+      {
+        cart_id: "cart_1",
+        payment_sessions: [{ provider_id: "pp_system_default", status: "error" }],
+      }
+    )
   })
 
   it("sem carrinho, avisa", async () => {

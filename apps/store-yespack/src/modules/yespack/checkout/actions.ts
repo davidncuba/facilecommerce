@@ -373,10 +373,16 @@ export async function placeOrderAction(): Promise<CheckoutActionResult> {
       await initiatePaymentSession(cart, { provider_id: TEST_PAYMENT_PROVIDER })
     }
 
-    await placeOrder(cart.id)
+    const returned = await placeOrder(cart.id)
 
     // Sem redirecionar, o Medusa devolveu o carrinho: o pagamento não passou.
-    console.warn("[checkout] pagamento não autorizado na conclusão")
+    // No log, só as sessões dele: o carrinho traz os dados do comprador.
+    console.warn("[checkout] pagamento não autorizado na conclusão", {
+      cart_id: returned?.id,
+      payment_sessions: (
+        returned?.payment_collection?.payment_sessions ?? []
+      ).map(({ provider_id, status }) => ({ provider_id, status })),
+    })
     return { ok: false, message: PAYMENT_FAILED }
   } catch (error) {
     unstable_rethrow(error)
