@@ -235,7 +235,8 @@ export async function seedStore(
  * Entrega manual de preço fixo para os países da região: perfil de envio
  * padrão, conjunto de atendimento ligado ao local de estoque e a opção. Cada
  * um é procurado antes de ser criado (a opção, pelo nome). O prazo vai em
- * `metadata.delivery_days`, que a Store API devolve por padrão.
+ * `metadata.delivery_days`, que a listagem da Store API só devolve quando pedido
+ * com `fields=+metadata` (na URL, `fields=%2Bmetadata`).
  */
 async function seedTestShipping(
   container: MedusaContainer,
