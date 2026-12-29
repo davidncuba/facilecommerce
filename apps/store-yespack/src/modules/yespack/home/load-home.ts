@@ -36,7 +36,7 @@ const products = async (
     })
   ).response.products
 
-async function loadFeatured() {
+async function loadFeatured(limit = FEATURED_LIMIT) {
   const collection = await getCollectionByHandle(FEATURED_HANDLE)
 
   if (!collection) {
@@ -47,7 +47,7 @@ async function loadFeatured() {
     collection,
     products: await products({
       collection_id: [collection.id],
-      limit: FEATURED_LIMIT,
+      limit,
     }),
   }
 }
@@ -83,6 +83,16 @@ const orEmpty = <T>(
     console.error(`[home] bloco "${block}" escondido:`, error)
     return fallback
   })
+
+/**
+ * O exemplo de economia de `/atacado`: o primeiro produto do destaque, ou o
+ * primeiro do catálogo, como na home.
+ */
+export async function loadSavingsExample(): Promise<SavingsExample | null> {
+  const featured = await loadFeatured(1)
+
+  return loadExample(featured.products[0] ?? (await products({ limit: 1 }))[0])
+}
 
 export async function loadHome(): Promise<HomeData> {
   const [featured, categories, tiers] = await Promise.all([
