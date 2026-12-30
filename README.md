@@ -1,6 +1,6 @@
 # facilecommerce
 
-Plataforma multi-loja de e-commerce: Medusa v2 (backend e admin) + Next.js (loja). Um código de backend, uma instância e um banco por loja, um frontend por loja. A primeira loja é a Yespack; o catálogo atual é **fictício** e nada aqui cobra ou envia de verdade.
+Plataforma multi-loja de e-commerce: Medusa v2 (backend e admin) + Next.js (loja). Um código de backend, uma instância e um banco por loja, um frontend por loja. A primeira loja é a Yespack; o catálogo atual é **fictício** e, no ambiente local, nada aqui cobra ou envia de verdade.
 
 Decisões e desenho: [`docs/architecture.md`](docs/architecture.md).
 
@@ -114,7 +114,8 @@ Os endereços antigos do starter (`/br/store`, `/br/products/...`, `/br/cart`, `
 **Checkout.** Página única: contato, comprador (CPF, ou CNPJ com razão social e situação no ICMS), entrega, frete e pagamento. O backend recusa a conclusão sem comprador válido ou sem telefone com DDD. Formato dos dados no pedido: [`docs/contratos/pedido-comprador.md`](docs/contratos/pedido-comprador.md).
 
 - **CEP:** a loja preenche o endereço por `GET /store/cep/:cep` (backend: ViaCEP e, se falhar, BrasilAPI; 3 s por serviço, cache de 24 h, 30 consultas por IP a cada 10 minutos). Se a consulta falhar, o cliente digita o endereço. É a única chamada a serviço externo do checkout.
-- **Entrega e pagamento de teste:** o seed cria a opção **Entrega de teste [FICTÍCIO]** (R$ 25,00, 5 dias úteis depois da produção) a partir de `testShipping` no `profile.json`. O pagamento é o `pp_system_default` do Medusa: **nada é cobrado**. O seed só cria a opção que falta; mudar o perfil não altera a que já existe.
+- **Entrega de teste:** o seed cria a opção **Entrega de teste [FICTÍCIO]** (R$ 25,00, 5 dias úteis depois da produção) a partir de `testShipping` no `profile.json`. O seed só cria a opção que falta; mudar o perfil não altera a que já existe.
+- **Pagamento:** Mercado Pago (Checkout Pro, PIX e cartão). Sem as credenciais no backend, a loja sobe mas não paga: veja [Mercado Pago](#mercado-pago).
 - Num banco anterior à Fase 3a, o `db:migrate` não roda o seed de novo: use `pnpm seed:demo` (em `apps/backend`) para criar a entrega de teste.
 
 **Busca e filtros** (`/produtos` e `/categoria/[slug]`), pela URL:
@@ -143,6 +144,16 @@ pnpm --filter @facilecommerce/store-yespack test
 pnpm --filter @facilecommerce/ui test        # componentes de packages/ui
 ```
 
+## Mercado Pago
+
+Para pagar na loja local, o backend precisa das credenciais de um **usuário de teste vendedor** (`MERCADOPAGO_ACCESS_TOKEN`), do segredo do webhook (`MERCADOPAGO_WEBHOOK_SECRET`) e de `STORE_PUBLIC_URL`, e o Mercado Pago precisa alcançar o backend por um túnel, ligado só durante o teste:
+
+```bash
+~/.local/bin/cloudflared tunnel --url http://localhost:9000
+```
+
+Passo a passo, cartões de teste e o que o admin mostra: [`docs/operacao/mercadopago-sandbox.md`](docs/operacao/mercadopago-sandbox.md). Num banco anterior à 3b, rode `pnpm medusa db:migrate` e `pnpm seed:demo` em `apps/backend`. Os testes automatizados usam uma API do MP falsa e não precisam de nada disso.
+
 ## Verificações e testes
 
 | Comando (na raiz) | O que faz |
@@ -152,7 +163,7 @@ pnpm --filter @facilecommerce/ui test        # componentes de packages/ui
 | `pnpm typecheck` | TypeScript; no backend são duas passadas, porque `src/admin` (Vite) tem `tsconfig.json` próprio |
 | `pnpm --filter @facilecommerce/backend test:unit` | testes unitários |
 | `pnpm --filter @facilecommerce/backend test:integration:http` | integração HTTP (precisa do Postgres no ar) |
-| `pnpm --filter @facilecommerce/backend test:integration:modules` | testes em `src/modules/*/__tests__` (hoje, só a validação do `product-specs`) |
+| `pnpm --filter @facilecommerce/backend test:integration:modules` | testes em `src/modules/*/__tests__` (precisa do Postgres no ar) |
 | `pnpm build` | build do backend e da loja (**a loja precisa do backend no ar**, veja abaixo) |
 
 Os testes de integração criam um banco temporário e não precisam de `.env`: os padrões estão em `apps/backend/integration-tests/test-env.js` e usam módulos em memória (não o Redis local).
@@ -172,7 +183,7 @@ O CI (`.github/workflows/ci.yml`) roda lint, typecheck, testes e os dois builds 
 apps/
   backend/         Medusa: um código para todas as lojas
     src/lib/         configuração (env), perfil de loja e seed
-    src/modules/     módulos próprios (product-specs, wholesale, custom-quote)
+    src/modules/     módulos próprios (product-specs, wholesale, custom-quote, payment-incidents, mercadopago-payment)
     src/workflows/   regras de negócio e hooks de carrinho
     src/admin/       extensões do admin
     src/search/      índice de busca de produtos

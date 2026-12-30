@@ -134,6 +134,23 @@ Legenda: 🛑 = ponto que exige aprovação/insumo do responsável antes de segu
 
 **Feito:** parte 3a (checkout de visitante em `/checkout` com CPF ou CNPJ, endereço com CEP, entrega e pagamento de teste, pedido confirmado, contrato `docs/contratos/pedido-comprador.md`, telas do starter removidas). Ver `2026-12-29-fase-3a-checkout.md`.
 
+**Feito:** parte 3b (Mercado Pago com PIX e cartão: provider, webhook assinado, reconciliação, página de retorno, marcas no pedido e "Pagamentos sem pedido", estorno pelo cancelamento no admin), com testes contra uma API do MP simulada. Ver `2026-12-29-fase-3b-mercadopago.md` e [`mercadopago-sandbox.md`](../../operacao/mercadopago-sandbox.md).
+
+**Pendente da 3b, o responsável precisa saber:**
+- O aceite no sandbox (os oito itens da spec) ainda não foi feito. Nele, confirmar também que `ticket` é o boleto e onde configurar as parcelas sem juros.
+- Antes de produção: credenciais de produção, URL fixa na AWS (a Fase 5 é a próxima) e conferir a configuração das parcelas sem juros.
+- O `cart.metadata` é gravável pela Store API: um cliente consegue mandar `payment_flags` falsas para o próprio pedido. Descartar essas chaves antes de produção.
+
+**Pendências da 3b** (menores):
+- Testes HTTP instáveis: o job de 2 minutos roda durante os testes.
+- Spinner da página de retorno sem texto nem `aria-label`.
+- Texto de falha de pagamento repetido em 3 lugares.
+- Uma falha do sync pode aparecer como "Pagamento recebido, estamos confirmando".
+- Pedido acima do estoque emite dois `product-variant.updated`.
+- Marcas gravadas por leitura e escrita de `order.metadata`.
+- Num banco de dev que tenha rodado a migração antiga de `payment-incidents`, falta `last_attempt_at` (o banco local não tinha rodado nenhuma das duas em 30/12/2026).
+- A marca "acima do estoque" também aparece em variante com encomenda ligada de propósito.
+
 **Para a 3c: frete grátis sazonal** (configurado no admin quando o responsável quiser; [spec da 3a](../specs/2026-12-29-fase-3a-checkout-design.md), "Registrado para a 3c"):
 - Ligado ou desligado.
 - Valor mínimo da compra, opcional (vazio = qualquer valor).
