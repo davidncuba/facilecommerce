@@ -13,6 +13,13 @@ export type AppEnv = {
   authCors: string
   workerMode: "shared" | "server" | "worker"
   adminDisabled: boolean
+  /** Ausente sem `MERCADOPAGO_ACCESS_TOKEN`: a loja sobe sem o provider. */
+  mercadopago?: {
+    accessToken: string
+    webhookSecret: string
+    apiUrl?: string
+    storeUrl: string
+  }
 }
 
 export class EnvError extends Error {
@@ -61,11 +68,21 @@ const EnvSchema = z.object({
       .enum(["true", "false"], { error: "deve ser true ou false" })
       .default("false")
   ),
+  MERCADOPAGO_ACCESS_TOKEN: optional(z.string().optional()),
+  MERCADOPAGO_WEBHOOK_SECRET: optional(z.string().optional()),
+  MERCADOPAGO_API_URL: optional(z.string().optional()),
+  STORE_PUBLIC_URL: optional(z.string().optional()),
 })
 
 const SECRET_KEYS = ["JWT_SECRET", "COOKIE_SECRET"] as const
 const CORS_KEYS = ["STORE_CORS", "ADMIN_CORS", "AUTH_CORS"] as const
 const MIN_SECRET_LENGTH = 32
+/** Com o token presente, ou em produção, as três andam juntas. */
+const MERCADOPAGO_KEYS = [
+  "MERCADOPAGO_ACCESS_TOKEN",
+  "MERCADOPAGO_WEBHOOK_SECRET",
+  "STORE_PUBLIC_URL",
+] as const
 /** Marcas dos segredos versionados no Git (`.env.example` e testes). */
 const PUBLIC_SECRET_MARKERS = ["change-me", "dev-only", "test-only"]
 
@@ -98,6 +115,37 @@ function productionIssues(data: z.infer<typeof EnvSchema>): string[] {
   return issues
 }
 
+function mercadoPagoIssues(data: z.infer<typeof EnvSchema>): string[] {
+  const production = data.NODE_ENV === "production"
+  if (!production && !data.MERCADOPAGO_ACCESS_TOKEN) {
+    return []
+  }
+  const when = production ? "em produção" : "com MERCADOPAGO_ACCESS_TOKEN"
+  return MERCADOPAGO_KEYS.filter((key) => !data[key]).map(
+    (key) => `${key}: é obrigatória ${when}`
+  )
+}
+
+function mercadoPagoConfig(
+  data: z.infer<typeof EnvSchema>
+): AppEnv["mercadopago"] {
+  const {
+    MERCADOPAGO_ACCESS_TOKEN: accessToken,
+    MERCADOPAGO_WEBHOOK_SECRET: webhookSecret,
+    STORE_PUBLIC_URL: storeUrl,
+  } = data
+  if (!accessToken || !webhookSecret || !storeUrl) {
+    return undefined
+  }
+  return {
+    accessToken,
+    webhookSecret,
+    apiUrl: data.MERCADOPAGO_API_URL,
+    // Os caminhos de retorno são concatenados a ela.
+    storeUrl: storeUrl.replace(/\/+$/, ""),
+  }
+}
+
 const envError = (issues: string[]) =>
   new EnvError(
     `Variáveis de ambiente inválidas:\n${issues.map((i) => `- ${i}`).join("\n")}`
@@ -114,11 +162,12 @@ export function validateEnv(env: Record<string, string | undefined>): AppEnv {
   }
 
   const data = result.data
-  if (data.NODE_ENV === "production") {
-    const issues = productionIssues(data)
-    if (issues.length) {
-      throw envError(issues)
-    }
+  const issues = [
+    ...(data.NODE_ENV === "production" ? productionIssues(data) : []),
+    ...mercadoPagoIssues(data),
+  ]
+  if (issues.length) {
+    throw envError(issues)
   }
 
   return {
@@ -134,5 +183,6 @@ export function validateEnv(env: Record<string, string | undefined>): AppEnv {
     authCors: data.AUTH_CORS,
     workerMode: data.MEDUSA_WORKER_MODE,
     adminDisabled: data.ADMIN_DISABLED === "true",
+    mercadopago: mercadoPagoConfig(data),
   }
 }

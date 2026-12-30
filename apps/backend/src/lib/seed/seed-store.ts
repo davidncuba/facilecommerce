@@ -14,10 +14,16 @@ import {
   createTaxRegionsWorkflow,
   linkSalesChannelsToApiKeyWorkflow,
   linkSalesChannelsToStockLocationWorkflow,
+  updateRegionsWorkflow,
   updateStoresWorkflow,
 } from "@medusajs/medusa/core-flows"
+import { validateEnv } from "../config/env"
 import { DEFAULT_REGION_STORE_POLICIES } from "../region-store-policies"
 import type { StoreProfile } from "../store-profile"
+import {
+  regionPaymentProviders,
+  SYSTEM_PAYMENT_PROVIDER,
+} from "./region-payment-providers"
 
 export type SeedStoreResult = {
   regionId: string
@@ -27,7 +33,6 @@ export type SeedStoreResult = {
 }
 
 const MANUAL_FULFILLMENT_PROVIDER = "manual_manual"
-const SYSTEM_PAYMENT_PROVIDER = "pp_system_default"
 const SYSTEM_TAX_PROVIDER = "tp_system"
 
 const ids = (items: ({ id: string } | null | undefined)[] | null | undefined) =>
@@ -106,16 +111,33 @@ export async function seedStore(
   }
 
   // ---- Região ----------------------------------------------------------------
+  const env = validateEnv(process.env)
+  const paymentOptions = {
+    mercadopago: !!env.mercadopago,
+    production: env.nodeEnv === "production",
+  }
   const {
     data: [existingRegion],
   } = await query.graph({
     entity: "region",
-    fields: ["id"],
+    fields: ["id", "payment_providers.id"],
     filters: { name: profile.region.name },
   })
   let regionId: string
   if (existingRegion) {
     regionId = existingRegion.id
+    const current = ids(existingRegion.payment_providers)
+    const wanted = regionPaymentProviders(current, paymentOptions)
+    // A lista enviada substitui a da região: só há o que fazer se ela mudou.
+    if ([...current].sort().join() !== [...wanted].sort().join()) {
+      await updateRegionsWorkflow(container).run({
+        input: {
+          selector: { id: regionId },
+          update: { payment_providers: wanted },
+        },
+      })
+      logger.info(`Pagamentos da região: ${wanted.join(", ")}`)
+    }
   } else {
     const {
       result: [region],
@@ -127,7 +149,10 @@ export async function seedStore(
             currency_code: profile.currency,
             countries: profile.region.countries,
             automatic_taxes: profile.region.automaticTaxes,
-            payment_providers: [SYSTEM_PAYMENT_PROVIDER],
+            payment_providers: regionPaymentProviders(
+              [SYSTEM_PAYMENT_PROVIDER],
+              paymentOptions
+            ),
             metadata: DEFAULT_REGION_STORE_POLICIES,
           },
         ],

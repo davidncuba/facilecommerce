@@ -23,6 +23,7 @@ it("sem redis registra os módulos próprios e a busca em português", () =>
     { resolve: "./src/modules/product-specs" },
     { resolve: "./src/modules/wholesale" },
     { resolve: "./src/modules/custom-quote" },
+    { resolve: "./src/modules/payment-incidents" },
     searchModule,
   ]))
 it("com redis registra a busca em português", () =>
@@ -39,4 +40,27 @@ it("com redis registra event bus, workflow engine e locking em redis", () => {
 })
 it("com redis registra o provider de cache em redis", () => {
   expect(JSON.stringify(buildModules(env({ REDIS_URL: "redis://r:6379/0" })))).toContain("@medusajs/medusa/caching-redis")
+})
+
+const mercadopago = {
+  MERCADOPAGO_ACCESS_TOKEN: "token", MERCADOPAGO_WEBHOOK_SECRET: "segredo",
+  STORE_PUBLIC_URL: "http://localhost:8100",
+}
+const paymentModule = {
+  resolve: "@medusajs/medusa/payment",
+  options: {
+    providers: [
+      {
+        resolve: "./src/modules/mercadopago-payment",
+        id: "mercadopago",
+        options: { accessToken: "token", webhookSecret: "segredo", apiUrl: undefined, storeUrl: "http://localhost:8100" },
+      },
+    ],
+  },
+}
+
+it("registra o provider do Mercado Pago só quando configurado, com e sem redis", () => {
+  expect(buildModules(env(mercadopago))).toContainEqual(paymentModule)
+  expect(buildModules(env({ ...mercadopago, REDIS_URL: "redis://r:6379/0" }))).toContainEqual(paymentModule)
+  expect(JSON.stringify(buildModules(env()))).not.toContain("mercadopago")
 })

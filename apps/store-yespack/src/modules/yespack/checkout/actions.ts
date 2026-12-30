@@ -8,10 +8,22 @@ import {
   setShippingMethod,
   updateCart,
 } from "@lib/data/cart"
-import { getCartId, getLastOrderId } from "@lib/data/cookies"
+import {
+  getCacheTag,
+  getCartId,
+  getLastOrderId,
+  removeCartId,
+  setLastOrderId,
+} from "@lib/data/cookies"
+import {
+  MERCADOPAGO_PROVIDER_ID,
+  syncMercadoPagoCart,
+  type SyncState,
+} from "@lib/data/mercadopago"
 import { cartErrorMessage } from "@lib/yespack/cart-messages"
 import { clientIp } from "@lib/yespack/client-ip"
 import type { HttpTypes } from "@medusajs/types"
+import { revalidateTag } from "next/cache"
 import { redirect, unstable_rethrow } from "next/navigation"
 
 import {
@@ -31,10 +43,11 @@ import {
   type Buyer,
   type BuyerFormValues,
 } from "./buyer-form"
+import { RECEBIDO } from "./payment-copy"
 
 /**
- * Resultado das ações do checkout. Nunca lançam (fora o redirecionamento do
- * pedido concluído): em produção o Next esconde a mensagem de um erro lançado.
+ * Resultado das ações do checkout. Nunca lançam (fora os redirecionamentos,
+ * para o Mercado Pago e para o pedido concluído): em produção o Next esconde a mensagem de um erro lançado.
  */
 export type CheckoutActionResult =
   | { ok: true }
@@ -46,20 +59,19 @@ const CHECK_FIELDS = "Confira os campos destacados."
 const NO_CART = "Não encontramos o seu carrinho. Volte ao carrinho e tente de novo."
 const SAVE_FAILED = "Não foi possível salvar agora. Tente de novo."
 const NO_BUYER = "Informe os dados do comprador."
-const ORDER_FAILED = "Não foi possível criar o pedido. Tente de novo."
 const PAYMENT_FAILED = "Não foi possível concluir o pagamento. Tente de novo."
 
-const TEST_PAYMENT_PROVIDER = "pp_system_default"
-// Sessão que já serve para concluir: iniciar outra por cima falha quando o
-// pagamento já foi autorizado (outra aba concluindo o mesmo carrinho).
+// Sessão que ainda vale: iniciar outra por cima cancela a Order no MP.
 const LIVE_SESSION = new Set([
   "pending",
   "requires_more",
   "authorized",
   "captured",
 ])
-const ORDER_CART_FIELDS =
-  "id,completed_at,*payment_collection,*payment_collection.payment_sessions"
+const PAYMENT_CART_FIELDS =
+  "id,email,total,metadata,completed_at,*payment_collection,*payment_collection.payment_sessions"
+const confirmedPath = (orderId: string) =>
+  `/pedido/${encodeURIComponent(orderId)}/confirmado`
 const CHECKOUT_FIELDS = "id,email,metadata,*shipping_address,*billing_address"
 
 /**
@@ -333,21 +345,50 @@ async function completedMeanwhile(cartId: string) {
   return Boolean(fresh?.completed_at)
 }
 
+const cents = (value: unknown) => Math.round(Number(value) * 100)
+
+/** O carrinho virou pedido: grava o último pedido e apaga o cookie dele. */
+async function finishOrder(orderId: string) {
+  for (const tag of ["carts", "orders"]) {
+    revalidateTag(await getCacheTag(tag), { expire: 0 })
+  }
+  await setLastOrderId(orderId)
+  await removeCartId()
+}
+
+/** `checkout_url` de uma sessão viva do Mercado Pago com o total de agora. */
+function checkoutUrl(
+  sessions: HttpTypes.StorePaymentSession[] | undefined,
+  total: number
+): string | undefined {
+  for (const session of sessions ?? []) {
+    const { checkout_url, amount } = session.data ?? {}
+
+    if (
+      session.provider_id === MERCADOPAGO_PROVIDER_ID &&
+      LIVE_SESSION.has(session.status) &&
+      cents(amount) === cents(total) &&
+      typeof checkout_url === "string" &&
+      checkout_url
+    ) {
+      return checkout_url
+    }
+  }
+}
+
 /**
- * Inicia o pagamento de teste, se faltar, e conclui o carrinho. Concluído, o
- * `placeOrder` redireciona para `/pedido/:id/confirmado` (o redirecionamento
- * passa adiante). Recusa do servidor volta com o texto dele.
+ * Leva o cliente ao Mercado Pago, com a sessão viva do mesmo total (se o
+ * backend confirmar que a Order ainda aceita pagamento) ou uma nova. O pedido é criado pelo backend quando o pagamento é aprovado.
  *
- * Um segundo envio (o carrinho já virou pedido e o cookie dele saiu) vai para
- * a página do pedido recém-criado neste navegador, em vez de dar erro. Com o
- * mesmo carrinho concluído em outra aba, concluir de novo devolve o pedido
- * existente (o Medusa conclui um carrinho uma vez só).
+ * Um segundo envio (o carrinho já virou pedido) vai para a página do pedido:
+ * com o carrinho concluído, concluir de novo devolve o pedido existente; sem o
+ * cookie dele, vale o pedido recém-criado neste navegador.
  */
-export async function placeOrderAction(): Promise<CheckoutActionResult> {
+export async function payWithMercadoPagoAction(): Promise<CheckoutActionResult> {
   let cartId: string | undefined
 
   try {
-    const cart = await retrieveCart(undefined, ORDER_CART_FIELDS)
+    const cart = await retrieveCart(undefined, PAYMENT_CART_FIELDS, "no-store")
 
     if (!cart) {
       // Só sem cookie de carrinho: com um carrinho novo que não carregou
@@ -355,7 +396,7 @@ export async function placeOrderAction(): Promise<CheckoutActionResult> {
       const orderId = (await getCartId()) ? undefined : await getLastOrderId()
 
       if (orderId) {
-        redirect(`/pedido/${encodeURIComponent(orderId)}/confirmado`)
+        redirect(confirmedPath(orderId))
       }
 
       return { ok: false, message: NO_CART }
@@ -363,31 +404,67 @@ export async function placeOrderAction(): Promise<CheckoutActionResult> {
 
     cartId = cart.id
 
-    const hasSession = (cart.payment_collection?.payment_sessions ?? []).some(
-      (session) =>
-        session.provider_id === TEST_PAYMENT_PROVIDER &&
-        LIVE_SESSION.has(session.status)
-    )
-
-    if (!cart.completed_at && !hasSession) {
-      await initiatePaymentSession(cart, { provider_id: TEST_PAYMENT_PROVIDER })
+    if (
+      (cart as HttpTypes.StoreCart & { completed_at?: string | null })
+        .completed_at
+    ) {
+      // Concluído, o `placeOrder` redireciona para o pedido.
+      await placeOrder(cart.id)
+      return { ok: false, message: PAYMENT_FAILED }
     }
 
-    const returned = await placeOrder(cart.id)
+    // Já pago e sem pedido: nada de cobrar de novo.
+    if (cart.metadata?.payment_received) {
+      return { ok: false, message: RECEBIDO }
+    }
 
-    // Sem redirecionar, o Medusa devolveu o carrinho: o pagamento não passou.
-    // No log, só as sessões dele: o carrinho traz os dados do comprador.
-    console.warn("[checkout] pagamento não autorizado na conclusão", {
-      cart_id: returned?.id,
-      payment_sessions: (
-        returned?.payment_collection?.payment_sessions ?? []
-      ).map(({ provider_id, status }) => ({ provider_id, status })),
-    })
-    return { ok: false, message: PAYMENT_FAILED }
+    let url = checkoutUrl(
+      cart.payment_collection?.payment_sessions,
+      cart.total
+    )
+
+    // A sessão segue `pending` no Medusa com a Order expirada ou recusada:
+    // quem sabe se ela ainda aceita pagamento é o sync.
+    if (url) {
+      const sync = await syncMercadoPagoCart(cart.id)
+
+      if (sync.state === "placed") {
+        await finishOrder(sync.order_id)
+        redirect(confirmedPath(sync.order_id))
+      }
+      if (sync.state === "received") {
+        return { ok: false, message: RECEBIDO }
+      }
+      if (sync.state !== "waiting" || !sync.checkout_url) {
+        url = undefined
+      }
+    }
+
+    if (!url) {
+      const { payment_collection } = await initiatePaymentSession(cart, {
+        provider_id: MERCADOPAGO_PROVIDER_ID,
+        data: { email: cart.email, cart_id: cart.id },
+      })
+      url = checkoutUrl(payment_collection?.payment_sessions, cart.total)
+    }
+
+    if (!url) {
+      console.error("[checkout] sessão do Mercado Pago sem checkout_url", {
+        cart_id: cart.id,
+      })
+      return { ok: false, message: PAYMENT_FAILED }
+    }
+
+    redirect(url)
   } catch (error) {
     unstable_rethrow(error)
 
-    // A outra aba concluiu no meio do caminho: o pedido já existe.
+    // O backend recusa outra sessão (409) para um carrinho já pago.
+    if (error instanceof Error && error.message.includes(RECEBIDO)) {
+      return { ok: false, message: RECEBIDO }
+    }
+
+    // O pedido saiu no meio do caminho (webhook ou outra aba).
     if (cartId && (await completedMeanwhile(cartId))) {
       try {
         await placeOrder(cartId)
@@ -396,6 +473,42 @@ export async function placeOrderAction(): Promise<CheckoutActionResult> {
       }
     }
 
-    return failure("conclusão", error, ORDER_FAILED)
+    return failure("pagamento", error, PAYMENT_FAILED)
+  }
+}
+
+/** `no_cart`: este navegador não tem carrinho nem pedido para consultar. */
+export type ReturnState = SyncState | { state: "no_cart" }
+
+/**
+ * A página de retorno pergunta pelo pedido. Com ele criado, grava o último
+ * pedido e apaga o cookie do carrinho (só uma action pode mexer em cookies).
+ * Nunca lança: sem resposta, o cliente continua esperando.
+ */
+export async function syncPaymentAction(): Promise<ReturnState> {
+  try {
+    const cartId = await getCartId()
+
+    if (!cartId) {
+      // O carrinho já virou pedido neste navegador (página recarregada).
+      const orderId = await getLastOrderId()
+
+      return orderId
+        ? { state: "placed", order_id: orderId }
+        : { state: "no_cart" }
+    }
+
+    const sync = await syncMercadoPagoCart(cartId)
+
+    if (sync.state === "placed") {
+      await finishOrder(sync.order_id)
+
+      return { state: "placed", order_id: sync.order_id }
+    }
+
+    return { state: sync.state }
+  } catch (error) {
+    console.warn("[checkout] consulta do pagamento falhou:", error)
+    return { state: "waiting" }
   }
 }

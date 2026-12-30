@@ -1,4 +1,4 @@
-# Contrato: comprador e endereço do pedido
+# Contrato: comprador, endereço e pagamento do pedido
 
 O que o checkout grava no pedido do Medusa e o FacilWork lê na Fase 4, para a nota fiscal e a etiqueta. Vale a partir da Fase 3a.
 
@@ -16,6 +16,7 @@ GET /admin/orders/{id}?fields=id,display_id,email,total,+metadata,*shipping_addr
 | `email` | e-mail do contato, que é também o da nota |
 | `shipping_address` | endereço de entrega e telefone |
 | `billing_address` | endereço da nota; por padrão, o mesmo conteúdo da entrega |
+| `metadata.payment_flags` | marcas do pagamento pelo Mercado Pago, quando há ([Pagamento](#pagamento)) |
 
 ## `metadata.buyer`
 
@@ -107,3 +108,38 @@ Empresa não contribuinte:
 ## O que o backend não garante
 
 O formato acima é o que o checkout da loja grava. Na conclusão, o backend confere só `buyer` e o telefone de entrega. Uma chamada direta à Store API pode criar pedido com o endereço incompleto, sem `metadata.number` ou `metadata.neighborhood`, ou com o telefone com máscara. Valide o endereço antes de emitir nota ou etiqueta, e tire do telefone o que não for dígito.
+
+## Pagamento
+
+Vale a partir da Fase 3b. Valores terminados em `_cents` são em centavos.
+
+### `metadata.payment_flags`
+
+Lista no **pedido**. Não existe quando não há nada fora do normal. O admin mostra as marcas num quadro na página do pedido. Cada marca:
+
+| Campo | Conteúdo |
+|---|---|
+| `type` | um dos cinco abaixo |
+| `mp_order_id` | a Order do Mercado Pago que gerou a marca |
+| `detail` | objeto, conforme o tipo |
+| `at` | data e hora (ISO 8601) |
+
+| `type` | Rótulo no admin | `detail` |
+|---|---|---|
+| `acima_do_estoque` | Acima do estoque — produzir | `items`: lista de `{ variant_id, sku, quantity, available }` (`sku` pode ser `null`) |
+| `total_divergente` | Total divergente | `paid_cents` (sem juros de parcelamento) e `cart_cents` |
+| `pagamento_em_dobro` | Pagamento em dobro | `paid_cents` do pagamento excedente |
+| `reembolso_no_mp` | Reembolso feito no Mercado Pago | `status` (`refunded` ou `partially_refunded`) e `amount_cents` |
+| `contestacao` | Contestação no cartão | `status` (`charged_back`) e `amount_cents` |
+
+`amount_cents` igual a 0 quer dizer "valor não informado pelo MP". O reembolso feito no painel do MP não aparece como reembolso do Medusa: só como marca. Em `reembolso_no_mp`, `amount_cents` é só o que passa dos reembolsos que o Medusa já registrou (o estorno pedido no admin não vira marca).
+
+### `cart.metadata.payment_received`
+
+No **carrinho**: ele foi pago e não virou pedido (está em "Pagamentos sem pedido"). `{ "mp_order_id": "...", "at": "..." }`. Volta a `null` quando o pedido nasce depois. Enquanto preenchido, o carrinho não aceita outro pagamento.
+
+Um pedido criado por uma nova tentativa pode carregar uma cópia antiga de `payment_received` em `order.metadata`. Ignore-a.
+
+### Só o servidor escreve
+
+A Store API descarta `payment_flags` e `payment_received` enviados no `metadata` do carrinho (`POST /store/carts` e `POST /store/carts/{id}`), e o backend limpa as marcas que um pedido herde do carrinho. Mesmo assim, antes de agir sobre uma marca (estornar, por exemplo), confira a Order no painel do Mercado Pago.

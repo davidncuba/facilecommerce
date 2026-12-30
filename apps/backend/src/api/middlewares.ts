@@ -39,6 +39,9 @@ import {
   Modules,
 } from '@medusajs/framework/utils'
 import type { IProductModuleService } from '@medusajs/framework/types'
+import { MERCADOPAGO_PROVIDER_ID } from '../modules/mercadopago-payment'
+import { RECEBIDO, stripReservedMetadata } from '../lib/mercadopago/flags'
+import { recordCollectionOrderRefs } from '../lib/mercadopago/order-refs'
 
 // Responde direto: o tratador de erros do Medusa troca a mensagem dos erros
 // CONFLICT (409) por um texto padrão.
@@ -71,6 +74,149 @@ async function limitCepLookups(
         'Muitas consultas em pouco tempo. Tente de novo em alguns minutos.',
     })
     return
+  }
+  next()
+}
+
+// A rota de sync reconcilia com a API do MP a cada chamada.
+const MERCADOPAGO_SYNC_RATE_LIMIT = { limit: 20, windowSeconds: 60 }
+
+async function limitMercadoPagoSync(
+  req: MedusaRequest,
+  res: MedusaResponse,
+  next: MedusaNextFunction
+) {
+  if (await hitRateLimit(`rl:mp-sync:${clientIp(req)}`, MERCADOPAGO_SYNC_RATE_LIMIT)) {
+    res.status(429).json({
+      message: 'Muitas consultas em pouco tempo. Tente de novo em instantes.',
+    })
+    return
+  }
+  next()
+}
+
+/**
+ * Um carrinho pago que não virou pedido ("Pagamentos sem pedido") não aceita
+ * outro pagamento, de nenhum provider: o dono entra em contato. Responde
+ * direto, como `requireWholesale`, para a mensagem chegar à loja.
+ */
+async function refuseReceivedCart(
+  req: MedusaRequest,
+  res: MedusaResponse,
+  next: MedusaNextFunction
+) {
+  try {
+    const query = req.scope.resolve(ContainerRegistrationKeys.QUERY)
+    const {
+      data: [link],
+    } = await query.graph({
+      entity: 'cart_payment_collection',
+      fields: ['cart.metadata'],
+      filters: { payment_collection_id: req.params.id },
+    })
+    if (link?.cart?.metadata?.payment_received) {
+      res.status(409).json({ type: 'conflict', message: RECEBIDO })
+      return
+    }
+    next()
+  } catch (error) {
+    next(error)
+  }
+}
+
+/**
+ * A Store API repassa o `data` da sessão ao provider. Para o Mercado Pago, o
+ * comprador não escolhe nada dele: `cart_id` e `email` vêm do carrinho ligado
+ * à coleção de pagamento, e o resto (`mp_order_id`, `adopt_token`,
+ * `session_id`...) é descartado. Sem isso, uma Order paga poderia ser
+ * reaproveitada em outro carrinho.
+ */
+async function protectMercadoPagoSession(
+  req: MedusaRequest,
+  _res: MedusaResponse,
+  next: MedusaNextFunction
+) {
+  try {
+    const body = req.body as { provider_id?: unknown; data?: unknown } | undefined
+    if (body?.provider_id !== MERCADOPAGO_PROVIDER_ID) {
+      return next()
+    }
+    const query = req.scope.resolve(ContainerRegistrationKeys.QUERY)
+    const {
+      data: [link],
+    } = await query.graph({
+      entity: 'cart_payment_collection',
+      fields: ['cart_id'],
+      filters: { payment_collection_id: req.params.id },
+    })
+    const cartId: string | undefined = link?.cart_id
+    let email: string | undefined
+    if (cartId) {
+      const {
+        data: [cart],
+      } = await query.graph({
+        entity: 'cart',
+        fields: ['email'],
+        filters: { id: cartId },
+      })
+      email = cart?.email ?? undefined
+    }
+
+    // Lista branca: nada do `data` enviado chega ao provider. O core põe o
+    // próprio `session_id` (o id da sessão nova) depois deste middleware.
+    const data = { cart_id: cartId, email }
+    // A ordem em relação à validação do core não é garantida: troca nos dois.
+    body.data = data
+    const validated = req.validatedBody as { data?: unknown } | undefined
+    if (validated && typeof validated === 'object') {
+      validated.data = data
+    }
+    next()
+  } catch (error) {
+    next(error)
+  }
+}
+
+/**
+ * Depois que o core cria (ou atualiza) a sessão, e antes da resposta, guarda a
+ * Order do MP dela com o carrinho. O core apaga a sessão quando o total do
+ * carrinho muda; sem este registro, uma Order já paga nessa hora só seria
+ * achada pelo webhook. Uma falha ao guardar vai ao log e a resposta segue.
+ */
+function recordMercadoPagoOrderRefs(
+  req: MedusaRequest,
+  res: MedusaResponse,
+  next: MedusaNextFunction
+) {
+  const send = res.json.bind(res)
+  res.json = ((body: unknown) => {
+    if (res.statusCode >= 400) {
+      return send(body)
+    }
+    recordCollectionOrderRefs(req.scope, req.params.id).finally(() => send(body))
+    return res
+  }) as typeof res.json
+  next()
+}
+
+/**
+ * `payment_flags` e `payment_received` só o servidor escreve. O core copia o
+ * `metadata` do carrinho para o pedido, então um valor enviado pela Store API
+ * viraria marca no admin ou tiraria o bloqueio de um carrinho já pago. O resto
+ * do `metadata` (o comprador, por exemplo) passa como veio.
+ */
+function stripReservedCartMetadata(
+  req: MedusaRequest,
+  _res: MedusaResponse,
+  next: MedusaNextFunction
+) {
+  // A ordem em relação à validação do core não é garantida: tira dos dois.
+  for (const body of [req.body, req.validatedBody] as
+    | ({ metadata?: unknown } | undefined)[]) {
+    if (!body) continue
+    // `metadata: null` apagaria o metadata inteiro, chaves do servidor incluídas.
+    if (body.metadata === null) delete body.metadata
+    else stripReservedMetadata(body.metadata)
   }
   next()
 }
@@ -391,6 +537,35 @@ export default defineMiddlewares({
       method: ['GET'],
       matcher: '/store/cep/:cep',
       middlewares: [limitCepLookups],
+    },
+    {
+      method: ['POST'],
+      matcher: '/store/carts',
+      middlewares: [stripReservedCartMetadata],
+    },
+    {
+      method: ['POST'],
+      matcher: '/store/carts/:id',
+      middlewares: [stripReservedCartMetadata],
+    },
+    {
+      method: ['POST'],
+      matcher: '/store/payment-collections/:id/payment-sessions',
+      middlewares: [
+        refuseReceivedCart,
+        protectMercadoPagoSession,
+        recordMercadoPagoOrderRefs,
+      ],
+    },
+    {
+      method: ['POST'],
+      matcher: '/store/payment-collections/:id/payment-sessions/:session_id',
+      middlewares: [recordMercadoPagoOrderRefs],
+    },
+    {
+      method: ['POST'],
+      matcher: '/store/mercadopago/carts/:id/sync',
+      middlewares: [limitMercadoPagoSync],
     },
     {
       method: ['POST'],

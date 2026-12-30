@@ -134,6 +134,23 @@ Legenda: 🛑 = ponto que exige aprovação/insumo do responsável antes de segu
 
 **Feito:** parte 3a (checkout de visitante em `/checkout` com CPF ou CNPJ, endereço com CEP, entrega e pagamento de teste, pedido confirmado, contrato `docs/contratos/pedido-comprador.md`, telas do starter removidas). Ver `2026-12-29-fase-3a-checkout.md`.
 
+**Feito:** parte 3b (Mercado Pago com PIX e cartão: provider, webhook assinado, reconciliação, página de retorno, marcas no pedido e "Pagamentos sem pedido", estorno pelo cancelamento no admin), com testes contra uma API do MP simulada. Ver `2026-12-29-fase-3b-mercadopago.md` e [`mercadopago-sandbox.md`](../../operacao/mercadopago-sandbox.md).
+
+**Pendente da 3b, o responsável precisa saber:**
+- O aceite no sandbox (os oito itens da spec) ainda não foi feito. Nele, confirmar também que `ticket` é o boleto e onde configurar as parcelas sem juros.
+- Antes de produção: credenciais de produção, URL fixa na AWS (a Fase 5 é a próxima) e conferir a configuração das parcelas sem juros.
+- **Antes da produção** (revisão final da 3b, M7 a M9):
+  - Orders mortas (`expired`/`canceled`) mantêm a sessão do Medusa `pending`, e o job as consulta a cada 2 min por 48 h. Só as 50 mais novas entram por rodada: com muitos checkouts abandonados, um PIX antigo pago tarde pode ficar sem vez se o webhook se perder. Marcar a sessão como `canceled`/`error` quando a Order for terminal, ou revezar pela última consulta.
+  - `pp_system_default` continua na região fora de produção (só o seed o tira). Durante o sandbox, o backend no túnel aceita uma sessão dele e gera pedidos sem pagamento no banco de dev. Conferir no boot de produção que a região da Yespack não o lista.
+  - `MERCADOPAGO_API_URL` é aceito em produção: recusar outro valor que não `https://api.mercadopago.com` com `NODE_ENV=production`, e validar `STORE_PUBLIC_URL` como http(s).
+
+**Pendências da 3b** (menores):
+- Texto de falha de pagamento repetido em 3 lugares.
+- Uma falha do sync pode aparecer como "Pagamento recebido, estamos confirmando".
+- Pedido acima do estoque emite dois `product-variant.updated`.
+- Marcas gravadas por leitura e escrita de `order.metadata`.
+- A marca "acima do estoque" também aparece em variante com encomenda ligada de propósito.
+
 **Para a 3c: frete grátis sazonal** (configurado no admin quando o responsável quiser; [spec da 3a](../specs/2026-12-29-fase-3a-checkout-design.md), "Registrado para a 3c"):
 - Ligado ou desligado.
 - Valor mínimo da compra, opcional (vazio = qualquer valor).

@@ -111,6 +111,28 @@ Spec: [`superpowers/specs/2026-12-29-fase-3a-checkout-design.md`](superpowers/sp
 | Entrega de teste criada pelo seed a partir de `testShipping` do perfil; prazo em `shipping_option.metadata.delivery_days` | A Store API só devolve o prazo com `fields=+metadata`. Sai antes de produção. |
 | Telas de checkout, pedido e conta do starter removidas, com `@medusajs/ui` e `@medusajs/ui-preset` na loja | A loja usa só `@facilecommerce/ui`. |
 
+## Pagamento pelo Mercado Pago (Fase 3, parte 2)
+
+Spec: [`superpowers/specs/2026-12-29-fase-3b-mercadopago-design.md`](superpowers/specs/2026-12-29-fase-3b-mercadopago-design.md). Plano: [`superpowers/plans/2026-12-29-fase-3b-mercadopago.md`](superpowers/plans/2026-12-29-fase-3b-mercadopago.md). Como ligar o sandbox: [`operacao/mercadopago-sandbox.md`](operacao/mercadopago-sandbox.md). Caminhos relativos a `apps/backend/src`.
+
+| Onde | O quê |
+|---|---|
+| `modules/mercadopago-payment` | provider `pp_mercadopago_mercadopago` (API de Orders, Checkout Pro); só registrado com o token configurado |
+| `lib/mercadopago/reconcile.ts` | consulta a Order na API do MP e, se paga, conclui o carrinho, sob uma trava por carrinho |
+| `subscribers/mercadopago-webhook.ts` | `/hooks/payment/mercadopago_mercadopago`: confere a assinatura e reconcilia |
+| `jobs/reconcile-mercadopago.ts` | a cada 2 min: webhook que não chegou, Order paga cuja sessão o core apagou, captura que falhou, pagamentos sem pedido. `MERCADOPAGO_RECONCILE_JOB=off` o desliga (testes) |
+| `api/store/mercadopago/carts/[id]/sync` | a página `/checkout/retorno` da loja pergunta se o carrinho virou pedido (20 por minuto por IP) |
+| `modules/payment-incidents` | `unplaced_payment` ("Pagamentos sem pedido"), `backorder_hold` e `mercadopago_order_ref` (toda Order que entrou numa sessão, lida pelo job por 48 h) |
+
+| Decisão | Efeito |
+|---|---|
+| Só a reconciliação cria o pedido (`getWebhookActionAndData` devolve `not_supported`) | Marcas, pagamento em dobro e divergência num só lugar; a compensação do core não estorna quando a conclusão falha. |
+| A captura é registrada no Medusa depois do pedido criado | Cancelar o pedido no admin estorna pelo `refundPayment`, o único lugar que devolve dinheiro. |
+| Pagou, vira pedido | Sem estoque, total diferente ou segundo pagamento geram marca, nunca estorno automático. |
+| Sem estoque, `allow_backorder` é ligado só durante a conclusão | A vitrine continua parando de vender sem estoque; o job desliga o que ficar ligado. |
+| Reembolso no painel do MP e contestação viram marca | Um refund no Medusa chamaria o MP de novo. |
+| `pp_system_default` sai da região só em produção | Em desenvolvimento e teste ele fica ligado; a loja oferece apenas o Mercado Pago. |
+
 ## Marcas (`packages/ui`)
 
 Duas marcas: Yespack e MakeCub (loja UK, ainda sem frontend). Os componentes são os mesmos; cada marca tem:

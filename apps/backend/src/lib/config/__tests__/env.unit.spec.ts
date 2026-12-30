@@ -4,7 +4,11 @@ const base = {
   DATABASE_URL: "postgres://a@b/c", JWT_SECRET: "j".repeat(32), COOKIE_SECRET: "c".repeat(32),
   STORE_CORS: "http://localhost:8000", ADMIN_CORS: "http://localhost:9000", AUTH_CORS: "http://localhost:9000",
 }
-const prod = { ...base, NODE_ENV: "production", REDIS_URL: "redis://r:6379/0" }
+const mercadopago = {
+  MERCADOPAGO_ACCESS_TOKEN: "token", MERCADOPAGO_WEBHOOK_SECRET: "segredo-do-webhook",
+  STORE_PUBLIC_URL: "https://loja.com.br",
+}
+const prod = { ...base, ...mercadopago, NODE_ENV: "production", REDIS_URL: "redis://r:6379/0" }
 
 it("aceita ambiente de desenvolvimento sem redis", () => {
   const e = validateEnv(base)
@@ -47,5 +51,28 @@ it("produção recusa os segredos públicos de exemplo e de teste, que seguem ac
       expect(() => validateEnv({ ...prod, [name]: segredo })).toThrow(new RegExp(name))
       expect(() => validateEnv({ ...base, [name]: segredo })).not.toThrow()
     }
+  }
+})
+
+it("sem nada do Mercado Pago, o desenvolvimento segue sem o provider", () =>
+  expect(validateEnv(base).mercadopago).toBeUndefined())
+
+it("com o token, monta a configuração e apara as barras finais da URL da loja", () => {
+  expect(validateEnv({ ...base, ...mercadopago, STORE_PUBLIC_URL: "https://loja.com.br//" }).mercadopago).toEqual({
+    accessToken: "token", webhookSecret: "segredo-do-webhook", apiUrl: undefined, storeUrl: "https://loja.com.br",
+  })
+  expect(validateEnv({ ...base, ...mercadopago, MERCADOPAGO_API_URL: "http://127.0.0.1:9877" }).mercadopago?.apiUrl).toBe("http://127.0.0.1:9877")
+})
+
+it("token sem segredo ou sem URL da loja é recusado", () => {
+  for (const name of ["MERCADOPAGO_WEBHOOK_SECRET", "STORE_PUBLIC_URL"]) {
+    expect(() => validateEnv({ ...base, ...mercadopago, [name]: "" })).toThrow(EnvError)
+    expect(() => validateEnv({ ...base, ...mercadopago, [name]: "" })).toThrow(new RegExp(name))
+  }
+})
+
+it("produção exige o Mercado Pago", () => {
+  for (const name of Object.keys(mercadopago)) {
+    expect(() => validateEnv({ ...prod, [name]: undefined })).toThrow(new RegExp(name))
   }
 })
