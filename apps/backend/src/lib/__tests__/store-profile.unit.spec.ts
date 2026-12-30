@@ -70,10 +70,11 @@ describe("loadStoreProfile", () => {
   it("lê o endereço de origem e os serviços da yespack", () => {
     const profile = loadStoreProfile(join(__dirname, "../../../../../stores/yespack/profile.json"))
     expect(profile.stockLocation.address).toEqual({
-      address_1: "[FICTÍCIO] Rua da Fábrica, 100",
-      city: "São Paulo",
+      address_1: "Rua Mariana Jaqueta Santos, 165",
+      address_2: "Chácara dos Pinheiros",
+      city: "Botucatu",
       province: "SP",
-      postal_code: "03001000",
+      postal_code: "18609370",
       country_code: "br",
     })
     expect(profile.shipping?.melhorEnvio?.services).toEqual([

@@ -12,10 +12,11 @@
   "stockLocation": {
     "name": "Fábrica (FICTÍCIO)",
     "address": {
-      "address_1": "[FICTÍCIO] Rua da Fábrica, 100",
-      "city": "São Paulo",
+      "address_1": "Rua Mariana Jaqueta Santos, 165",
+      "address_2": "Chácara dos Pinheiros",
+      "city": "Botucatu",
       "province": "SP",
-      "postal_code": "03001000",
+      "postal_code": "18609370",
       "country_code": "br"
     }
   },

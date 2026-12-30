@@ -22,6 +22,7 @@ export const StoreProfileSchema = z.strictObject({
     name: text,
     address: z.strictObject({
       address_1: text,
+      address_2: text.optional(),
       city: text,
       province: text.regex(/^[A-Z]{2}$/),
       postal_code: text.regex(/^\d{8}$/),
