@@ -2,7 +2,6 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import {
   CfnOutput,
-  CfnResource,
   Duration,
   RemovalPolicy,
   Size,
@@ -71,8 +70,6 @@ export class SharedStack extends Stack {
       ],
     })
 
-    this.tagDefaultSecurityGroupHandler()
-
     // Só a Cloudflare chega ao servidor. Sem porta 22: o acesso é pelo SSM.
     this.appSecurityGroup = new ec2.SecurityGroup(this, "AppSecurityGroup", {
       vpc: this.vpc,
@@ -114,21 +111,6 @@ export class SharedStack extends Stack {
 
     this.createGithubDeployRole()
     this.alarmTopic = this.createAlarms()
-  }
-
-  // A Lambda que o CDK usa para fechar o security group padrão da VPC não
-  // recebe as tags do Tags.of.
-  private tagDefaultSecurityGroupHandler() {
-    const provider = this.node.findChild(
-      "Custom::VpcRestrictDefaultSGCustomResourceProvider"
-    )
-    for (const child of provider.node.findAll()) {
-      if (child instanceof CfnResource) {
-        child.addPropertyOverride("Tags", [
-          { Key: "project", Value: "facilecommerce" },
-        ])
-      }
-    }
   }
 
   private createDatabase() {

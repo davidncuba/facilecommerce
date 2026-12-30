@@ -72,6 +72,15 @@ const resourcesFor = (roleName: string, action: string) =>
     .flatMap((statement) => statement.resources)
 
 describe("rede", () => {
+  // Fora da lista de recursos aprovados.
+  it("não cria Lambda nem recurso customizado", () => {
+    template.resourceCountIs("AWS::Lambda::Function", 0)
+    const custom = Object.values(json.Resources as Record<string, Resource>)
+      .map((resource) => resource.Type)
+      .filter((type) => type.startsWith("Custom::"))
+    expect(custom).toEqual([])
+  })
+
   it("o synth não precisa consultar a AWS", () => {
     const app = new App({ context: cdkJson.context })
     new SharedStack(app, "FacileShared", {
@@ -510,7 +519,6 @@ describe("alarmes", () => {
 describe("tags", () => {
   // Tipos da stack sem a propriedade Tags no CloudFormation.
   const untaggable = [
-    "Custom::VpcRestrictDefaultSG",
     "AWS::EC2::Route",
     "AWS::EC2::SecurityGroupIngress",
     "AWS::EC2::SubnetRouteTableAssociation",
