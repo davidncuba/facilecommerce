@@ -79,6 +79,9 @@ jobs:
       - name: Typecheck
         run: pnpm typecheck
 
+      - name: Shellcheck dos scripts do servidor
+        run: shellcheck infra/host/*.sh infra/host/test/*.sh
+
       - name: Testes do pacote de UI
         run: pnpm --filter @facilecommerce/ui test
 
@@ -161,6 +164,11 @@ jobs:
 
       - name: Higiene da imagem
         run: bash infra/host/test/image-hygiene.sh facile-backend:${{ github.sha }}
+
+      - name: Testes da configuração do servidor
+        run: |
+          bash infra/host/test/caddy-routes.sh
+          bash infra/host/test/deploy.test.sh
 
       # Valores só de CI, sem segredo real: longos e sem as marcas que a
       # validação de produção recusa.

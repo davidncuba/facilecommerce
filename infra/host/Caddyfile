@@ -1,0 +1,78 @@
+# Proxy do servidor. Só a Cloudflare chega aqui, e toda requisição traz o
+# cabeçalho secreto x-facile-origin-auth.
+{
+	admin off
+	# Certificado de origem da Cloudflare, sem ACME.
+	auto_https disable_certs
+	servers {
+		protocols h1 h2
+	}
+	# O log de erro leva os cabeçalhos da requisição: os segredos saem.
+	log default {
+		format filter {
+			wrap json
+			fields {
+				request>headers>X-Facile-Origin-Auth delete
+				request>headers>X-Facile-Store-Secret delete
+				request>headers>Cf-Access-Jwt-Assertion delete
+			}
+		}
+	}
+}
+
+(origin_tls) {
+	tls /etc/facilecommerce/edge/origin.pem /etc/facilecommerce/edge/origin-key.pem
+}
+
+(origin_guard) {
+	@without_secret not header x-facile-origin-auth {env.ORIGIN_AUTH_SECRET}
+	respond @without_secret "Forbidden" 403
+	# Sem ORIGIN_AUTH_SECRET, um cabeçalho vazio casaria com a regra acima.
+	@empty_secret header x-facile-origin-auth ""
+	respond @empty_secret "Forbidden" 403
+}
+
+(backend) {
+	request_header -x-facile-origin-auth
+	reverse_proxy backend-yespack:9000 {
+		# Sobrescreve, nunca acrescenta: o backend confia no primeiro IP.
+		header_up X-Forwarded-For {http.request.header.CF-Connecting-IP}
+	}
+}
+
+# Aberto: Store API, webhooks e /health. O admin não é alcançável por aqui.
+api.yespack.com.br {
+	import origin_tls
+	route {
+		import origin_guard
+		@admin path /app /app/* /admin /admin/* /auth/user /auth/user/*
+		respond @admin 404
+		import backend
+	}
+}
+
+# Atrás do Cloudflare Access: só o admin.
+admin.yespack.com.br {
+	import origin_tls
+	route {
+		import origin_guard
+		@not_admin not path /app /app/* /admin /admin/* /auth /auth/*
+		respond @not_admin 404
+		import backend
+	}
+}
+
+# Qualquer outro host.
+https:// {
+	import origin_tls
+	abort
+}
+
+# A porta 80 só redireciona os hosts conhecidos.
+http://api.yespack.com.br, http://admin.yespack.com.br {
+	redir https://{host}{uri} 308
+}
+
+http:// {
+	abort
+}

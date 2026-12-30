@@ -1,0 +1,59 @@
+# Servidor de homologação (EC2 arm64). Precisa do Docker Compose 2.30 ou mais
+# novo (env_file com format: raw, que não interpreta os valores).
+# A imagem do backend vem de IMAGE, que o deploy.sh grava no .env desta pasta.
+name: facilecommerce
+
+x-logging: &logging
+  driver: awslogs
+  options: &logging-options
+    awslogs-region: us-east-1
+    awslogs-group: /facilecommerce/yespack
+
+services:
+  caddy:
+    image: caddy:2.11.9-alpine
+    restart: unless-stopped
+    # A porta 80 só redireciona.
+    ports:
+      - "80:80"
+      - "443:443"
+    env_file:
+      - path: ${FACILE_ETC:-/etc/facilecommerce}/caddy.env
+        format: raw
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ${FACILE_ETC:-/etc/facilecommerce}/edge:/etc/facilecommerce/edge:ro
+    logging:
+      <<: *logging
+      options:
+        <<: *logging-options
+        awslogs-stream: caddy
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--maxmemory", "128mb", "--maxmemory-policy", "noeviction"]
+    logging:
+      <<: *logging
+      options:
+        <<: *logging-options
+        awslogs-stream: redis
+
+  backend-yespack:
+    image: ${IMAGE:?IMAGE não definida}
+    restart: unless-stopped
+    # O CMD é `npx`, que como PID 1 não repassa bem os sinais.
+    init: true
+    mem_limit: 1400m
+    env_file:
+      - path: ${FACILE_ETC:-/etc/facilecommerce}/yespack.env
+        format: raw
+    ports:
+      - "127.0.0.1:9000:9000"
+    depends_on:
+      - redis
+    logging:
+      <<: *logging
+      options:
+        <<: *logging-options
+        awslogs-stream: backend-yespack

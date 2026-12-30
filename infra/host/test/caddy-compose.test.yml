@@ -1,0 +1,17 @@
+# Caddyfile real na frente de um backend falso que devolve os cabeçalhos
+# recebidos. Usado por caddy-routes.sh.
+services:
+  caddy:
+    image: caddy:2.11.9-alpine
+    environment:
+      ORIGIN_AUTH_SECRET: ${ORIGIN_AUTH_SECRET-test-origin}
+    ports:
+      - "127.0.0.1::443"
+      - "127.0.0.1::80"
+    volumes:
+      - ../Caddyfile:/etc/caddy/Caddyfile:ro
+      - ${CERT_DIR:?}:/etc/facilecommerce/edge:ro
+
+  backend-yespack:
+    image: traefik/whoami:v1.11.0
+    command: ["--port", "9000"]
