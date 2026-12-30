@@ -204,7 +204,7 @@ Variável de ambiente nova do backend é documentada em `stores/<slug>/.env.exam
 
 ## Adicionar uma loja localmente
 
-O procedimento automatizado é da Fase 5. Hoje, à mão:
+O procedimento automatizado é da Fase 5 (parte 5b). Hoje, à mão:
 
 1. **Perfil:** copie `stores/yespack/profile.json` para `stores/<slug>/profile.json` e ajuste todos os campos (nome, locale, moeda, região, países, canal, local de estoque, `publishableKeyTitle`). Chaves desconhecidas ou textos vazios são recusados.
 2. **Ambiente:** copie `stores/yespack/.env.example` para `stores/<slug>/.env.example`; troque `STORE_SLUG`, `STORE_PROFILE_PATH`, o banco em `DATABASE_URL`, o número do banco no `REDIS_URL` (ex.: `/1`) e os segredos.
@@ -216,7 +216,11 @@ O procedimento automatizado é da Fase 5. Hoje, à mão:
 
 ## Produção
 
-O deploy é da Fase 5. Já vale: defina `NODE_ENV=production` (a variável é obrigatória; só em produção os segredos são validados). Em produção o backend recusa `REDIS_URL` ausente; CORS com `*` ou em forma de regex; `JWT_SECRET`, `COOKIE_SECRET` e `STORE_SERVER_SECRET` ausentes, curtos (menos de 32 caracteres) ou de exemplo; `STORE_PUBLIC_URL` sem https; `MERCADOPAGO_API_URL` diferente da API oficial; e `S3_FILE_BUCKET`, `S3_FILE_URL` ou `S3_REGION` ausentes.
+O deploy está em [Homologação](#homologação-deploy). Defina `NODE_ENV=production` (a variável é obrigatória; só em produção os segredos são validados). Em produção o backend recusa `REDIS_URL` ausente; CORS com `*` ou em forma de regex; `JWT_SECRET`, `COOKIE_SECRET` e `STORE_SERVER_SECRET` ausentes, curtos (menos de 32 caracteres) ou de exemplo; `STORE_PUBLIC_URL` sem https; `MERCADOPAGO_API_URL` diferente da API oficial; e `S3_FILE_BUCKET`, `S3_FILE_URL` ou `S3_REGION` ausentes.
+
+## Homologação (deploy)
+
+O backend e o admin rodam na AWS (`api.yespack.com.br` e `admin.yespack.com.br`) e a loja na Vercel (`homolog.yespack.com.br`), atrás da Cloudflare. Um push no `main` com o CI verde publica o backend (quando a variável `DEPLOY_ENABLED` do repositório está ligada). Criação do ambiente, rollback, logs e acesso ao servidor: [`docs/operacao/homologacao.md`](docs/operacao/homologacao.md).
 
 ## Problemas comuns
 

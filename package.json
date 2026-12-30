@@ -22,7 +22,16 @@
     "overrides": {
       "@types/react": "^19.3.3",
       "@types/react-dom": "^19.3.0",
-      "tsconfig-paths": "^4.2.0"
+      "tsconfig-paths": "^4.2.0",
+      "@rushstack/node-core-library>ajv": "~8.18.0",
+      "axios@>=1.0.0 <1.22.0": "^1.22.0",
+      "brace-expansion@>=1.0.0 <1.1.21": "~1.1.21",
+      "follow-redirects@>=1.0.0 <1.16.2": "~1.16.2",
+      "minimatch@>=11.0.0 <11.0.25": "~11.0.25",
+      "protobufjs@>=7.0.0 <7.6.6": "~7.6.6",
+      "semver@>=6.0.0 <6.3.2": "~6.3.2",
+      "semver@>=7.0.0 <7.8.6": "~7.8.6",
+      "terser@>=5.0.0 <5.51.3": "~5.51.3"
     }
   },
   "devDependencies": {

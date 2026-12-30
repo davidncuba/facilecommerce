@@ -249,6 +249,15 @@ describe("política do usuário de deploy", () => {
     }
   )
 
+  // O script da Cloudflare lê o IP do servidor no output da stack.
+  it("cloudformation:DescribeStacks só na stack compartilhada", () => {
+    expect(
+      granting("cloudformation:DescribeStacks").flatMap((s) => s.resources)
+    ).toEqual([
+      `arn:aws:cloudformation:${REGION}:${ACCOUNT}:stack/FacileShared/*`,
+    ])
+  })
+
   // Ações que a AWS não deixa restringir a um recurso.
   const unscoped = [
     "ec2:DescribeInstances",

@@ -93,9 +93,9 @@ Legenda: 🛑 = ponto que exige aprovação/insumo do responsável antes de segu
   - ~~"Voltar ao carrinho" do checkout aponta para `/cart` (redirect).~~
   - ~~`/br/checkout` abre direto pela URL com linha acima do estoque (o servidor recusa na conclusão).~~
 - Deploy (Fase 5):
-  - O proxy precisa sobrescrever `x-forwarded-for` (o limite de envios das Personalizadas usa o primeiro IP).
+  - ~~O proxy precisa sobrescrever `x-forwarded-for` (o limite de envios das Personalizadas usa o primeiro IP).~~ Resolvido na parte 5a.
   - ~~`next/image` `remotePatterns` só aceita localhost e `*.s3.*.amazonaws.com`: incluir o host real das fotos.~~ Resolvido na parte 3 (`NEXT_PUBLIC_IMAGE_HOSTS`, ver abaixo).
-  - Erro de local de estoque mal configurado aparece como "sem estoque": conferir na configuração.
+  - Erro de local de estoque mal configurado aparece como "sem estoque": conferir na configuração (aceite da 5a, [`homologacao.md`](../../operacao/homologacao.md)).
 
 **Feito:** parte 3, busca, filtros, SEO e Cor/Visor (busca em português com tolerância a erro no Postgres, filtros com contagem e ordenação em `/produtos` e `/categoria/[slug]`, canonical, sitemap, robots e JSON-LD, imagens otimizadas, opções Cor/Visor presas às listas de Atributos com widget no admin). Ver `docs/superpowers/plans/2026-12-29-fase-2c-busca-filtros-seo.md`.
 **Herdado da parte 3 (Fase 2c):**
@@ -103,9 +103,9 @@ Legenda: 🛑 = ponto que exige aprovação/insumo do responsável antes de segu
   - A importação CSV de produtos ficou fora da conferência de Cor/Visor: a atualização de produtos existentes não é conferida (a criação passa pelo hook, sem teste próprio).
   - Rotas sem hook de workflow, conferidas por middleware (rever ao atualizar o Medusa): `POST /admin/product-options/:id/values/:value_id`, `/admin/products/:id/options/batch`, `/admin/products/:id` e `/admin/products/batch`.
 - Deploy (Fase 5):
-  - Num banco que já existe, reindexar o `product` depois do `db:migrate` (senão, até 1h de busca em inglês).
-  - Definir `NEXT_PUBLIC_IMAGE_HOSTS` antes de servir imagens do S3/CloudFront: foto de host fora da lista falha.
-  - A URL do backend em produção nunca pode ser local (liga `dangerouslyAllowLocalIP` no otimizador de imagens).
+  - ~~Num banco que já existe, reindexar o `product` depois do `db:migrate` (senão, até 1h de busca em inglês).~~ Resolvido na parte 5a (passo em [`homologacao.md`](../../operacao/homologacao.md)).
+  - ~~Definir `NEXT_PUBLIC_IMAGE_HOSTS` antes de servir imagens do S3/CloudFront: foto de host fora da lista falha.~~ Resolvido na parte 5a (o valor está em `homologacao.md`; é cadastrado na Vercel na criação real).
+  - ~~A URL do backend em produção nunca pode ser local (liga `dangerouslyAllowLocalIP` no otimizador de imagens).~~ Resolvido na parte 5a (`https://api.yespack.com.br`, cadastrada na Vercel na criação real).
 
 **Antes da loja UK (Fase 7):**
 - Feito na identidade MakeCub: escalas com nome por marca, textos por `locale`, testes de tokens e contraste para as duas marcas.
@@ -141,8 +141,8 @@ Legenda: 🛑 = ponto que exige aprovação/insumo do responsável antes de segu
 - Antes de produção: credenciais de produção, URL fixa na AWS (a Fase 5 é a próxima) e conferir a configuração das parcelas sem juros.
 - **Antes da produção** (revisão final da 3b, M7 a M9):
   - Orders mortas (`expired`/`canceled`) mantêm a sessão do Medusa `pending`, e o job as consulta a cada 2 min por 48 h. Só as 50 mais novas entram por rodada: com muitos checkouts abandonados, um PIX antigo pago tarde pode ficar sem vez se o webhook se perder. Marcar a sessão como `canceled`/`error` quando a Order for terminal, ou revezar pela última consulta.
-  - `pp_system_default` continua na região fora de produção (só o seed o tira). Durante o sandbox, o backend no túnel aceita uma sessão dele e gera pedidos sem pagamento no banco de dev. Conferir no boot de produção que a região da Yespack não o lista.
-  - `MERCADOPAGO_API_URL` é aceito em produção: recusar outro valor que não `https://api.mercadopago.com` com `NODE_ENV=production`, e validar `STORE_PUBLIC_URL` como http(s).
+  - ~~`pp_system_default` continua na região fora de produção (só o seed o tira). Durante o sandbox, o backend no túnel aceita uma sessão dele e gera pedidos sem pagamento no banco de dev. Conferir no boot de produção que a região da Yespack não o lista.~~ Resolvido na parte 5a (o `seed:store` roda a cada deploy e o tira em produção).
+  - ~~`MERCADOPAGO_API_URL` é aceito em produção: recusar outro valor que não `https://api.mercadopago.com` com `NODE_ENV=production`, e validar `STORE_PUBLIC_URL` como http(s).~~ Resolvido na parte 5a.
 
 **Pendências da 3b** (menores):
 - Texto de falha de pagamento repetido em 3 lugares.
@@ -216,16 +216,49 @@ Legenda: 🛑 = ponto que exige aprovação/insumo do responsável antes de segu
 **Dividida (2026-12-30):** 5a (homologação: AWS, deploy, Cloudflare e Vercel), spec `docs/superpowers/specs/2026-12-30-fase-5a-homologacao-design.md`. 5b antes do lançamento: "nova loja", Sentry e logs, restauração de backup, runbook.
 **Aceite:** loja de teste criada só com script + doc, sem tocar no código; backup do RDS restaurado com sucesso.
 **Herdado da Fase 1 (obrigatório):**
-- `STORE_PROFILE_PATH` absoluto e o perfil montado ou copiado na imagem (o servidor do build roda de `.medusa/server`; `stores/` não é copiado).
-- A validação de ambiente não pode bloquear o build da imagem (`NODE_ENV=production` só em runtime, ou pular as checagens no build).
-- Tornar `NODE_ENV` obrigatório e rejeitar CORS em forma de regex que aceite qualquer origem.
-- Job de CI que sobe `medusa start` a partir do build com `NODE_ENV=production`.
-- Triagem do `pnpm audit` (1 crítica, 32 altas) antes do deploy e, na Fase 3, antes de ativar pagamentos.
-- Script `seed:store` re-executável e seguro em produção, com busca por `metadata.profile_slug`.
+- ~~`STORE_PROFILE_PATH` absoluto e o perfil montado ou copiado na imagem (o servidor do build roda de `.medusa/server`; `stores/` não é copiado).~~ Resolvido na parte 5a.
+- ~~A validação de ambiente não pode bloquear o build da imagem (`NODE_ENV=production` só em runtime, ou pular as checagens no build).~~ Resolvido na parte 5a.
+- ~~Tornar `NODE_ENV` obrigatório e rejeitar CORS em forma de regex que aceite qualquer origem.~~ Resolvido na parte 5a.
+- ~~Job de CI que sobe `medusa start` a partir do build com `NODE_ENV=production`.~~ Resolvido na parte 5a.
+- ~~Triagem do `pnpm audit` (1 crítica, 32 altas) antes do deploy e, na Fase 3, antes de ativar pagamentos.~~ Resolvido na parte 5a. Ver [`pnpm-audit.md`](../../operacao/pnpm-audit.md).
+- ~~Script `seed:store` re-executável e seguro em produção, com busca por `metadata.profile_slug`.~~ Resolvido na parte 5a.
+
+**Feito:** parte 5a no código (CDK, imagem, deploy pelo GitHub Actions, script da Cloudflare, proteção da loja e documentação). **A criação real dos recursos na AWS, na Cloudflare e na Vercel e o aceite ainda não foram feitos** (Task 9 do plano). Ver `2026-12-30-fase-5a-homologacao.md` e [`homologacao.md`](../../operacao/homologacao.md).
+
+**Pendências da 5a** (menores):
+- `MERCADOPAGO_API_URL` com barra no fim passa na validação e gera `//` no caminho.
+- O `seed:store` renomeia uma loja sem marca qualquer quando há várias: limitar ao caso de uma só.
+- O teste do `seed:store` deixa uma linha de pagamento na saída.
+- A loja apara espaços do `STORE_SERVER_SECRET` e o backend não.
+- O middleware da loja não confere `/api`, `/.well-known`, `/images` e `/assets`: rotas `/api` futuras ficam sem a checagem de origem.
+- O backend valida o ambiente a cada requisição com limite de envios.
+- O teste do middleware imita o `matcher` do Next com uma regex.
+- A checagem de `.env` na imagem (`image-hygiene.sh`) pode passar em erro e o caso positivo nunca foi exercitado.
+- O seed por `medusa exec` loga `Workflow recalculate-wholesale-prices not found` a cada deploy.
+- O `deploy.sh` não apara as linhas do `yespack.env`; falta `.gitattributes` com `eol=lf` para `infra/host/*`.
+- O Caddy reinicia duas vezes por deploy.
+- Faltam testes do `deploy.sh`: falha do seed, falha do SSM antes da cópia, primeiro deploy sem `current`.
+- Releases que falharam contam entre as 5 guardadas no servidor.
+- Sem `cfn-signal`: falha no preparo do servidor passa em silêncio.
+- As regras IPv6 do security group não têm efeito (a instância não tem IPv6).
+- No CI, o `deploy` falha antes de mostrar a saída se a invocação do SSM nunca aparecer.
+- Dois pushes seguidos podem publicar fora de ordem.
+- A saída do deploy vai para o log público do Actions: depende de o `deploy.sh` não imprimir segredos.
+- A tag `project` é aplicada duas vezes no CDK.
+- A regra que protege as exportações recusa qualquer arquivo com `-exports-` no nome.
+- Script da Cloudflare: aplicativo achado só pelo domínio é substituído sem destaque na simulação; incluir regra numa fase que já tem regras não tem teste; falha de rede aparece como "token inválido"; a paginação depende de `total_pages`; se a gravação no SSM falhar, o certificado emitido fica órfão (o erro deveria pedir para revogar).
 
 **🛑 Do responsável:** aprovar criação dos recursos AWS (custo ~US$ 35/mês); acesso à zona DNS na Cloudflare; e-mails autorizados no Access.
 
 ## Fase 6 — Lançamento Yespack
+
+**Antes do lançamento, herdado da 5a:**
+- RDS: incluir o certificado da CA da AWS e usar `sslmode=verify-full` no `DATABASE_URL` e no `psql` do deploy (hoje cifra sem conferir o servidor).
+- Criar um usuário de banco só da loja: o backend usa o usuário mestre do RDS.
+- Remover a liberação `DEMO_SEED_ALLOW_PRODUCTION`.
+- Zerar o banco (tirar os dados de demonstração e de teste).
+- Apagar do S3 as exportações CSV antigas, que têm dados pessoais. Não há regra de expiração (o S3 não filtra pelo meio do nome): precisa de uma rotina no backend.
+- O M7 da 3b (Orders mortas no job de reconciliação), acima em "Antes da produção".
 
 **Entrega:** dados reais (catálogo via sincronização FacilWork com simulação aprovada, fotos, preços, faixas de atacado), páginas de políticas e dados empresariais (LGPD, CDC, Decreto 7.962/2013), testes E2E mobile/desktop, carga básica, checklist de segurança, projeto Vercel com domínio, Google Merchant Center (após validar feed), credenciais **live**.
 **Aceite:** checklist de produção aprovado e **pedido piloto real autorizado**, rastreável do checkout à expedição.

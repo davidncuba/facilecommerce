@@ -54,6 +54,12 @@
       "Resource": "*"
     },
     {
+      "Sid": "LerSaidaDaStackCompartilhada",
+      "Effect": "Allow",
+      "Action": "cloudformation:DescribeStacks",
+      "Resource": "arn:aws:cloudformation:us-east-1:887970540108:stack/FacileShared/*"
+    },
+    {
       "Sid": "LerLogs",
       "Effect": "Allow",
       "Action": ["logs:FilterLogEvents", "logs:GetLogEvents"],
