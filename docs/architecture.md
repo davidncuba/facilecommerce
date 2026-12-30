@@ -120,9 +120,9 @@ Spec: [`superpowers/specs/2026-12-29-fase-3b-mercadopago-design.md`](superpowers
 | `modules/mercadopago-payment` | provider `pp_mercadopago_mercadopago` (API de Orders, Checkout Pro); só registrado com o token configurado |
 | `lib/mercadopago/reconcile.ts` | consulta a Order na API do MP e, se paga, conclui o carrinho, sob uma trava por carrinho |
 | `subscribers/mercadopago-webhook.ts` | `/hooks/payment/mercadopago_mercadopago`: confere a assinatura e reconcilia |
-| `jobs/reconcile-mercadopago.ts` | a cada 2 min: webhook que não chegou, captura que falhou, pagamentos sem pedido |
+| `jobs/reconcile-mercadopago.ts` | a cada 2 min: webhook que não chegou, Order paga cuja sessão o core apagou, captura que falhou, pagamentos sem pedido. `MERCADOPAGO_RECONCILE_JOB=off` o desliga (testes) |
 | `api/store/mercadopago/carts/[id]/sync` | a página `/checkout/retorno` da loja pergunta se o carrinho virou pedido (20 por minuto por IP) |
-| `modules/payment-incidents` | `unplaced_payment` ("Pagamentos sem pedido") e `backorder_hold` |
+| `modules/payment-incidents` | `unplaced_payment` ("Pagamentos sem pedido"), `backorder_hold` e `mercadopago_order_ref` (toda Order que entrou numa sessão, lida pelo job por 48 h) |
 
 | Decisão | Efeito |
 |---|---|

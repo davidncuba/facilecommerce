@@ -132,7 +132,7 @@ Lista no **pedido**. Não existe quando não há nada fora do normal. O admin mo
 | `reembolso_no_mp` | Reembolso feito no Mercado Pago | `status` (`refunded` ou `partially_refunded`) e `amount_cents` |
 | `contestacao` | Contestação no cartão | `status` (`charged_back`) e `amount_cents` |
 
-`amount_cents` igual a 0 quer dizer "valor não informado pelo MP". O reembolso feito no painel do MP não aparece como reembolso do Medusa: só como marca.
+`amount_cents` igual a 0 quer dizer "valor não informado pelo MP". O reembolso feito no painel do MP não aparece como reembolso do Medusa: só como marca. Em `reembolso_no_mp`, `amount_cents` é só o que passa dos reembolsos que o Medusa já registrou (o estorno pedido no admin não vira marca).
 
 ### `cart.metadata.payment_received`
 
@@ -140,6 +140,6 @@ No **carrinho**: ele foi pago e não virou pedido (está em "Pagamentos sem pedi
 
 Um pedido criado por uma nova tentativa pode carregar uma cópia antiga de `payment_received` em `order.metadata`. Ignore-a.
 
-### Não é prova
+### Só o servidor escreve
 
-`cart.metadata` é gravável pela Store API, e o Medusa o copia para o pedido: hoje o backend não descarta `payment_flags` nem `payment_received` enviados pelo cliente. Antes de agir sobre uma marca (estornar, por exemplo), confira a Order no painel do Mercado Pago.
+A Store API descarta `payment_flags` e `payment_received` enviados no `metadata` do carrinho (`POST /store/carts` e `POST /store/carts/{id}`), e o backend limpa as marcas que um pedido herde do carrinho. Mesmo assim, antes de agir sobre uma marca (estornar, por exemplo), confira a Order no painel do Mercado Pago.

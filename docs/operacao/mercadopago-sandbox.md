@@ -48,6 +48,7 @@ Cole os valores em `apps/backend/.env` (nunca no Git):
 | `MERCADOPAGO_WEBHOOK_SECRET` | o segredo do webhook |
 | `STORE_PUBLIC_URL` | o endereço da loja, **sem barra no fim** (local: `http://localhost:8100`) |
 | `MERCADOPAGO_API_URL` | opcional; deixe vazio (só muda o endereço da API, os testes usam) |
+| `MERCADOPAGO_RECONCILE_JOB` | opcional; deixe vazio. `off` desliga o job de reconciliação (os testes de integração usam) |
 
 Com o token preenchido, o segredo e `STORE_PUBLIC_URL` são obrigatórios: sem eles o backend não sobe. Sem o token, o backend sobe sem o Mercado Pago (e a loja não consegue pagar). Em produção, as três são obrigatórias.
 
@@ -80,11 +81,14 @@ CPF: `12345678909`. O **nome do titular** escolhe o resultado:
 
 O backend confere cada pagamento na API do Mercado Pago (o retorno do navegador não é prova) por três caminhos: o webhook, um job a cada 2 minutos e a consulta que a página de retorno faz. Aprovado, o carrinho vira pedido.
 
+O job também acha uma Order paga cuja sessão o Medusa apagou (o total do carrinho mudou depois do pagamento): toda Order que entra numa sessão fica guardada por 48 horas. Esse pedido sai com a marca "Total divergente".
+
 No admin:
 
 - **Página do pedido**, quadro de marcas: "Acima do estoque — produzir", "Total divergente", "Pagamento em dobro", "Reembolso feito no Mercado Pago" e "Contestação no cartão" ([formato](../contratos/pedido-comprador.md#pagamento)).
 - **Pagamentos sem pedido** (menu): pagamentos aprovados que não viraram pedido. O job tenta de novo a cada 30 minutos, por 48 horas. **Marcar como resolvido** para as tentativas automáticas do job, não mexe em dinheiro, mantém o carrinho bloqueado e não se desfaz.
 - **Cancelar o pedido** (ou reembolsar) estorna pelo Mercado Pago. Nada é cancelado nem estornado sozinho.
-- Reembolso feito no painel do MP e contestação só viram marca: o total reembolsado do Medusa não muda.
+- Reembolso feito no painel do MP e contestação só viram marca: o total reembolsado do Medusa não muda. O estorno que o próprio admin pediu volta como aviso do MP e não vira marca; só o valor além do que o Medusa registrou vira "Reembolso feito no Mercado Pago". Contestação sempre vira marca.
+- Um "Pagamento sem pedido" de outra Order do mesmo carrinho, ainda paga quando o pedido nasce, vira "Pagamento em dobro" no pedido e sai da lista.
 
 O cancelamento no admin só alcança o pagamento registrado no pedido. O excedente de um **pagamento em dobro**, a diferença paga a mais num **total divergente** e os **pagamentos sem pedido** se estornam no painel do Mercado Pago.
