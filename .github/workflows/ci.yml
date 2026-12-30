@@ -122,3 +122,77 @@ jobs:
       - name: Auditoria de dependências (não bloqueia)
         run: pnpm audit --audit-level=high
         continue-on-error: true
+
+  # Constrói a imagem arm64 do backend e sobe `medusa start` a partir dela com
+  # NODE_ENV=production. Nada é enviado a um registro.
+  image:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: fc
+          POSTGRES_PASSWORD: fc_ci_password
+          POSTGRES_DB: fc_yespack
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U fc -d fc_yespack"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Construir a imagem
+        run: docker build -f apps/backend/Dockerfile -t facile-backend:${{ github.sha }} .
+
+      - name: Higiene da imagem
+        run: bash infra/host/test/image-hygiene.sh facile-backend:${{ github.sha }}
+
+      # Valores só de CI, sem segredo real: longos e sem as marcas que a
+      # validação de produção recusa.
+      - name: Smoke test em produção
+        run: |
+          set -euo pipefail
+          docker run -d --name backend --network host \
+            -e NODE_ENV=production \
+            -e STORE_SLUG=yespack \
+            -e DATABASE_URL=postgres://fc:fc_ci_password@localhost:5432/fc_yespack \
+            -e REDIS_URL=redis://localhost:6379/0 \
+            -e JWT_SECRET=ci-smoke-jwt-8f41c2a9d7e35b60a1f4c8d2 \
+            -e COOKIE_SECRET=ci-smoke-cookie-3b9d7e15f0a2c64d8e91 \
+            -e STORE_SERVER_SECRET=ci-smoke-store-c5a08e62b47f19d3a6c1 \
+            -e STORE_CORS=https://homolog.example \
+            -e ADMIN_CORS=https://admin.homolog.example \
+            -e AUTH_CORS=https://homolog.example,https://admin.homolog.example \
+            -e STORE_PUBLIC_URL=https://homolog.example \
+            -e MERCADOPAGO_ACCESS_TOKEN=ci-smoke-mp-access-token \
+            -e MERCADOPAGO_WEBHOOK_SECRET=ci-smoke-mp-webhook-secret \
+            -e S3_FILE_BUCKET=ci-smoke-bucket \
+            -e S3_FILE_URL=https://ci-smoke-bucket.s3.us-east-1.amazonaws.com \
+            -e S3_REGION=us-east-1 \
+            facile-backend:${{ github.sha }} \
+            sh -c 'npx medusa db:migrate && npx medusa exec ./src/scripts/seed-store.js && exec npx medusa start'
+
+          # Para de esperar se o container morrer antes de responder.
+          if ! timeout 120 bash -c '
+            until curl -fsS http://127.0.0.1:9000/health > /dev/null 2>&1; do
+              [ "$(docker inspect -f "{{.State.Running}}" backend)" = "true" ] || exit 1
+              sleep 2
+            done'; then
+            docker logs backend
+            exit 1
+          fi

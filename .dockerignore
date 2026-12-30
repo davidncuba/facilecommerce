@@ -1,0 +1,11 @@
+# Contexto da imagem do backend (apps/backend/Dockerfile).
+**/.env*
+**/node_modules
+**/.medusa
+**/.turbo
+.git
+.claude
+.playwright-cli
+.superpowers
+apps/store-yespack
+docs
