@@ -3,6 +3,7 @@ import { seedStore } from "../../src/lib/seed/seed-store"
 import { seedDemoCatalog } from "../../src/lib/seed/seed-demo-catalog"
 import { loadStoreProfile } from "../../src/lib/store-profile"
 import seedDemoProducts from "../../src/scripts/seed-demo-products"
+import seedStoreScript from "../../src/scripts/seed-store"
 import { PRODUCT_SPECS_MODULE } from "../../src/modules/product-specs"
 import ProductSpecsModuleService from "../../src/modules/product-specs/service"
 import { WHOLESALE_MODULE } from "../../src/modules/wholesale"
@@ -15,6 +16,33 @@ import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 
 jest.setTimeout(120_000)
 const profile = loadStoreProfile(`${__dirname}/../../../../stores/yespack/profile.json`)
+
+/** Roda `fn` com uma configuração válida de produção e restaura o ambiente. */
+const withProductionEnv = async (fn: () => Promise<unknown>) => {
+  const saved = { ...process.env }
+  Object.assign(process.env, {
+    NODE_ENV: "production",
+    REDIS_URL: "redis://localhost:6380/0",
+    JWT_SECRET: "x".repeat(48),
+    COOKIE_SECRET: "y".repeat(48),
+    STORE_SERVER_SECRET: "z".repeat(48),
+    STORE_PUBLIC_URL: "https://loja.invalid",
+    MERCADOPAGO_API_URL: "https://api.mercadopago.com",
+    S3_FILE_BUCKET: "balde-de-teste",
+    S3_FILE_URL: "https://arquivos.loja.invalid",
+    S3_REGION: "us-east-1",
+  })
+  try {
+    await fn()
+  } finally {
+    for (const key of Object.keys(process.env)) {
+      if (!(key in saved)) {
+        delete process.env[key]
+      }
+    }
+    Object.assign(process.env, saved)
+  }
+}
 
 medusaIntegrationTestRunner({
   testSuite: ({ api, getContainer }) => {
@@ -53,6 +81,71 @@ medusaIntegrationTestRunner({
       expect(await countRows("publishable_api_key_sales_channel", { publishable_key_id: keys[0].id, sales_channel_id: a.salesChannelId })).toBe(1)
       expect(await countRows("sales_channel_stock_location", { stock_location_id: a.stockLocationId, sales_channel_id: a.salesChannelId })).toBe(1)
     })
+    it("seed:store configura a loja sem produtos e imprime os pagamentos", async () => {
+      const write = jest.spyOn(process.stdout, "write")
+      try {
+        await seedStoreScript({ container: getContainer(), args: [] })
+        await seedStoreScript({ container: getContainer(), args: [] })
+        expect(write).toHaveBeenCalledWith(
+          expect.stringMatching(/^Pagamentos da região: .*pp_mercadopago_mercadopago/)
+        )
+      } finally {
+        write.mockRestore()
+      }
+      const query = getContainer().resolve(ContainerRegistrationKeys.QUERY)
+      expect((await query.graph({ entity: "product", fields: ["id"] })).data).toEqual([])
+    })
+
+    describe("loja do perfil", () => {
+      const stores = async () => {
+        const query = getContainer().resolve(ContainerRegistrationKeys.QUERY)
+        const { data } = await query.graph({ entity: "store", fields: ["id", "name", "metadata"] })
+        return data as any[]
+      }
+      const storeService = () => getContainer().resolve(Modules.STORE)
+
+      it("marca a loja com o slug do perfil e a reencontra depois de renomeada", async () => {
+        await seedStore(getContainer(), profile)
+        const [store] = await stores()
+        expect(store.metadata).toMatchObject({ profile_slug: profile.slug })
+
+        await storeService().updateStores(store.id, { name: "Nome trocado no admin" })
+        await seedStore(getContainer(), profile)
+
+        expect((await stores()).map((s) => [s.id, s.name])).toEqual([[store.id, profile.storeName]])
+      })
+
+      it("escolhe pelo slug antes do nome e preserva o resto do metadata", async () => {
+        await seedStore(getContainer(), profile)
+        const [marked] = await stores()
+        await storeService().updateStores(marked.id, {
+          name: "Renomeada",
+          metadata: { profile_slug: profile.slug, outra: "chave" },
+        })
+        const homonym = await storeService().createStores({ name: profile.storeName })
+
+        await seedStore(getContainer(), profile)
+
+        const byId = Object.fromEntries((await stores()).map((s) => [s.id, s]))
+        expect(byId[marked.id]).toMatchObject({
+          name: profile.storeName,
+          metadata: { profile_slug: profile.slug, outra: "chave" },
+        })
+        expect(byId[homonym.id].metadata?.profile_slug).toBeUndefined()
+      })
+
+      it("sem o slug, encontra pelo nome e grava o slug", async () => {
+        const other = await storeService().createStores({ name: "Outra loja" })
+        const named = await storeService().createStores({ name: profile.storeName })
+
+        await seedStore(getContainer(), profile)
+
+        const byId = Object.fromEntries((await stores()).map((s) => [s.id, s]))
+        expect(byId[named.id].metadata).toMatchObject({ profile_slug: profile.slug })
+        expect(byId[other.id].name).toBe("Outra loja")
+      })
+    })
+
     describe("pagamentos da região", () => {
       const MP = "pp_mercadopago_mercadopago"
       const providers = async (regionId: string) => {
@@ -79,19 +172,10 @@ medusaIntegrationTestRunner({
         await seedStore(container, profile)
         expect(await providers(regionId)).toEqual([MP, "pp_system_default"])
 
-        const saved = { ...process.env }
-        Object.assign(process.env, {
-          NODE_ENV: "production",
-          REDIS_URL: "redis://localhost:6380/0",
-          JWT_SECRET: "x".repeat(48),
-          COOKIE_SECRET: "y".repeat(48),
+        await withProductionEnv(async () => {
+          await seedStore(container, profile)
+          await seedStore(container, profile)
         })
-        try {
-          await seedStore(container, profile)
-          await seedStore(container, profile)
-        } finally {
-          Object.assign(process.env, saved)
-        }
         expect(await providers(regionId)).toEqual([MP])
       })
     })
@@ -419,19 +503,10 @@ medusaIntegrationTestRunner({
       })
 
       it("continua recusando NODE_ENV=production", async () => {
-        const saved = { ...process.env }
         // Configuração válida de produção: a recusa tem de ser a do seed.
-        Object.assign(process.env, {
-          NODE_ENV: "production",
-          REDIS_URL: "redis://localhost:6380/0",
-          JWT_SECRET: "x".repeat(48),
-          COOKIE_SECRET: "y".repeat(48),
-        })
-        try {
-          await expect(seedDemo()).rejects.toThrow("seed:demo recusado")
-        } finally {
-          Object.assign(process.env, saved)
-        }
+        await withProductionEnv(() =>
+          expect(seedDemo()).rejects.toThrow("seed:demo recusado")
+        )
         expect(await specsService().listAttributeValues({}, { take: null })).toHaveLength(0)
       })
     })

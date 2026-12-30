@@ -171,15 +171,27 @@ export async function seedStore(
     default_sales_channel_id: salesChannelId,
     default_region_id: regionId,
   }
-  const {
-    data: [existingStore],
-  } = await query.graph({ entity: "store", fields: ["id"] })
+  const { data: stores } = await query.graph({
+    entity: "store",
+    fields: ["id", "name", "metadata"],
+  })
+  // Por fim, a loja ainda sem dono: a padrão do boot do Medusa.
+  const existingStore =
+    stores.find((s) => s.metadata?.profile_slug === profile.slug) ??
+    stores.find((s) => s.name === profile.storeName) ??
+    stores.find((s) => !s.metadata?.profile_slug)
+  const metadata = { ...existingStore?.metadata, profile_slug: profile.slug }
   if (existingStore) {
     await updateStoresWorkflow(container).run({
-      input: { selector: { id: existingStore.id }, update: storeData },
+      input: {
+        selector: { id: existingStore.id },
+        update: { ...storeData, metadata },
+      },
     })
   } else {
-    await createStoresWorkflow(container).run({ input: { stores: [storeData] } })
+    await createStoresWorkflow(container).run({
+      input: { stores: [{ ...storeData, metadata }] },
+    })
   }
 
   // ---- Regiões fiscais -------------------------------------------------------

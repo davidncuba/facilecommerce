@@ -1,6 +1,10 @@
 # Mercado Pago em sandbox
 
-Como ligar o pagamento pelo Mercado Pago (Checkout Pro, API de Orders) na máquina local, para testar. Nada aqui usa dinheiro de verdade. Decisões: [spec da 3b](../superpowers/specs/2026-12-29-fase-3b-mercadopago-design.md).
+Como ligar o pagamento pelo Mercado Pago (Checkout Pro, API de Orders) para testar. Nada aqui usa dinheiro de verdade.
+
+**Na homologação** não há túnel: o webhook é `https://api.yespack.com.br/hooks/payment/mercadopago_mercadopago`, e o token e o segredo ficam no SSM, não num `.env` (passo 5 do [`homologacao.md`](homologacao.md)). Os usuários de teste (1), o que o checkout cobra (4), os cartões (5) e "O que esperar" valem nos dois ambientes. O túnel e o `.env` (2 e 3) são a alternativa para testar na máquina local.
+
+Decisões: [spec da 3b](../superpowers/specs/2026-12-29-fase-3b-mercadopago-design.md).
 
 ## Depois de atualizar o código (banco que já existe)
 
@@ -20,7 +24,7 @@ A API de Orders **recusa as credenciais `TEST-`**. No painel do Mercado Pago, na
 - um **vendedor**: entre no painel com ele e copie as credenciais **de produção** dele (`APP_USR-...`);
 - um **comprador**: é com ele que você paga no checkout. Use uma janela anônima, para não entrar com a sua conta real.
 
-## 2. Túnel
+## 2. Túnel (só na máquina local)
 
 O Mercado Pago precisa alcançar o backend para mandar o webhook:
 
@@ -30,7 +34,9 @@ O Mercado Pago precisa alcançar o backend para mandar o webhook:
 
 Copie a URL `https://....trycloudflare.com` que aparece. **Ela muda a cada vez**: atualize o painel a cada sessão. O túnel expõe o backend inteiro na internet, admin inclusive: deixe-o ligado só durante o teste (`Ctrl+C` no fim) e use uma senha forte no admin.
 
-## 3. Webhook e variáveis
+## 3. Webhook e variáveis (máquina local)
+
+O painel guarda uma URL por aplicação: se a homologação já usa esta aplicação, o túnel toma o lugar dela. Crie outra aplicação para o teste local ou volte a URL (e o segredo no SSM, se mudar) no fim.
 
 No painel do **vendedor de teste**, em **Webhooks** da aplicação:
 

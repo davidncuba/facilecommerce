@@ -2,6 +2,7 @@
 
 import { sdk } from "@lib/config"
 
+import { backendHeaders } from "./backend-headers"
 import { clientIp } from "./client-ip"
 import {
   fieldErrorsFromMessage,
@@ -36,12 +37,10 @@ export async function submitQuote(input: QuoteInput): Promise<QuoteResult> {
   }
 
   try {
-    const ip = await clientIp()
-
     await sdk.client.fetch<{ ok: true }>("/store/custom-quotes", {
       method: "POST",
       body: input,
-      headers: ip ? { "x-forwarded-for": ip } : {},
+      headers: backendHeaders(await clientIp()),
       cache: "no-store",
     })
 

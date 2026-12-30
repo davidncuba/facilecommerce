@@ -41,6 +41,7 @@ vi.mock("next/headers", () => ({
 }))
 
 vi.stubEnv("NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY", "pk_teste")
+vi.stubEnv("STORE_SERVER_SECRET", "segredo-da-loja")
 vi.stubGlobal("fetch", fetchMock)
 
 const {
@@ -380,7 +381,8 @@ describe("lookupCepAction", () => {
     const headers = new Headers(init.headers)
     expect(url.toString()).toMatch(/\/store\/cep\/01310100$/)
     expect(headers.get("x-publishable-api-key")).toBe("pk_teste")
-    expect(headers.get("x-forwarded-for")).toBe("203.0.113.7")
+    expect(headers.get("x-facile-client-ip")).toBe("203.0.113.7")
+    expect(headers.get("x-facile-store-secret")).toBe("segredo-da-loja")
   })
 
   it("404: not_found", async () => {
@@ -709,7 +711,8 @@ describe("syncPaymentAction", () => {
     expect(url.toString()).toMatch(/\/store\/mercadopago\/carts\/cart_1\/sync$/)
     expect(init.method).toBe("POST")
     expect(headers.get("x-publishable-api-key")).toBe("pk_teste")
-    expect(headers.get("x-forwarded-for")).toBe("203.0.113.7")
+    expect(headers.get("x-facile-client-ip")).toBe("203.0.113.7")
+    expect(headers.get("x-facile-store-secret")).toBe("segredo-da-loja")
     expect(removeCartId).not.toHaveBeenCalled()
   })
 

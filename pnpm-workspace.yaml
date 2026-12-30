@@ -1,6 +1,7 @@
 packages:
   - "apps/**"
   - "packages/**"
+  - "infra/*"
   - "!apps/backend/.medusa/**"
 
 # pnpm 11+

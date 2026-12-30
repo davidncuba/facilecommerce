@@ -2,6 +2,7 @@
 import "server-only"
 
 import { sdk } from "@lib/config"
+import { backendHeaders } from "@lib/yespack/backend-headers"
 import { clientIp } from "@lib/yespack/client-ip"
 
 /** Repetido do backend (`modules/mercadopago-payment`). */
@@ -18,13 +19,11 @@ export type SyncState =
  * porque a rota limita as consultas por IP.
  */
 export async function syncMercadoPagoCart(cartId: string): Promise<SyncState> {
-  const ip = await clientIp()
-
   return sdk.client.fetch<SyncState>(
     `/store/mercadopago/carts/${encodeURIComponent(cartId)}/sync`,
     {
       method: "POST",
-      headers: ip ? { "x-forwarded-for": ip } : {},
+      headers: backendHeaders(await clientIp()),
       cache: "no-store",
     }
   )
