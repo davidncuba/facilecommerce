@@ -32,7 +32,12 @@ import {
   sessionStatusFor,
   toCents,
 } from "./order-state"
-import { completeDespiteStock, type OverStockItem } from "./over-stock"
+import {
+  completeDespiteStock,
+  findNegativeStock,
+  type OverStockItem,
+  reconcileLockKey,
+} from "./over-stock"
 import type { MpOrder } from "./types"
 
 export type ReconcileOutcome = {
@@ -246,6 +251,37 @@ async function settle(container: MedusaContainer, cartId: string): Promise<void>
   }
 }
 
+/**
+ * Paga e valendo: aprovada, ou aprovada e depois reembolsada em parte. A
+ * reembolsada em parte ainda vira pedido ("pagou pagou"), com a marca.
+ */
+const isPaid = (o: MpOrder) =>
+  isApproved(o) || refundedState(o) === "partially_refunded"
+
+function refundFlag(order: MpOrder, at: string): PaymentFlag | undefined {
+  const refunded = refundedState(order)
+  if (!refunded) {
+    return undefined
+  }
+  return {
+    type: refunded === "charged_back" ? "contestacao" : "reembolso_no_mp",
+    mp_order_id: order.id,
+    detail: { status: refunded, amount_cents: refundedCents(order) },
+    at,
+  }
+}
+
+const overStockFlag = (
+  mpOrderId: string,
+  items: OverStockItem[],
+  at: string
+): PaymentFlag => ({
+  type: "acima_do_estoque",
+  mp_order_id: mpOrderId,
+  detail: { items },
+  at,
+})
+
 function placementFlags(
   order: MpOrder,
   cart: ReconcileCart,
@@ -254,12 +290,7 @@ function placementFlags(
 ): PaymentFlag[] {
   const flags: PaymentFlag[] = []
   if (overStock.length) {
-    flags.push({
-      type: "acima_do_estoque",
-      mp_order_id: order.id,
-      detail: { items: overStock },
-      at,
-    })
+    flags.push(overStockFlag(order.id, overStock, at))
   }
   // Valor-base pago: os juros do parcelamento não contam como diferença.
   const paidCents = paidBaseCents(order)
@@ -272,7 +303,75 @@ function placementFlags(
       at,
     })
   }
+  const refund = refundFlag(order, at)
+  if (refund) {
+    flags.push(refund)
+  }
   return flags
+}
+
+/**
+ * Depois da conclusão: o pedido pode ter passado sem que esta reconciliação
+ * ligasse a encomenda (outra janela aberta para a mesma variante). Saldo
+ * negativo sem marca vira `acima_do_estoque`.
+ */
+async function negativeStockFlag(
+  container: MedusaContainer,
+  cartId: string,
+  mpOrderId: string,
+  at: string
+): Promise<PaymentFlag[]> {
+  try {
+    const negative = await findNegativeStock(container, cartId)
+    return negative.length ? [overStockFlag(mpOrderId, negative, at)] : []
+  } catch (error) {
+    container
+      .resolve(ContainerRegistrationKeys.LOGGER)
+      .error(
+        `Mercado Pago: falha ao conferir o estoque do carrinho ${cartId} depois do pedido: ${reason(error)}`
+      )
+    return []
+  }
+}
+
+/**
+ * Uma tentativa de criar o pedido: adota a Order numa sessão nova quando a do
+ * carrinho não serve mais e conclui, mesmo sem estoque. Relê o carrinho, para
+ * a segunda tentativa ver a sessão deixada pela primeira.
+ */
+async function placeOnce(
+  container: MedusaContainer,
+  cartId: string,
+  mpOrderId: string,
+  webhookSecret: string
+): Promise<{ orderId: string; overStock: OverStockItem[] }> {
+  const cart = await loadCart(container, cartId)
+  if (!cart?.payment_collection?.id) {
+    throw new MedusaError(
+      MedusaError.Types.UNEXPECTED_STATE,
+      "carrinho sem coleção de pagamento"
+    )
+  }
+  if (!usableSession(cart, mpOrderId)) {
+    // Adota a Order numa sessão nova (a anterior, se houver, é apagada).
+    // O total não é comparado: a Order divergente também vira pedido.
+    await createPaymentSessionsWorkflow(container).run({
+      input: {
+        payment_collection_id: cart.payment_collection.id,
+        provider_id: MERCADOPAGO_PROVIDER_ID,
+        data: {
+          mp_order_id: mpOrderId,
+          email: cart.email ?? undefined,
+          cart_id: cartId,
+          adopt_token: adoptionToken(webhookSecret, mpOrderId, cartId),
+        },
+      },
+    })
+  }
+  const completed = await completeDespiteStock(container, cartId, () =>
+    completeCartWorkflow(container).run({ input: { id: cartId } })
+  )
+  return { orderId: completed.result.result.id, overStock: completed.overStock }
 }
 
 async function reconcileLocked(
@@ -296,20 +395,16 @@ async function reconcileLocked(
 
   // Reembolso ou contestação só viram marca no pedido; nada é devolvido aqui,
   // e nenhum refund é registrado no Medusa (ele chamaria o estorno no MP).
-  const refunded = refundedState(order)
-  if (refunded) {
+  // A Order reembolsada em parte sem pedido segue para virar pedido.
+  const refund = refundFlag(order, at)
+  if (refund && (orderId || !isPaid(order))) {
     if (orderId) {
-      await notePaymentFlag(container, orderId, {
-        type: refunded === "charged_back" ? "contestacao" : "reembolso_no_mp",
-        mp_order_id: mpOrderId,
-        detail: { status: refunded, amount_cents: refundedCents(order) },
-        at,
-      })
+      await notePaymentFlag(container, orderId, refund)
     }
     return { kind: "refund_noted", order_id: orderId }
   }
 
-  if (!isApproved(order)) {
+  if (!isPaid(order)) {
     return {
       kind: sessionStatusFor(order) === "pending" ? "waiting" : "ignored",
       order_id: orderId,
@@ -332,37 +427,9 @@ async function reconcileLocked(
     return { kind: "double_payment", order_id: orderId }
   }
 
-  let placedId: string
-  let overStock: OverStockItem[]
+  let placed: { orderId: string; overStock: OverStockItem[] }
   try {
-    if (!usableSession(cart, mpOrderId)) {
-      const collectionId = cart.payment_collection?.id
-      if (!collectionId) {
-        throw new MedusaError(
-          MedusaError.Types.UNEXPECTED_STATE,
-          "carrinho sem coleção de pagamento"
-        )
-      }
-      // Adota a Order numa sessão nova (a anterior, se houver, é apagada).
-      // O total não é comparado: a Order divergente também vira pedido.
-      await createPaymentSessionsWorkflow(container).run({
-        input: {
-          payment_collection_id: collectionId,
-          provider_id: MERCADOPAGO_PROVIDER_ID,
-          data: {
-            mp_order_id: mpOrderId,
-            email: cart.email ?? undefined,
-            cart_id: cartId,
-            adopt_token: adoptionToken(webhookSecret, mpOrderId, cartId),
-          },
-        },
-      })
-    }
-    const completed = await completeDespiteStock(container, cartId, () =>
-      completeCartWorkflow(container).run({ input: { id: cartId } })
-    )
-    placedId = completed.result.result.id
-    overStock = completed.overStock
+    placed = await placeOnce(container, cartId, mpOrderId, webhookSecret)
   } catch (error) {
     // Sem resposta do MP: a próxima tentativa decide, sem registrar incidente.
     if (isRetryableMercadoPagoError(error)) {
@@ -371,7 +438,7 @@ async function reconcileLocked(
     // O core troca um erro passageiro do MP na autorização por
     // PAYMENT_AUTHORIZATION_ERROR. Consultar de novo separa os dois casos: sem
     // resposta, a função lança e nada é registrado. Outra recusa do MP não
-    // apaga o rastro: vale a Order aprovada já consultada.
+    // apaga o rastro: vale a Order paga já consultada.
     let current = order
     try {
       current = await client.getOrder(mpOrderId)
@@ -383,28 +450,45 @@ async function reconcileLocked(
         `Mercado Pago: a nova consulta da Order ${mpOrderId} falhou: ${reason(lookupError)}`
       )
     }
-    if (!isApproved(current)) {
+    if (!isPaid(current)) {
       logger.warn(
-        `Mercado Pago: a Order ${mpOrderId} deixou de estar aprovada durante a conclusão do carrinho ${cartId}; nada registrado`
+        `Mercado Pago: a Order ${mpOrderId} deixou de estar paga durante a conclusão do carrinho ${cartId}; nada registrado`
       )
       return { kind: "ignored" }
     }
-    logger.error(
-      `Mercado Pago: a Order ${mpOrderId} foi paga e o carrinho ${cartId} não virou pedido: ${reason(error)}`
+
+    // Ainda paga: uma segunda tentativa, com o estoque conferido de novo,
+    // antes de cair em "Pagamentos sem pedido".
+    logger.warn(
+      `Mercado Pago: a conclusão do carrinho ${cartId} falhou (${reason(error)}); tentando de novo`
     )
-    await recordUnplaced(container, {
-      mp_order_id: mpOrderId,
-      cart_id: cartId,
-      amount: paidBaseCents(current) / 100,
-      reason: reason(error),
-    })
-    return { kind: "unplaced" }
+    try {
+      placed = await placeOnce(container, cartId, mpOrderId, webhookSecret)
+    } catch (retryError) {
+      if (isRetryableMercadoPagoError(retryError)) {
+        throw retryError
+      }
+      logger.error(
+        `Mercado Pago: a Order ${mpOrderId} foi paga e o carrinho ${cartId} não virou pedido: ${reason(retryError)}`
+      )
+      await recordUnplaced(container, {
+        mp_order_id: mpOrderId,
+        cart_id: cartId,
+        amount: paidBaseCents(current) / 100,
+        reason: reason(retryError),
+      })
+      return { kind: "unplaced" }
+    }
   }
 
-  await ensureCaptured(container, placedId, mpOrderId)
-  await flagPlacedOrder(container, placedId, placementFlags(order, cart, overStock, at))
+  await ensureCaptured(container, placed.orderId, mpOrderId)
+  const flags = placementFlags(order, cart, placed.overStock, at)
+  if (!placed.overStock.length) {
+    flags.push(...(await negativeStockFlag(container, cartId, mpOrderId, at)))
+  }
+  await flagPlacedOrder(container, placed.orderId, flags)
   await settle(container, cartId)
-  return { kind: "placed", order_id: placedId }
+  return { kind: "placed", order_id: placed.orderId }
 }
 
 /**
@@ -445,7 +529,7 @@ export async function reconcileMercadoPagoOrder(
   return await container
     .resolve(Modules.LOCKING)
     .execute(
-      `mercadopago:${cartId}`,
+      reconcileLockKey(cartId),
       () => reconcileLocked(container, client, order, cartId, config.webhookSecret),
       { timeout: LOCK_TIMEOUT_SECONDS }
     )

@@ -331,7 +331,7 @@ medusaIntegrationTestRunner({
       expect(fake.calls.filter((c) => c.path.endsWith("/cancel"))).toEqual([])
     })
 
-    it("failed completion refunds nothing, and a repeated webhook still places the order", async () => {
+    it("failed completion refunds nothing, and the retry places the order", async () => {
       const { cartId, collectionId, mpOrderId } = await cartWithSession()
       fake.approve(mpOrderId)
       // Falha depois da autorização: o core cancela o Payment na compensação.
@@ -347,33 +347,24 @@ medusaIntegrationTestRunner({
           }
           return release(keys, args)
         })
+      const [first] = await sessions(collectionId)
 
-      const first = await reconcileMercadoPagoOrder(getContainer(), mpOrderId)
+      // A segunda tentativa, na mesma reconciliação, adota a Order numa sessão
+      // nova, porque o Payment da antiga foi cancelado.
+      const outcome = await reconcileMercadoPagoOrder(getContainer(), mpOrderId)
 
       expect(failed).toBe(true)
-      expect(first.kind).toBe("unplaced")
-      expect(await orderIdOf(cartId)).toBeUndefined()
-      const [stale] = await sessions(collectionId)
-      expect(stale.payment?.canceled_at).toBeTruthy()
-      expect(fake.moneyCalls()).toEqual([])
-
-      // O carrinho foi para "Pagamentos sem pedido": o job não tenta de novo a
-      // cada rodada. A nova tentativa vem do webhook repetido (ou do dono), e
-      // adota a Order numa sessão nova, porque o Payment da antiga foi cancelado.
-      await reconcileMercadoPagoJob(getContainer())
-      expect(await orderIdOf(cartId)).toBeUndefined()
-      expect((await cartRecord(cartId)).metadata?.payment_received).toBeTruthy()
-
-      await deliver(mpOrderId, signedWebhookHeaders(SECRET, mpOrderId))
-
-      const orderId = await orderIdOf(cartId)
-      expect(orderId).toBeDefined()
-      const order = await orderPayments(orderId!)
+      expect(outcome.kind).toBe("placed")
+      expect(await orderIdOf(cartId)).toBe(outcome.order_id)
+      const current = await sessions(collectionId)
+      expect(current.map((s: any) => s.id)).not.toContain(first.id)
+      const order = await orderPayments(outcome.order_id!)
       const live = order.payment_collections
         .flatMap((pc: any) => pc.payments)
         .filter((p: any) => !p.canceled_at)
       expect(live).toHaveLength(1)
       expect(live[0].captured_at).toBeTruthy()
+      expect((await cartRecord(cartId)).metadata?.payment_received).toBeUndefined()
       expect(fake.moneyCalls()).toEqual([])
     })
 

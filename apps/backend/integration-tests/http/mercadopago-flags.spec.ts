@@ -204,7 +204,7 @@ medusaIntegrationTestRunner({
         })
         return Number(row.stocked_quantity) - Number(row.reserved_quantity)
       }
-      return { setStock, level }
+      return { setStock, level, itemId: item.id, locationId }
     }
 
     const allowBackorder = async () => {
@@ -378,16 +378,38 @@ medusaIntegrationTestRunner({
       expect(fake.calls.filter((c) => c.method === "POST")).toHaveLength(created)
     })
 
-    it("the job does not retry a received cart", async () => {
+    it("the job retries a received cart slowly", async () => {
       const { cartId, mpOrderId } = await cartWithSession()
       fake.approve(mpOrderId)
       await breakBuyer(cartId)
-      await reconcileMercadoPagoOrder(getContainer(), mpOrderId)
+      expect((await reconcileMercadoPagoOrder(getContainer(), mpOrderId)).kind).toBe(
+        "unplaced"
+      )
       fake.calls.length = 0
+
+      // O registro conta como tentativa: a próxima só depois de 30 min.
+      await reconcileMercadoPagoJob(getContainer())
+      expect(fake.calls).toEqual([])
+
+      // O defeito some (o dono corrige o comprador) e passa meia hora.
+      const { metadata } = await cartRecord(cartId)
+      await getContainer()
+        .resolve(Modules.CART)
+        .updateCarts(cartId, { metadata: { ...metadata, buyer: BUYER } })
+      const [row] = await incidents().listUnplacedPayments({ cart_id: cartId })
+      await incidents().updateUnplacedPayments({
+        id: row.id,
+        last_attempt_at: new Date(Date.now() - 31 * 60 * 1000),
+      })
 
       await reconcileMercadoPagoJob(getContainer())
 
-      expect(fake.calls).toEqual([])
+      const orderId = (await allOrders())[0]?.id
+      expect(orderId).toBeDefined()
+      const [resolved] = await incidents().listUnplacedPayments({ cart_id: cartId })
+      expect(resolved.resolved_at).toBeTruthy()
+      expect((await cartRecord(cartId)).metadata.payment_received).toBeNull()
+      expect(fake.moneyCalls()).toEqual([])
     })
 
     it("a later order resolves the incident and unblocks the cart", async () => {
@@ -427,6 +449,125 @@ medusaIntegrationTestRunner({
       const outcome = await reconcileMercadoPagoOrder(getContainer(), mpOrderId)
       expect(outcome.kind).toBe("placed")
       expect(fake.moneyCalls()).toEqual([])
+    })
+
+    it("stock taken between the check and completion still places a flagged order", async () => {
+      const stock = await stockVariant(10)
+      const { cartId, mpOrderId } = await cartWithSession()
+      fake.approve(mpOrderId)
+      // Outro pedido reserva todo o saldo depois da conferência deste.
+      const inventory = getContainer().resolve(Modules.INVENTORY)
+      const reserve = inventory.createReservationItems.bind(inventory) as (
+        data: any
+      ) => Promise<any>
+      jest
+        .spyOn(inventory, "createReservationItems")
+        .mockImplementationOnce(async (data: any) => {
+          await reserve([
+            { inventory_item_id: stock.itemId, location_id: stock.locationId, quantity: 10 },
+          ])
+          return reserve(data)
+        })
+
+      const outcome = await reconcileMercadoPagoOrder(getContainer(), mpOrderId)
+
+      expect(outcome.kind).toBe("placed")
+      expect(await flagsOf(outcome.order_id!)).toEqual([
+        expect.objectContaining({
+          type: "acima_do_estoque",
+          detail: {
+            items: [
+              { variant_id: fixture.variantId, sku: "FIC-CAIXA-1", quantity: QUANTITY, available: 0 },
+            ],
+          },
+        }),
+      ])
+      expect(await stock.level()).toBe(-QUANTITY)
+      expect(await allowBackorder()).toBe(false)
+      expect(await incidents().listUnplacedPayments({ cart_id: cartId })).toEqual([])
+    })
+
+    it("an order placed inside another cart's backorder window is flagged", async () => {
+      const stock = await stockVariant(10)
+      const { mpOrderId } = await cartWithSession()
+      await stock.setStock(1)
+      // Outro carrinho abriu a janela de encomenda desta variante.
+      const products = getContainer().resolve(Modules.PRODUCT)
+      await products.updateProductVariants(fixture.variantId, { allow_backorder: true })
+
+      const orderId = await placeApproved(mpOrderId)
+      await products.updateProductVariants(fixture.variantId, { allow_backorder: false })
+
+      expect(await flagsOf(orderId)).toEqual([
+        expect.objectContaining({
+          type: "acima_do_estoque",
+          mp_order_id: mpOrderId,
+          detail: {
+            items: [
+              { variant_id: fixture.variantId, sku: "FIC-CAIXA-1", quantity: QUANTITY, available: 1 },
+            ],
+          },
+        }),
+      ])
+      expect(await stock.level()).toBe(1 - QUANTITY)
+    })
+
+    it("a transient error that clears by the retry places the order", async () => {
+      const { cartId, mpOrderId } = await cartWithSession()
+      fake.approve(mpOrderId)
+      // Só a consulta da autorização falha; a nova consulta e a retentativa passam.
+      fake.fail("GET", 503, 1, 1)
+
+      const outcome = await reconcileMercadoPagoOrder(getContainer(), mpOrderId)
+
+      expect(outcome.kind).toBe("placed")
+      expect(await incidents().listUnplacedPayments({ cart_id: cartId })).toEqual([])
+      expect((await cartRecord(cartId)).metadata?.payment_received).toBeUndefined()
+      expect(fake.moneyCalls()).toEqual([])
+    })
+
+    it("a partially refunded Order without an order is placed and flagged", async () => {
+      const { mpOrderId } = await cartWithSession()
+      const order = fake.approve(mpOrderId)
+      Object.assign(order, { status: "processed", status_detail: "partially_refunded" })
+      order.transactions!.refunds = [
+        { id: "REF1", transaction_id: `PAY-${mpOrderId}`, amount: "1.00", status: "processed" },
+      ]
+
+      const outcome = await reconcileMercadoPagoOrder(getContainer(), mpOrderId)
+
+      expect(outcome.kind).toBe("placed")
+      expect(await flagsOf(outcome.order_id!)).toEqual([
+        {
+          type: "reembolso_no_mp",
+          mp_order_id: mpOrderId,
+          detail: { status: "partially_refunded", amount_cents: 100 },
+          at: expect.any(String),
+        },
+      ])
+      expect(fake.moneyCalls()).toEqual([])
+    })
+
+    it("the job turns off allow_backorder left on by an interrupted reconcile", async () => {
+      await stockVariant(10)
+      const products = getContainer().resolve(Modules.PRODUCT)
+      await products.updateProductVariants(fixture.variantId, { allow_backorder: true })
+      await incidents().createBackorderHolds({
+        cart_id: "cart_interrompido",
+        variant_id: fixture.variantId,
+      })
+      const error = jest.spyOn(
+        getContainer().resolve(ContainerRegistrationKeys.LOGGER),
+        "error"
+      )
+
+      await reconcileMercadoPagoJob(getContainer())
+
+      expect(await allowBackorder()).toBe(false)
+      expect(await incidents().listBackorderHolds({})).toEqual([])
+      expect(
+        error.mock.calls.some((call) => String(call[0]).includes("allow_backorder"))
+      ).toBe(true)
     })
 
     it("panel refund and chargeback are noted", async () => {

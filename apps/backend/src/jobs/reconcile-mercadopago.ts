@@ -4,13 +4,20 @@ import type {
 } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import { validateEnv } from "../lib/config/env"
+import { releaseLeftoverBackorders } from "../lib/mercadopago/over-stock"
 import { reconcileMercadoPagoOrder } from "../lib/mercadopago/reconcile"
 import { MERCADOPAGO_PROVIDER_ID } from "../modules/mercadopago-payment"
+import { PAYMENT_INCIDENTS_MODULE } from "../modules/payment-incidents"
+import type PaymentIncidentsModuleService from "../modules/payment-incidents/service"
 
 const WINDOW_MS = 48 * 60 * 60 * 1000
 const MAX_PER_RUN = 50
 /** As autorizadas incluem as de pedidos já criados, descartadas depois. */
 const SESSIONS_SCANNED = 500
+/** "Pagamentos sem pedido" são tentados de novo devagar. */
+const INCIDENT_RETRY_INTERVAL_MS = 30 * 60 * 1000
+const INCIDENT_RETRY_WINDOW_MS = 48 * 60 * 60 * 1000
+const INCIDENT_RETRIES_PER_RUN = 10
 
 type JobSession = {
   status: string
@@ -73,8 +80,8 @@ async function openCartWork(query: Query): Promise<Work[]> {
     fields: ["id", "metadata"],
     filters: { id: [...new Set(cartByCollection.values())], completed_at: null },
   })
-  // Um carrinho já em "Pagamentos sem pedido" não é tentado de novo a cada
-  // rodada: a nova tentativa vem do webhook repetido ou do dono.
+  // Um carrinho já em "Pagamentos sem pedido" não é tentado a cada rodada:
+  // ele entra devagar, por `incidentWork`.
   const open = new Set(
     (openCarts as { id: string; metadata?: Record<string, unknown> | null }[])
       .filter((cart) => !cart.metadata?.payment_received)
@@ -134,8 +141,36 @@ async function uncapturedWork(query: Query): Promise<Work[]> {
 }
 
 /**
- * Rede de segurança para o webhook que não chegou e para a captura que
- * falhou. Cada Order é reconciliada com a conferência do carrinho dono.
+ * Carrinhos em "Pagamentos sem pedido" ainda abertos: no máximo uma tentativa
+ * a cada 30 min por incidente, por 48 h desde o registro, e 10 carrinhos por
+ * rodada. A tentativa é anotada antes de rodar. Um pedido criado resolve o
+ * incidente e libera o carrinho.
+ */
+async function incidentWork(container: MedusaContainer): Promise<Work[]> {
+  const incidents = container.resolve<PaymentIncidentsModuleService>(
+    PAYMENT_INCIDENTS_MODULE
+  )
+  const due = await incidents.listRetryableUnplacedPayments({
+    intervalMs: INCIDENT_RETRY_INTERVAL_MS,
+    windowMs: INCIDENT_RETRY_WINDOW_MS,
+    limit: INCIDENT_RETRIES_PER_RUN,
+  })
+  const carts = new Set<string>()
+  const picked = due.filter(
+    (row) =>
+      !carts.has(row.cart_id) &&
+      carts.size < INCIDENT_RETRIES_PER_RUN &&
+      !!carts.add(row.cart_id)
+  )
+  await incidents.markUnplacedPaymentsAttempted(picked.map((row) => row.id))
+  return picked.map((row) => ({ mpOrderId: row.mp_order_id, cartId: row.cart_id }))
+}
+
+/**
+ * Rede de segurança para o webhook que não chegou, para a captura que
+ * falhou, para os "Pagamentos sem pedido" e para o `allow_backorder` que uma
+ * reconciliação interrompida deixou ligado. Cada Order é reconciliada com a
+ * conferência do carrinho dono.
  */
 export default async function reconcileMercadoPago(container: MedusaContainer) {
   if (!validateEnv(process.env).mercadopago) {
@@ -144,10 +179,18 @@ export default async function reconcileMercadoPago(container: MedusaContainer) {
   const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
   const query = container.resolve(ContainerRegistrationKeys.QUERY)
 
+  try {
+    await releaseLeftoverBackorders(container)
+  } catch (error) {
+    const reason = (error as { message?: string })?.message ?? String(error)
+    logger.error(`Mercado Pago: job não desligou o allow_backorder pendente: ${reason}`)
+  }
+
   const seen = new Set<string>()
   const work = [
     ...(await openCartWork(query)).slice(0, MAX_PER_RUN),
     ...(await uncapturedWork(query)),
+    ...(await incidentWork(container)),
   ].filter(({ mpOrderId }) => !seen.has(mpOrderId) && !!seen.add(mpOrderId))
 
   for (const { mpOrderId, cartId } of work) {

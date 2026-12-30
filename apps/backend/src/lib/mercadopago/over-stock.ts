@@ -1,6 +1,8 @@
 import type { MedusaContainer } from "@medusajs/framework/types"
-import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
+import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import { updateProductVariantsWorkflow } from "@medusajs/medusa/core-flows"
+import { PAYMENT_INCIDENTS_MODULE } from "../../modules/payment-incidents"
+import type PaymentIncidentsModuleService from "../../modules/payment-incidents/service"
 
 /** Item do carrinho pago acima do que o estoque cobre. */
 export type OverStockItem = {
@@ -34,16 +36,26 @@ type InventoryLink = {
   } | null
 }
 
+/** Uma variante do carrinho e o saldo livre de cada item de estoque dela. */
+type VariantStock = {
+  variant: VariantRow
+  quantity: number
+  /** `stocked − reserved` nos locais do canal, por item de estoque. */
+  items: { free: number; required: number }[]
+}
+
+/** Chave da trava da reconciliação de um carrinho (`reconcile.ts`). */
+export const reconcileLockKey = (cartId: string) => `mercadopago:${cartId}`
+
 /**
- * Variantes do carrinho que o estoque não cobre: a disponibilidade é a soma de
- * `stocked − reserved` nos locais do canal de venda do carrinho, dividida pela
- * quantidade exigida de cada item de estoque. Só entram as que controlam
- * estoque e não aceitam encomenda.
+ * Saldo das variantes do carrinho que controlam estoque: a soma de
+ * `stocked − reserved` nos locais do canal de venda do carrinho, por item de
+ * estoque. Sem cache: a decisão depende do saldo de agora.
  */
-export async function findOverStock(
+async function readCartStock(
   container: MedusaContainer,
   cartId: string
-): Promise<OverStockItem[]> {
+): Promise<VariantStock[]> {
   const query = container.resolve(ContainerRegistrationKeys.QUERY)
   const {
     data: [cart],
@@ -70,9 +82,7 @@ export async function findOverStock(
     fields: ["id", "sku", "manage_inventory", "allow_backorder"],
     filters: { id: [...wanted.keys()] },
   })
-  const managed = (variants as VariantRow[]).filter(
-    (variant) => variant.manage_inventory && !variant.allow_backorder
-  )
+  const managed = (variants as VariantRow[]).filter((variant) => variant.manage_inventory)
   if (!managed.length) {
     return []
   }
@@ -100,48 +110,96 @@ export async function findOverStock(
   )
 
   return managed.flatMap((variant) => {
-    const perItem = (links as InventoryLink[])
+    const items = (links as InventoryLink[])
       .filter((link) => link.variant_id === variant.id)
-      .map((link) => {
-        const free = (link.inventory?.location_levels ?? [])
+      .map((link) => ({
+        free: (link.inventory?.location_levels ?? [])
           .filter((level) => locations.has(level.location_id))
           .reduce(
             (sum, level) =>
               sum + Number(level.stocked_quantity) - Number(level.reserved_quantity),
             0
-          )
-        return Math.floor(free / Number(link.required_quantity || 1))
-      })
-    if (!perItem.length) {
-      return []
-    }
-    const available = Math.min(...perItem)
-    const quantity = wanted.get(variant.id)!
-    return available < quantity
-      ? [{ variant_id: variant.id, sku: variant.sku ?? null, quantity, available }]
+          ),
+        required: Number(link.required_quantity || 1),
+      }))
+    return items.length
+      ? [{ variant, quantity: wanted.get(variant.id)!, items }]
       : []
   })
 }
 
+const availableOf = (items: VariantStock["items"], reservedHere = 0) =>
+  Math.min(
+    ...items.map(({ free, required }) =>
+      Math.floor((free + reservedHere * required) / required)
+    )
+  )
+
+const toItem = (stock: VariantStock, available: number): OverStockItem => ({
+  variant_id: stock.variant.id,
+  sku: stock.variant.sku ?? null,
+  quantity: stock.quantity,
+  available,
+})
+
+/**
+ * Variantes do carrinho que o estoque não cobre, antes da conclusão: a
+ * disponibilidade é o saldo livre dividido pela quantidade exigida de cada
+ * item de estoque. Só entram as que não aceitam encomenda.
+ */
+export async function findOverStock(
+  container: MedusaContainer,
+  cartId: string
+): Promise<OverStockItem[]> {
+  return (await readCartStock(container, cartId)).flatMap((stock) => {
+    if (stock.variant.allow_backorder) {
+      return []
+    }
+    const available = availableOf(stock.items)
+    return available < stock.quantity ? [toItem(stock, available)] : []
+  })
+}
+
+/**
+ * Depois da conclusão: variantes do carrinho com saldo negativo. Pega o pedido
+ * que passou numa janela de encomenda aberta por outro carrinho. O
+ * `available` é o de antes da reserva deste pedido.
+ */
+export async function findNegativeStock(
+  container: MedusaContainer,
+  cartId: string
+): Promise<OverStockItem[]> {
+  return (await readCartStock(container, cartId)).flatMap((stock) =>
+    stock.items.some(({ free }) => free < 0)
+      ? [toItem(stock, availableOf(stock.items, stock.quantity))]
+      : []
+  )
+}
+
+const holds = (container: MedusaContainer) =>
+  container.resolve<PaymentIncidentsModuleService>(PAYMENT_INCIDENTS_MODULE)
+
 const setBackorder = (
   container: MedusaContainer,
-  items: OverStockItem[],
+  variantIds: string[],
   allow: boolean
 ) =>
   updateProductVariantsWorkflow(container).run({
     input: {
-      product_variants: items.map((item) => ({
-        id: item.variant_id,
-        allow_backorder: allow,
-      })),
+      product_variants: variantIds.map((id) => ({ id, allow_backorder: allow })),
     },
   })
+
+const reason = (error: unknown) =>
+  (error as { message?: string })?.message ?? String(error)
 
 /**
  * Conclui o carrinho pago mesmo sem estoque ("pagou pagou"): as variantes sem
  * saldo aceitam encomenda só durante a conclusão, e o estoque fica negativo.
  * A vitrine continua parando de vender sem estoque: o `allow_backorder` volta
- * a `false` no `finally`, também quando a conclusão falha.
+ * a `false` no `finally`, também quando a conclusão falha. As variantes ficam
+ * gravadas (`backorder_hold`) antes de ligar: se o processo cair na janela, o
+ * job desliga. Roda na trava do carrinho.
  */
 export async function completeDespiteStock<T>(
   container: MedusaContainer,
@@ -152,22 +210,75 @@ export async function completeDespiteStock<T>(
   if (!overStock.length) {
     return { result: await complete(), overStock }
   }
-  await setBackorder(container, overStock, true)
+  const variantIds = overStock.map((item) => item.variant_id)
+  const recorded = await holds(container).createBackorderHolds(
+    variantIds.map((variant_id) => ({ cart_id: cartId, variant_id }))
+  )
+  await setBackorder(container, variantIds, true)
   try {
     return { result: await complete(), overStock }
   } finally {
     try {
-      await setBackorder(container, overStock, false)
+      await setBackorder(container, variantIds, false)
+      await holds(container).deleteBackorderHolds(recorded.map((hold) => hold.id))
     } catch (error) {
+      // As linhas ficam: o job desliga na próxima rodada.
       container
         .resolve(ContainerRegistrationKeys.LOGGER)
         .error(
-          `Mercado Pago: as variantes ${overStock
-            .map((item) => item.variant_id)
-            .join(", ")} continuam aceitando encomenda; desligue no admin: ${
-            (error as { message?: string })?.message ?? String(error)
-          }`
+          `Mercado Pago: as variantes ${variantIds.join(", ")} continuam aceitando encomenda; o job tenta desligar: ${reason(error)}`
         )
     }
   }
+}
+
+/**
+ * Desliga o `allow_backorder` que uma reconciliação interrompida deixou
+ * ligado. Só mexe nos carrinhos cuja trava está livre (nenhuma reconciliação
+ * em curso), e não desliga uma variante que outra janela aberta ainda usa.
+ */
+export async function releaseLeftoverBackorders(
+  container: MedusaContainer
+): Promise<string[]> {
+  const service = holds(container)
+  const rows = await service.listBackorderHolds({})
+  if (!rows.length) {
+    return []
+  }
+  const locking = container.resolve(Modules.LOCKING)
+  const byCart = new Map<string, typeof rows>()
+  for (const row of rows) {
+    byCart.set(row.cart_id, [...(byCart.get(row.cart_id) ?? []), row])
+  }
+
+  const stale: typeof rows = []
+  const busy = new Set<string>()
+  for (const [cartId, cartRows] of byCart) {
+    // Com a trava na mão por um instante, a janela deste carrinho não está
+    // aberta: as linhas são de um processo que caiu.
+    const free = await locking
+      .execute(reconcileLockKey(cartId), async () => true, { timeout: 1 })
+      .catch(() => false)
+    if (free) {
+      stale.push(...cartRows)
+    } else {
+      cartRows.forEach((row) => busy.add(row.variant_id))
+    }
+  }
+  const variantIds = [...new Set(stale.map((row) => row.variant_id))].filter(
+    (id) => !busy.has(id)
+  )
+  if (variantIds.length) {
+    await setBackorder(container, variantIds, false)
+    container
+      .resolve(ContainerRegistrationKeys.LOGGER)
+      .error(
+        `Mercado Pago: allow_backorder ficou ligado nas variantes ${variantIds.join(", ")} depois de uma reconciliação interrompida; desligado pelo job`
+      )
+  }
+  const cleared = stale.filter((row) => !busy.has(row.variant_id))
+  if (cleared.length) {
+    await service.deleteBackorderHolds(cleared.map((row) => row.id))
+  }
+  return variantIds
 }

@@ -13,6 +13,8 @@ const UnplacedPayment = model
     amount: model.bigNumber(),
     reason: model.text(),
     resolved_at: model.dateTime().nullable(),
+    /** Última tentativa de criar o pedido (o job tenta de novo, devagar). */
+    last_attempt_at: model.dateTime().nullable(),
   })
   .indexes([
     { on: ["mp_order_id"], unique: true, where: "deleted_at IS NULL" },

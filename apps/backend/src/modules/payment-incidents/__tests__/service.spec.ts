@@ -1,5 +1,6 @@
 import { moduleIntegrationTestRunner } from "@medusajs/test-utils"
 import { PAYMENT_INCIDENTS_MODULE } from ".."
+import BackorderHold from "../models/backorder-hold"
 import UnplacedPayment from "../models/unplaced-payment"
 import PaymentIncidentsModuleService from "../service"
 
@@ -15,7 +16,7 @@ const input = (extra = {}) => ({
 
 moduleIntegrationTestRunner<PaymentIncidentsModuleService>({
   moduleName: PAYMENT_INCIDENTS_MODULE,
-  moduleModels: [UnplacedPayment],
+  moduleModels: [UnplacedPayment, BackorderHold],
   resolve: "./src/modules/payment-incidents",
   testSuite: ({ service }) => {
     it("records an unplaced payment", async () => {
@@ -27,6 +28,7 @@ moduleIntegrationTestRunner<PaymentIncidentsModuleService>({
         reason: "comprador inválido",
         resolved_at: null,
       })
+      expect(recorded.last_attempt_at).toBeTruthy()
       expect(Number(recorded.amount)).toBe(123.4)
     })
 
@@ -66,6 +68,41 @@ moduleIntegrationTestRunner<PaymentIncidentsModuleService>({
       expect(new Date(row.resolved_at!).getTime()).toBe(
         new Date(first.resolved_at!).getTime()
       )
+    })
+
+    it("lists open incidents due for a slow retry", async () => {
+      const MIN = 60 * 1000
+      const now = new Date()
+      const ago = (minutes: number) => new Date(now.getTime() - minutes * MIN)
+      const due = await service.recordUnplacedPayment(input({ mp_order_id: "DUE" }))
+      const recent = await service.recordUnplacedPayment(input({ mp_order_id: "RECENT" }))
+      const old = await service.recordUnplacedPayment(input({ mp_order_id: "OLD" }))
+      const done = await service.recordUnplacedPayment(input({ mp_order_id: "DONE" }))
+      await service.updateUnplacedPayments([
+        { id: due.id, last_attempt_at: ago(31) },
+        { id: recent.id, last_attempt_at: ago(5) },
+        { id: old.id, last_attempt_at: ago(31), created_at: ago(49 * 60) },
+        { id: done.id, last_attempt_at: ago(31), resolved_at: now },
+      ] as any)
+
+      const rows = await service.listRetryableUnplacedPayments({
+        intervalMs: 30 * MIN,
+        windowMs: 48 * 60 * MIN,
+        limit: 10,
+        now,
+      })
+
+      expect(rows.map((row) => row.mp_order_id)).toEqual(["DUE"])
+
+      await service.markUnplacedPaymentsAttempted([due.id], now)
+      expect(
+        await service.listRetryableUnplacedPayments({
+          intervalMs: 30 * MIN,
+          windowMs: 48 * 60 * MIN,
+          limit: 10,
+          now,
+        })
+      ).toEqual([])
     })
   },
 })
