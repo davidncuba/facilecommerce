@@ -2,7 +2,35 @@ import { NextRequest, NextResponse } from "next/server"
 
 import { legacyRedirect } from "@lib/yespack/redirects"
 
+/** Compara sem parar no primeiro byte diferente (o edge não tem node:crypto). */
+function sameSecret(received: string, expected: string) {
+  if (received.length !== expected.length) {
+    return false
+  }
+
+  let difference = 0
+  for (let i = 0; i < expected.length; i++) {
+    difference |= received.charCodeAt(i) ^ expected.charCodeAt(i)
+  }
+
+  return difference === 0
+}
+
 export async function middleware(request: NextRequest) {
+  // Só a Cloudflare põe o cabeçalho: sem ele, o acesso pulou o Access. Sem a
+  // variável (dev e testes), não há o que conferir.
+  const originSecret = process.env.ORIGIN_AUTH_SECRET?.trim()
+
+  if (
+    originSecret &&
+    !sameSecret(
+      request.headers.get("x-facile-origin-auth") ?? "",
+      originSecret
+    )
+  ) {
+    return new NextResponse("Forbidden", { status: 403 })
+  }
+
   const { pathname, search } = request.nextUrl
 
   // Um nome de arquivo, como /robots.txt. Um "." num segmento anterior é página.

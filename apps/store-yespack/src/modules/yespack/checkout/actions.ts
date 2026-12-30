@@ -21,6 +21,7 @@ import {
   type SyncState,
 } from "@lib/data/mercadopago"
 import { cartErrorMessage } from "@lib/yespack/cart-messages"
+import { backendHeaders } from "@lib/yespack/backend-headers"
 import { clientIp } from "@lib/yespack/client-ip"
 import type { HttpTypes } from "@medusajs/types"
 import { revalidateTag } from "next/cache"
@@ -292,12 +293,11 @@ export async function lookupCepAction(cep: string): Promise<CepLookupResult> {
   }
 
   try {
-    const ip = await clientIp()
     const { cep: found } = await sdk.client.fetch<{
       cep: Extract<CepLookupResult, { status: "found" }>["cep"]
     }>(`/store/cep/${digits}`, {
       method: "GET",
-      headers: ip ? { "x-forwarded-for": ip } : {},
+      headers: backendHeaders(await clientIp()),
       cache: "no-store",
     })
 

@@ -2,6 +2,7 @@ import type { MedusaRequest } from "@medusajs/framework/http"
 import { logger } from "@medusajs/framework/logger"
 import { MedusaError } from "@medusajs/framework/utils"
 import Redis from "ioredis"
+import { timingSafeEqual } from "node:crypto"
 import { validateEnv } from "./config/env"
 
 type Options = { limit: number; windowSeconds: number }
@@ -76,12 +77,31 @@ async function countInRedis(url: string, key: string, windowSeconds: number) {
   return results[1][1] as number
 }
 
+const header = (req: MedusaRequest, name: string) =>
+  [req.headers[name]].flat()[0]
+
+function fromStore(req: MedusaRequest) {
+  const { storeServerSecret } = validateEnv(process.env)
+  const received = header(req, "x-facile-store-secret")
+  if (!storeServerSecret || !received) {
+    return false
+  }
+  const expected = Buffer.from(storeServerSecret)
+  const actual = Buffer.from(received)
+  // O timingSafeEqual lança com tamanhos diferentes.
+  return actual.length === expected.length && timingSafeEqual(actual, expected)
+}
+
 /**
- * A loja chama pelo servidor e repassa o IP do cliente em `x-forwarded-for`.
- * Quem chama direto pode forjar o cabeçalho: é só uma barreira contra spam.
+ * A loja chama pelo servidor e informa o IP do cliente em
+ * `x-facile-client-ip`, que só vale com o `STORE_SERVER_SECRET` no
+ * `x-facile-store-secret`. Sem ele, conta o primeiro `x-forwarded-for`: em
+ * produção o Caddy grava ali o IP que a Cloudflare viu.
  */
 export const clientIp = (req: MedusaRequest) =>
-  [req.headers["x-forwarded-for"]].flat()[0]?.split(",")[0].trim() || req.ip
+  (fromStore(req) && header(req, "x-facile-client-ip")?.trim()) ||
+  header(req, "x-forwarded-for")?.split(",")[0].trim() ||
+  req.ip
 
 /**
  * Conta um uso de `key` e devolve `true` quando ele passa do limite da janela.
