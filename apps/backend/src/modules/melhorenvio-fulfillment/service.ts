@@ -1,0 +1,144 @@
+import type {
+  CalculatedShippingOptionPrice,
+  CalculateShippingOptionPriceDTO,
+  CreateFulfillmentResult,
+  CreateShippingOptionDTO,
+  FulfillmentOption,
+  Logger,
+  ValidateFulfillmentDataContext,
+} from "@medusajs/framework/types"
+import {
+  AbstractFulfillmentProviderService,
+  MedusaError,
+} from "@medusajs/framework/utils"
+import { MelhorEnvioClient } from "../../lib/melhorenvio/client"
+import {
+  chargedPrice,
+  cheapestServiceId,
+  forgetQuoteForCart,
+  getOrQuote,
+  recordQuoteForCart,
+} from "../../lib/melhorenvio/quote-cache"
+import type {
+  FreightContext,
+  MelhorEnvioService,
+} from "../../lib/melhorenvio/types"
+
+export type MelhorEnvioProviderOptions = {
+  token: string
+  environment: "sandbox" | "production"
+  userAgent: string
+  services: MelhorEnvioService[]
+}
+
+/** O Medusa esconde a opção cujo cálculo lança este erro. */
+function notAllowed(message: string): MedusaError {
+  return new MedusaError(MedusaError.Types.NOT_ALLOWED, message)
+}
+
+class MelhorEnvioFulfillmentProviderService extends AbstractFulfillmentProviderService {
+  static identifier = "melhorenvio"
+
+  protected readonly services_: MelhorEnvioService[]
+  protected readonly client_: MelhorEnvioClient
+
+  constructor(
+    { logger }: { logger: Logger },
+    options: MelhorEnvioProviderOptions
+  ) {
+    super()
+    const { token, environment, userAgent, services } = options
+    this.services_ = services
+    this.client_ = new MelhorEnvioClient({
+      token,
+      environment,
+      userAgent,
+      logger,
+    })
+  }
+
+  async getFulfillmentOptions(): Promise<FulfillmentOption[]> {
+    return this.services_.map(({ id, name, carrier }) => ({
+      id: `melhorenvio-${id}`,
+      service_id: id,
+      name,
+      carrier,
+    }))
+  }
+
+  async validateOption(data: Record<string, unknown>): Promise<boolean> {
+    return this.services_.some(({ id }) => id === Number(data.service_id))
+  }
+
+  async validateFulfillmentData(
+    _optionData: Record<string, unknown>,
+    data: Record<string, unknown>,
+    _context: ValidateFulfillmentDataContext
+  ) {
+    return data
+  }
+
+  async canCalculate(_data: CreateShippingOptionDTO): Promise<boolean> {
+    return true
+  }
+
+  async calculatePrice(
+    optionData: CalculateShippingOptionPriceDTO["optionData"],
+    _data: CalculateShippingOptionPriceDTO["data"],
+    context: CalculateShippingOptionPriceDTO["context"]
+  ): Promise<CalculatedShippingOptionPrice> {
+    const cartId = context.id as string
+    const freight = context.melhorenvio as FreightContext | undefined
+    const request = freight?.request
+    if (!freight || !request || freight.missing_variant_ids.length) {
+      // A cotação anterior do carrinho já não descreve o que está nele.
+      forgetQuoteForCart(cartId)
+      throw notAllowed("Este carrinho não pode ser cotado.")
+    }
+
+    const cached = await getOrQuote(freight.cache_key, async () => {
+      const result = await this.client_.calculate(request)
+      return {
+        key: freight.cache_key,
+        result,
+        production_days: freight.production_days,
+        free_shipping: freight.free_shipping,
+        cheapest_service_id: cheapestServiceId(result),
+      }
+    })
+    // Regra de frete grátis e prazo de produção valem os de agora: só o que o
+    // Melhor Envio respondeu vem do cache.
+    const quote = {
+      ...cached,
+      production_days: freight.production_days,
+      free_shipping: freight.free_shipping,
+    }
+    recordQuoteForCart(cartId, quote)
+
+    const amount = chargedPrice(quote, Number(optionData.service_id))
+    if (amount === null) {
+      throw notAllowed("Sem cotação para este serviço.")
+    }
+    return {
+      calculated_amount: amount,
+      is_calculated_price_tax_inclusive: true,
+    }
+  }
+
+  // Atendimento pelo admin só registra: a etiqueta é comprada pelo FacilWork.
+  async createFulfillment(
+    data: Record<string, unknown>
+  ): Promise<CreateFulfillmentResult> {
+    return { data, labels: [] }
+  }
+
+  async cancelFulfillment() {
+    return {}
+  }
+
+  async createReturnFulfillment(): Promise<CreateFulfillmentResult> {
+    return { data: {}, labels: [] }
+  }
+}
+
+export default MelhorEnvioFulfillmentProviderService

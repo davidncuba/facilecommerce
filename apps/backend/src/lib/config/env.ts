@@ -1,4 +1,6 @@
 import { z } from "zod"
+import type { MelhorEnvioService } from "../melhorenvio/types"
+import { loadStoreProfile } from "../store-profile"
 
 export type AppEnv = {
   nodeEnv: "development" | "test" | "production"
@@ -28,6 +30,14 @@ export type AppEnv = {
     apiUrl?: string
     storeUrl: string
   }
+  /** `null` sem `MELHORENVIO_TOKEN`: a loja sobe sem o frete calculado. */
+  melhorenvio: {
+    token: string
+    environment: "sandbox" | "production"
+    userAgent: string
+    /** Do perfil da loja (`shipping.melhorEnvio.services`). */
+    services: MelhorEnvioService[]
+  } | null
 }
 
 export class EnvError extends Error {
@@ -81,6 +91,15 @@ const EnvSchema = z.object({
   MERCADOPAGO_WEBHOOK_SECRET: optional(z.string().optional()),
   MERCADOPAGO_API_URL: optional(z.string().optional()),
   STORE_PUBLIC_URL: optional(z.string().optional()),
+  MELHORENVIO_TOKEN: optional(z.string().optional()),
+  MELHORENVIO_ENVIRONMENT: optional(
+    z
+      .enum(["sandbox", "production"], {
+        error: "deve ser sandbox ou production",
+      })
+      .optional()
+  ),
+  MELHORENVIO_USER_AGENT: optional(z.string().optional()),
   S3_FILE_BUCKET: optional(z.string().optional()),
   S3_FILE_URL: optional(z.string().optional()),
   S3_REGION: optional(z.string().optional()),
@@ -105,6 +124,12 @@ const MERCADOPAGO_KEYS = [
   "MERCADOPAGO_ACCESS_TOKEN",
   "MERCADOPAGO_WEBHOOK_SECRET",
   "STORE_PUBLIC_URL",
+] as const
+/** Com o token presente, ou em produção, as três andam juntas. */
+const MELHORENVIO_KEYS = [
+  "MELHORENVIO_TOKEN",
+  "MELHORENVIO_ENVIRONMENT",
+  "MELHORENVIO_USER_AGENT",
 ] as const
 /** Marcas dos segredos versionados no Git (`.env.example` e testes). */
 const PUBLIC_SECRET_MARKERS = ["change-me", "dev-only", "test-only"]
@@ -170,6 +195,20 @@ function mercadoPagoIssues(data: z.infer<typeof EnvSchema>): string[] {
   )
 }
 
+/** No build da imagem (`FACILE_BUILD`) a produção não exige o token. */
+function melhorEnvioIssues(
+  data: z.infer<typeof EnvSchema>,
+  production: boolean
+): string[] {
+  if (!production && !data.MELHORENVIO_TOKEN) {
+    return []
+  }
+  const when = production ? "em produção" : "com MELHORENVIO_TOKEN"
+  return MELHORENVIO_KEYS.filter((key) => !data[key]).map(
+    (key) => `${key}: é obrigatória ${when}`
+  )
+}
+
 /** Fora de produção o S3 é opcional, mas não pela metade. */
 function s3Issues(data: z.infer<typeof EnvSchema>): string[] {
   if (data.NODE_ENV === "production" || !data.S3_FILE_BUCKET) {
@@ -212,6 +251,26 @@ function mercadoPagoConfig(
   }
 }
 
+function melhorEnvioConfig(
+  data: z.infer<typeof EnvSchema>
+): AppEnv["melhorenvio"] {
+  const {
+    MELHORENVIO_TOKEN: token,
+    MELHORENVIO_ENVIRONMENT: environment,
+    MELHORENVIO_USER_AGENT: userAgent,
+  } = data
+  if (!token || !environment || !userAgent) {
+    return null
+  }
+  const profile = loadStoreProfile(data.STORE_PROFILE_PATH)
+  return {
+    token,
+    environment,
+    userAgent,
+    services: profile.shipping?.melhorEnvio?.services ?? [],
+  }
+}
+
 const envError = (issues: string[]) =>
   new EnvError(
     `Variáveis de ambiente inválidas:\n${issues.map((i) => `- ${i}`).join("\n")}`
@@ -234,6 +293,7 @@ export function validateEnv(env: Record<string, string | undefined>): AppEnv {
     ...(checkProduction ? productionIssues(data) : []),
     ...s3Issues(data),
     ...mercadoPagoIssues(data),
+    ...melhorEnvioIssues(data, checkProduction),
   ]
   if (issues.length) {
     throw envError(issues)
@@ -255,5 +315,6 @@ export function validateEnv(env: Record<string, string | undefined>): AppEnv {
     files: filesConfig(data),
     storeServerSecret: data.STORE_SERVER_SECRET,
     mercadopago: mercadoPagoConfig(data),
+    melhorenvio: melhorEnvioConfig(data),
   }
 }

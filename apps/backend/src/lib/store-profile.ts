@@ -42,6 +42,27 @@ export const StoreProfileSchema = z.strictObject({
       deliveryDays: z.int().min(1),
     })
     .optional(),
+  /**
+   * Serviços do Melhor Envio oferecidos pela loja: cada um vira uma opção de
+   * entrega. `id` é o do serviço na API.
+   */
+  shipping: z
+    .strictObject({
+      melhorEnvio: z
+        .strictObject({
+          services: z
+            .array(
+              z.strictObject({
+                id: z.int().positive(),
+                name: text,
+                carrier: text,
+              })
+            )
+            .default([]),
+        })
+        .optional(),
+    })
+    .optional(),
 })
 
 export type StoreProfile = z.infer<typeof StoreProfileSchema>

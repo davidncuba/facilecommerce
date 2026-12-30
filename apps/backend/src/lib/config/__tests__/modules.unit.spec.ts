@@ -91,3 +91,25 @@ it("com S3, registra o módulo de arquivos com a credencial da instância", () =
 
 it("sem S3, não mexe no módulo de arquivos", () =>
   expect(buildModules(env()).map((m) => m.resolve)).not.toContain("@medusajs/medusa/file"))
+
+it("com o Melhor Envio, declara o fulfillment com o manual e o melhorenvio", () => {
+  const extra = {
+    MELHORENVIO_TOKEN: "token-me", MELHORENVIO_ENVIRONMENT: "sandbox", MELHORENVIO_USER_AGENT: "Loja",
+  }
+  expect(buildModules(env(extra))).toContainEqual({
+    resolve: "@medusajs/medusa/fulfillment",
+    options: {
+      providers: [
+        { resolve: "@medusajs/medusa/fulfillment-manual", id: "manual" },
+        {
+          resolve: "./src/modules/melhorenvio-fulfillment",
+          id: "melhorenvio",
+          options: { token: "token-me", environment: "sandbox", userAgent: "Loja", services: [] },
+        },
+      ],
+    },
+  })
+})
+
+it("sem o Melhor Envio, não declara o módulo de fulfillment", () =>
+  expect(buildModules(env()).map((m) => m.resolve)).not.toContain("@medusajs/medusa/fulfillment"))

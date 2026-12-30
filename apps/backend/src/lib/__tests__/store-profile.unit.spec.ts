@@ -55,6 +55,18 @@ describe("loadStoreProfile", () => {
     const p = write("extra.json", JSON.stringify({ ...require("../../../../../stores/yespack/profile.json"), extra: true }))
     expect(() => loadStoreProfile(p)).toThrow(/extra"/)
   })
+  it("lê os serviços do Melhor Envio, com lista vazia quando não informada", () => {
+    const base = require("../../../../../stores/yespack/profile.json")
+    const services = [{ id: 1, name: "PAC", carrier: "Correios" }]
+    const read = (melhorEnvio: unknown) =>
+      loadStoreProfile(write("me.json", JSON.stringify({ ...base, shipping: { melhorEnvio } }))).shipping?.melhorEnvio
+        ?.services
+    expect(read({ services })).toEqual(services)
+    expect(read({})).toEqual([])
+    expect(() => read({ services: [{ id: 0, name: "PAC", carrier: "Correios" }] })).toThrow(
+      "shipping.melhorEnvio.services.0.id"
+    )
+  })
   it("aceita o perfil sem testShipping", () => {
     const { testShipping: _, ...without } = require("../../../../../stores/yespack/profile.json")
     expect(loadStoreProfile(write("no-ship.json", JSON.stringify(without))).testShipping).toBeUndefined()

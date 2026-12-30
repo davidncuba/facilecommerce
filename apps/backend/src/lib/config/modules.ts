@@ -56,6 +56,32 @@ const paymentModules = ({ mercadopago }: AppEnv): ModuleConfig[] => {
 }
 
 /**
+ * Sem o Melhor Envio, fica o fulfillment padrão do `defineConfig`. Declarado, o
+ * módulo substitui o padrão: o provider `manual` precisa vir junto.
+ */
+const fulfillmentModules = ({ melhorenvio }: AppEnv): ModuleConfig[] => {
+  if (!melhorenvio) {
+    return []
+  }
+  const { token, environment, userAgent, services } = melhorenvio
+  return [
+    {
+      resolve: "@medusajs/medusa/fulfillment",
+      options: {
+        providers: [
+          { resolve: "@medusajs/medusa/fulfillment-manual", id: "manual" },
+          {
+            resolve: "./src/modules/melhorenvio-fulfillment",
+            id: "melhorenvio",
+            options: { token, environment, userAgent, services },
+          },
+        ],
+      },
+    },
+  ]
+}
+
+/**
  * Sem S3, fica o provider local padrão do `defineConfig`. A credencial vem do
  * papel da instância.
  */
@@ -98,6 +124,7 @@ export function buildModules(env: AppEnv): ModuleConfig[] {
     ...customModules,
     searchModule(env),
     ...paymentModules(env),
+    ...fulfillmentModules(env),
     ...fileModules(env),
   ]
   if (!redisUrl) {
