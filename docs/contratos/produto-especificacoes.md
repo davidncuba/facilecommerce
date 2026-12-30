@@ -44,7 +44,7 @@ Modelos `product_spec` (padrão do produto, ligado a `product`) e `variant_spec`
 | `assembled_length_cm`, `assembled_width_cm`, `assembled_height_cm` | número > 0, até 9999.99, 2 casas (caixa **montada**, C × L × A) |
 | `min_quantity` | inteiro, 1 a 100000 |
 | `step_quantity` | inteiro, 1 a 100000 (múltiplo de venda) |
-| `production_days` | inteiro, 1 a 100000 (dias úteis) |
+| `production_days` | inteiro, 0 a 100000 (dias úteis; 0 = sai na hora, vazio conta como 0 no frete) |
 
 `color` e `window_type` no módulo valem quando não são opção da variante.
 

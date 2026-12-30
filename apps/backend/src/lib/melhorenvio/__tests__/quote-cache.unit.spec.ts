@@ -22,6 +22,8 @@ const quote = (key: string, extra: Partial<FreightQuote> = {}): FreightQuote => 
   production_days: 2,
   free_shipping: false,
   cheapest_service_id: 1,
+  volumes: [],
+  quoted_at: "2026-12-30T12:00:00.000Z",
   ...extra,
 })
 

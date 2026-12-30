@@ -1,55 +1,53 @@
-import type { CalculateShippingOptionPriceDTO } from "@medusajs/framework/types"
-import MelhorEnvioFulfillmentProviderService from "../../src/modules/melhorenvio-fulfillment/service"
-
 const BASE_URL = "https://sandbox.melhorenvio.com.br"
 
-/** Cotações fictícias dos quatro serviços do perfil. */
-const QUOTES = [
-  { id: 1, name: "PAC", price: "25.00", delivery_time: 5, company: { name: "Correios" } },
-  { id: 2, name: "SEDEX", price: "40.00", delivery_time: 2, company: { name: "Correios" } },
-  { id: 3, name: ".Package", price: "30.00", delivery_time: 4, company: { name: "Jadlog" } },
-  { id: 4, name: ".Com", price: "35.00", delivery_time: 3, company: { name: "Jadlog" } },
+/** Cotações fictícias dos quatro serviços do perfil, para um volume de 1 kg. */
+const SERVICES = [
+  { id: 1, name: "PAC", price: 25, delivery_time: 5, company: { name: "Correios" } },
+  { id: 2, name: "SEDEX", price: 40, delivery_time: 2, company: { name: "Correios" } },
+  { id: 3, name: ".Package", price: 30, delivery_time: 4, company: { name: "Jadlog" } },
+  { id: 4, name: ".Com", price: 35, delivery_time: 3, company: { name: "Jadlog" } },
 ]
 
+type Request = {
+  to: { postal_code: string }
+  volumes: { weight: number }[]
+}
+
 /**
- * Simula o Melhor Envio para os testes que fecham pedido: o `fetch` para a API
- * responde as cotações acima (o resto segue para o `fetch` de verdade) e o
- * provider recebe o contexto de cotação que o hook de cálculo ainda não monta.
- * Com o contexto do hook presente, ele prevalece. Desfaça com
- * `jest.restoreAllMocks()`.
+ * Simula o Melhor Envio: o `fetch` para a API responde as cotações acima, mais
+ * R$ 1,00 por quilo além do primeiro (o resto segue para o `fetch` de verdade).
+ * `down` derruba o serviço, `failing` devolve erro para os ids dados e
+ * `requests` guarda o que foi pedido. Desfaça com `jest.restoreAllMocks()`.
  */
 export function simulateMelhorEnvio() {
+  const fake = {
+    down: false,
+    failing: (_request: Request): number[] => [],
+    requests: [] as Request[],
+  }
   const realFetch = global.fetch
-  jest.spyOn(global, "fetch").mockImplementation(async (input, init) =>
-    String(input).startsWith(BASE_URL)
-      ? new Response(JSON.stringify(QUOTES), { status: 200 })
-      : realFetch(input, init)
-  )
-
-  const provider = MelhorEnvioFulfillmentProviderService.prototype
-  const calculatePrice = provider.calculatePrice
-  jest.spyOn(provider, "calculatePrice").mockImplementation(function (
-    this: MelhorEnvioFulfillmentProviderService,
-    optionData,
-    data,
-    context
-  ) {
-    return calculatePrice.call(this, optionData, data, {
-      melhorenvio: {
-        request: {
-          from_postal_code: "03001000",
-          to_postal_code: "01001000",
-          volumes: [
-            { weight_kg: 1, length_cm: 30, width_cm: 20, height_cm: 10, insurance_value: 10 },
-          ],
-          services: QUOTES.map((q) => q.id),
-        },
-        missing_variant_ids: [],
-        production_days: 3,
-        free_shipping: false,
-        cache_key: "teste-melhorenvio",
-      },
-      ...context,
-    } as CalculateShippingOptionPriceDTO["context"])
+  jest.spyOn(global, "fetch").mockImplementation(async (input, init) => {
+    if (!String(input).startsWith(BASE_URL)) {
+      return realFetch(input, init)
+    }
+    const request = JSON.parse(String(init?.body)) as Request
+    fake.requests.push(request)
+    if (fake.down) {
+      return new Response("", { status: 503 })
+    }
+    const extra =
+      request.volumes.reduce((sum, volume) => sum + volume.weight, 0) - 1
+    const failing = fake.failing(request)
+    return new Response(
+      JSON.stringify(
+        SERVICES.map(({ price, ...service }) =>
+          failing.includes(service.id)
+            ? { id: service.id, error: "Serviço indisponível para o trecho." }
+            : { ...service, price: (price + extra).toFixed(2) }
+        )
+      ),
+      { status: 200 }
+    )
   })
+  return fake
 }

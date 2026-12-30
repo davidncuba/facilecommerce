@@ -36,4 +36,21 @@ export type FreightQuote = {
   production_days: number
   free_shipping: boolean
   cheapest_service_id: number | null
+  volumes: Volume[]
+  quoted_at: string
+}
+
+/** `shipping_method.data.freight`: o frete registrado no carrinho e no pedido. */
+export type FreightRecord = {
+  service_id: number
+  name: string
+  carrier: string
+  real_price: number
+  charged_price: number
+  free_shipping: boolean
+  carrier_days: number
+  production_days: number
+  total_days: number
+  volumes: Volume[]
+  quoted_at: string
 }

@@ -1,4 +1,4 @@
-import type { FreightQuote, QuoteResult } from "./types"
+import type { FreightQuote, FreightRecord, QuoteResult } from "./types"
 
 /**
  * Cache em memória, por processo. Vale para as opções de um mesmo cálculo e
@@ -10,6 +10,8 @@ type Entry<T> = { value: T; expiresAt: number }
 
 const quotes = new Map<string, Entry<Promise<FreightQuote>>>()
 const carts = new Map<string, Entry<FreightQuote>>()
+/** A chave do cálculo mais recente de cada carrinho. */
+const wanted = new Map<string, Entry<string>>()
 
 /**
  * Grava descartando as vencidas. Todas duram o mesmo e a regravada volta ao fim
@@ -61,11 +63,23 @@ export function getOrQuote(
   return promise
 }
 
+/** Marca o que o carrinho pede agora, antes de cotar. */
+export function expectQuoteForCart(cartId: string, key: string): void {
+  put(wanted, cartId, key)
+}
+
+/** Uma cotação antiga que demorou não passa por cima da que o carrinho pede. */
 export function recordQuoteForCart(cartId: string, quote: FreightQuote): void {
+  const expected = get(wanted, cartId)
+  if (expected !== undefined && expected !== quote.key) {
+    return
+  }
   put(carts, cartId, quote)
 }
 
 export function forgetQuoteForCart(cartId: string): void {
+  // Nenhuma chave é vazia: o que ainda estiver em cotação é descartado.
+  put(wanted, cartId, "")
   carts.delete(cartId)
 }
 
@@ -98,4 +112,29 @@ export function chargedPrice(
   return quote.free_shipping && serviceId === quote.cheapest_service_id
     ? 0
     : service.price
+}
+
+/** O registro do frete de um serviço, ou `null` se ele não foi cotado. */
+export function freightRecord(
+  quote: FreightQuote,
+  serviceId: number
+): FreightRecord | null {
+  const charged = chargedPrice(quote, serviceId)
+  if (charged === null || !quote.result.ok) {
+    return null
+  }
+  const service = quote.result.quotes.find((q) => q.service_id === serviceId)!
+  return {
+    service_id: serviceId,
+    name: service.name,
+    carrier: service.carrier,
+    real_price: service.price,
+    charged_price: charged,
+    free_shipping: charged === 0,
+    carrier_days: service.delivery_days,
+    production_days: quote.production_days,
+    total_days: quote.production_days + service.delivery_days,
+    volumes: quote.volumes,
+    quoted_at: quote.quoted_at,
+  }
 }

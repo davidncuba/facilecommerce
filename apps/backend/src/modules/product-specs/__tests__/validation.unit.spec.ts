@@ -22,12 +22,15 @@ it("recusa números fora das regras", () => {
     { min_quantity: 0 },
     { step_quantity: 1.5 },
     { grammage_gsm: -1 },
-    { production_days: 0 },
+    { production_days: -1 },
     { assembled_length_cm: 0 },
     { assembled_width_cm: 1.234 },
   ]) {
     expect(specInputSchema.safeParse(input).success).toBe(false)
   }
+})
+it("aceita produção de 0 dias (sai na hora)", () => {
+  expect(specInputSchema.safeParse({ production_days: 0 }).success).toBe(true)
 })
 it("aceita medidas com até 2 casas", () => {
   const input = { assembled_length_cm: 10.25, assembled_width_cm: 0.07, assembled_height_cm: 3 }

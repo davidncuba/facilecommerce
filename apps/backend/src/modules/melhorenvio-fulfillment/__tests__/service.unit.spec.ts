@@ -141,8 +141,73 @@ it("não dá preço sem serviços configurados", async () => {
   ).resolves.toStrictEqual(noPrice)
 })
 
-it("repassa os dados do método de entrega e não chama o Melhor Envio no atendimento", async () => {
-  await expect(provider().validateFulfillmentData({}, { a: 1 }, {} as never)).resolves.toEqual({ a: 1 })
+const validate = (serviceId: number, cartId: string, data = {}) =>
+  provider().validateFulfillmentData({ service_id: serviceId }, data, {
+    id: cartId,
+  } as never)
+
+it("o registro do frete é montado no servidor e substitui o que veio do navegador", async () => {
+  const context = freight({ free_shipping: true })
+  await price(1, context, "cart_record")
+
+  await expect(
+    validate(1, "cart_record", {
+      freight: { real_price: 0.01, charged_price: 0.01 },
+      freight_key: "forjada",
+      outro: "x",
+    })
+  ).resolves.toStrictEqual({
+    freight_key: context.cache_key,
+    freight: {
+      service_id: 1,
+      name: "PAC",
+      carrier: "Correios",
+      real_price: 25,
+      charged_price: 0,
+      free_shipping: true,
+      carrier_days: 8,
+      production_days: 2,
+      total_days: 10,
+      volumes: context.request!.volumes,
+      quoted_at: expect.any(String),
+    },
+  })
+})
+
+it.each([
+  ["carrinho sem cotação", 1, "cart_nunca_cotado"],
+  ["serviço fora da cotação", 3, "cart_sem_servico"],
+])("recusa o método de entrega: %s", async (_case, serviceId, cartId) => {
+  await price(1, freight(), "cart_sem_servico")
+  await expect(validate(serviceId, cartId)).rejects.toThrow("Sem cotação")
+})
+
+it("uma cotação antiga que demora não passa por cima da atual", async () => {
+  let release!: () => void
+  const slow = new Promise<void>((resolve) => (release = resolve))
+  fetchSpy.mockImplementationOnce(async () => {
+    await slow
+    return answer()
+  })
+  const older = freight()
+  const newer = freight()
+  const first = price(1, older, "cart_race")
+  await price(1, newer, "cart_race")
+  release()
+  await first
+
+  expect(latestQuoteForCart("cart_race")?.key).toBe(newer.cache_key)
+})
+
+it("uma cotação em andamento não volta depois que o carrinho deixa de ser cotável", async () => {
+  const first = price(1, freight(), "cart_emptied")
+  await price(1, freight({ request: null }), "cart_emptied")
+  await first
+
+  expect(latestQuoteForCart("cart_emptied")).toBeUndefined()
+})
+
+it("não chama o Melhor Envio no atendimento", async () => {
   await expect(provider().createFulfillment({ a: 1 })).resolves.toEqual({ data: { a: 1 }, labels: [] })
   await expect(provider().cancelFulfillment()).resolves.toEqual({})
   await expect(provider().createReturnFulfillment()).resolves.toEqual({ data: {}, labels: [] })

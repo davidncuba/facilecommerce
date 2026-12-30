@@ -79,6 +79,25 @@ async function limitCepLookups(
   next()
 }
 
+// Cada cotação nova vira uma chamada ao Melhor Envio. Um balde por rota: a loja
+// calcula várias opções para montar uma tela.
+const FREIGHT_RATE_LIMIT = { limit: 30, windowSeconds: 10 * 60 }
+
+const limitFreight =
+  (bucket: string) =>
+  async (req: MedusaRequest, res: MedusaResponse, next: MedusaNextFunction) => {
+    if (
+      await hitRateLimit(`rl:${bucket}:${clientIp(req)}`, FREIGHT_RATE_LIMIT)
+    ) {
+      res.status(429).json({
+        message:
+          'Muitas consultas em pouco tempo. Tente de novo em alguns minutos.',
+      })
+      return
+    }
+    next()
+  }
+
 // A rota de sync reconcilia com a API do MP a cada chamada.
 const MERCADOPAGO_SYNC_RATE_LIMIT = { limit: 20, windowSeconds: 60 }
 
@@ -543,6 +562,16 @@ export default defineMiddlewares({
       method: ['GET'],
       matcher: '/store/cep/:cep',
       middlewares: [limitCepLookups],
+    },
+    {
+      method: ['GET'],
+      matcher: '/store/carts/:id/freight',
+      middlewares: [limitFreight('freight')],
+    },
+    {
+      method: ['POST'],
+      matcher: '/store/shipping-options/:id/calculate',
+      middlewares: [limitFreight('freight-calc')],
     },
     {
       method: ['POST'],

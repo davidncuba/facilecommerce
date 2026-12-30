@@ -7,13 +7,19 @@ import type {
   Logger,
   ValidateFulfillmentDataContext,
 } from "@medusajs/framework/types"
-import { AbstractFulfillmentProviderService } from "@medusajs/framework/utils"
+import {
+  AbstractFulfillmentProviderService,
+  MedusaError,
+} from "@medusajs/framework/utils"
 import { MelhorEnvioClient } from "../../lib/melhorenvio/client"
 import {
   chargedPrice,
   cheapestServiceId,
+  expectQuoteForCart,
   forgetQuoteForCart,
+  freightRecord,
   getOrQuote,
+  latestQuoteForCart,
   recordQuoteForCart,
 } from "../../lib/melhorenvio/quote-cache"
 import type {
@@ -73,12 +79,24 @@ class MelhorEnvioFulfillmentProviderService extends AbstractFulfillmentProviderS
     return this.services_.some(({ id }) => id === Number(data.service_id))
   }
 
+  /**
+   * O `data` do método de entrega é montado aqui, a partir da cotação do
+   * carrinho: nada do que o navegador mandou é aproveitado.
+   */
   async validateFulfillmentData(
-    _optionData: Record<string, unknown>,
-    data: Record<string, unknown>,
-    _context: ValidateFulfillmentDataContext
+    optionData: Record<string, unknown>,
+    _data: Record<string, unknown>,
+    context: ValidateFulfillmentDataContext
   ) {
-    return data
+    const quote = latestQuoteForCart((context as { id?: string }).id ?? "")
+    const freight = quote && freightRecord(quote, Number(optionData.service_id))
+    if (!freight) {
+      throw new MedusaError(
+        MedusaError.Types.NOT_ALLOWED,
+        "Sem cotação de frete para esta opção de entrega."
+      )
+    }
+    return { freight, freight_key: quote.key }
   }
 
   async canCalculate(_data: CreateShippingOptionDTO): Promise<boolean> {
@@ -99,6 +117,7 @@ class MelhorEnvioFulfillmentProviderService extends AbstractFulfillmentProviderS
       return { ...NO_PRICE }
     }
 
+    expectQuoteForCart(cartId, freight.cache_key)
     const cached = await getOrQuote(freight.cache_key, async () => {
       const result = await this.client_.calculate(request)
       return {
@@ -107,6 +126,8 @@ class MelhorEnvioFulfillmentProviderService extends AbstractFulfillmentProviderS
         production_days: freight.production_days,
         free_shipping: freight.free_shipping,
         cheapest_service_id: cheapestServiceId(result),
+        volumes: request.volumes,
+        quoted_at: new Date().toISOString(),
       }
     })
     // Regra de frete grátis e prazo de produção valem os de agora: só o que o
