@@ -146,8 +146,10 @@ describe("QuoteForm", () => {
     send()
 
     expect(await screen.findByText(message)).toBeInTheDocument()
+    // O fim da transição (botão volta de "Enviando…") pode vir num render
+    // depois da mensagem: espera em vez de exigir na hora.
     expect(
-      screen.getByRole("button", { name: "Enviar pedido" })
+      await screen.findByRole("button", { name: "Enviar pedido" })
     ).toBeInTheDocument()
   })
 
