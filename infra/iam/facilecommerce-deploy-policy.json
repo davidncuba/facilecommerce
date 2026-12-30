@@ -14,6 +14,12 @@
       "Resource": "arn:aws:ssm:us-east-1:887970540108:parameter/facilecommerce/*"
     },
     {
+      "Sid": "GravarParametros",
+      "Effect": "Allow",
+      "Action": ["ssm:PutParameter", "ssm:AddTagsToResource"],
+      "Resource": "arn:aws:ssm:us-east-1:887970540108:parameter/facilecommerce/*"
+    },
+    {
       "Sid": "AcessoAoServidor",
       "Effect": "Allow",
       "Action": ["ssm:StartSession", "ssm:SendCommand"],
@@ -30,6 +36,22 @@
         "arn:aws:ssm:us-east-1::document/AWS-RunShellScript",
         "arn:aws:ssm:us-east-1::document/AWS-StartInteractiveCommand"
       ]
+    },
+    {
+      "Sid": "EncerrarAsPropriasSessoes",
+      "Effect": "Allow",
+      "Action": ["ssm:TerminateSession", "ssm:ResumeSession"],
+      "Resource": "arn:aws:ssm:us-east-1:887970540108:session/${aws:username}-*"
+    },
+    {
+      "Sid": "ConsultasSemEscopoPorRecurso",
+      "Effect": "Allow",
+      "Action": [
+        "ec2:DescribeInstances",
+        "ssm:GetCommandInvocation",
+        "ssm:ListCommandInvocations"
+      ],
+      "Resource": "*"
     },
     {
       "Sid": "LerLogs",

@@ -85,12 +85,13 @@ describe("balde de arquivos", () => {
     })
   })
 
+  const statements = () =>
+    only("AWS::S3::BucketPolicy").Properties.PolicyDocument.Statement as any[]
+
   it("libera só a leitura de objetos ao público", () => {
-    const statements = only("AWS::S3::BucketPolicy").Properties.PolicyDocument
-      .Statement
-    expect(statements).toHaveLength(1)
-    const [statement] = statements
-    expect(statement.Effect).toBe("Allow")
+    const allowed = statements().filter((s) => s.Effect === "Allow")
+    expect(allowed).toHaveLength(1)
+    const [statement] = allowed
     expect(statement.Principal).toEqual({ AWS: "*" })
     expect(list(statement.Action)).toEqual(["s3:GetObject"])
     expect(list(statement.Resource).map(render)).toEqual([
@@ -98,14 +99,39 @@ describe("balde de arquivos", () => {
     ])
   })
 
-  it("aceita GET da loja e do admin", () => {
-    const rules = bucket().Properties.CorsConfiguration.CorsRules
-    expect(rules).toHaveLength(1)
-    expect(rules[0].AllowedMethods).toEqual(["GET"])
-    expect(rules[0].AllowedOrigins).toEqual([
-      "https://homolog.yespack.com.br",
-      "https://admin.yespack.com.br",
+  // As exportações do admin têm dados pessoais e saem por URL assinada.
+  it("nega a leitura das exportações a quem é de fora da conta", () => {
+    const denied = statements().filter((s) => s.Effect === "Deny")
+    expect(denied).toHaveLength(1)
+    const [statement] = denied
+    expect(statement.Principal).toEqual({ AWS: "*" })
+    expect(list(statement.Action)).toEqual(["s3:GetObject"])
+    expect(list(statement.Resource).map(render)).toEqual([
+      `arn:aws:s3:::${BUCKET}/*-exports-*`,
     ])
+    expect(statement.Condition).toEqual({
+      StringNotEquals: { "aws:PrincipalAccount": ACCOUNT },
+    })
+  })
+
+  // O ciclo de vida só filtra por prefixo, tag ou tamanho: nenhum separa as
+  // exportações das fotos, e um filtro errado apagaria fotos sem volta.
+  it("não apaga objetos por ciclo de vida", () => {
+    expect(bucket().Properties.LifecycleConfiguration).toBeUndefined()
+  })
+
+  it("aceita GET da loja e do admin, e PUT só do admin", () => {
+    const rules = bucket().Properties.CorsConfiguration.CorsRules
+    expect(
+      rules.map((rule: any) => [rule.AllowedMethods, rule.AllowedOrigins])
+    ).toEqual([
+      [
+        ["GET"],
+        ["https://homolog.yespack.com.br", "https://admin.yespack.com.br"],
+      ],
+      [["PUT"], ["https://admin.yespack.com.br"]],
+    ])
+    expect(rules[1].AllowedHeaders).toEqual(["*"])
   })
 })
 
@@ -205,12 +231,43 @@ describe("política do usuário de deploy", () => {
     }
   )
 
+  it.each(["ssm:PutParameter", "ssm:AddTagsToResource"])(
+    "%s só nos parâmetros do projeto",
+    (action) => {
+      expect(granting(action).flatMap((s) => s.resources)).toEqual([
+        `arn:aws:ssm:${REGION}:${ACCOUNT}:parameter/facilecommerce/*`,
+      ])
+    }
+  )
+
+  it.each(["ssm:TerminateSession", "ssm:ResumeSession"])(
+    "%s só nas próprias sessões",
+    (action) => {
+      expect(granting(action).flatMap((s) => s.resources)).toEqual([
+        `arn:aws:ssm:${REGION}:${ACCOUNT}:session/\${aws:username}-*`,
+      ])
+    }
+  )
+
+  // Ações que a AWS não deixa restringir a um recurso.
+  const unscoped = [
+    "ec2:DescribeInstances",
+    "ssm:GetCommandInvocation",
+    "ssm:ListCommandInvocations",
+  ]
+
+  it.each(unscoped)("permite %s", (action) => {
+    expect(granting(action).flatMap((s) => s.resources)).toEqual(["*"])
+  })
+
   it("não tem curinga total", () => {
     for (const statement of statements) {
       expect(statement.effect).toBe("Allow")
       expect(statement.actions).not.toContain("*")
       expect(statement.actions).not.toContain("*:*")
-      expect(statement.resources).not.toContain("*")
+      if (statement.resources.includes("*")) {
+        expect(unscoped).toEqual(expect.arrayContaining(statement.actions))
+      }
     }
     expect(JSON.stringify(policy)).not.toContain("*:*")
   })

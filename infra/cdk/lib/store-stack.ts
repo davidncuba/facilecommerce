@@ -38,6 +38,12 @@ export class StoreStack extends Stack {
           ],
           allowedHeaders: ["*"],
         },
+        // A importação de CSV do admin envia direto ao balde, com URL assinada.
+        {
+          allowedMethods: [s3.HttpMethods.PUT],
+          allowedOrigins: [`https://admin.${slug}.com.br`],
+          allowedHeaders: ["*"],
+        },
       ],
       removalPolicy: RemovalPolicy.RETAIN,
     })
@@ -46,6 +52,20 @@ export class StoreStack extends Stack {
         actions: ["s3:GetObject"],
         principals: [new iam.AnyPrincipal()],
         resources: [bucket.arnForObjects("*")],
+      })
+    )
+
+    // As exportações do admin (<ts>-order-exports-<id>.csv e afins) têm dados
+    // pessoais. Só a conta as lê, e a URL assinada do admin continua valendo.
+    bucket.addToResourcePolicy(
+      new iam.PolicyStatement({
+        effect: iam.Effect.DENY,
+        actions: ["s3:GetObject"],
+        principals: [new iam.AnyPrincipal()],
+        resources: [bucket.arnForObjects("*-exports-*")],
+        conditions: {
+          StringNotEquals: { "aws:PrincipalAccount": this.account },
+        },
       })
     )
 
