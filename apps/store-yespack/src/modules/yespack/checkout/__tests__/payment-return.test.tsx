@@ -1,9 +1,11 @@
 import { act, render, screen } from "@testing-library/react"
+import { CART_UPDATED_EVENT } from "@lib/util/cart-events"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const syncPaymentAction = vi.fn()
 const replace = vi.fn()
 const router = { replace }
+const cartUpdated = vi.fn()
 
 vi.mock("../actions", () => ({
   syncPaymentAction: () => syncPaymentAction(),
@@ -46,10 +48,13 @@ beforeEach(() => {
   vi.useFakeTimers()
   syncPaymentAction.mockReset()
   replace.mockReset()
+  cartUpdated.mockReset()
+  window.addEventListener(CART_UPDATED_EVENT, cartUpdated)
   syncPaymentAction.mockResolvedValue({ state: "waiting" })
 })
 
 afterEach(() => {
+  window.removeEventListener(CART_UPDATED_EVENT, cartUpdated)
   vi.useRealTimers()
 })
 
@@ -115,6 +120,9 @@ describe("PaymentReturn", () => {
       await advance(10_000)
 
       expect(replace).toHaveBeenCalledWith("/pedido/order_1/confirmado")
+      // O cabeçalho continua montado: sem o aviso, o contador mostra o
+      // carrinho que acabou de virar pedido.
+      expect(cartUpdated).toHaveBeenCalledTimes(1)
       const calls = syncPaymentAction.mock.calls.length
       await advance(60_000)
       expect(syncPaymentAction).toHaveBeenCalledTimes(calls)

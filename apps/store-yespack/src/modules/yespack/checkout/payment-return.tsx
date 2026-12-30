@@ -6,6 +6,8 @@ import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useEffect, useState } from "react"
 
+import { notifyCartUpdated } from "@lib/util/cart-events"
+
 import { syncPaymentAction } from "./actions"
 import {
   AGUARDANDO_TEXTO,
@@ -73,6 +75,9 @@ export default function PaymentReturn({
 
       if (sync?.state === "placed") {
         stop()
+        // O carrinho virou pedido e o cookie dele saiu: o contador do
+        // cabeçalho (que não remonta na navegação) precisa recarregar.
+        notifyCartUpdated()
         router.replace(
           `/pedido/${encodeURIComponent(sync.order_id)}/confirmado`
         )
