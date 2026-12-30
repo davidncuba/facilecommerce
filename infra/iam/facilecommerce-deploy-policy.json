@@ -1,0 +1,41 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "PapeisDoBootstrapDoCdk",
+      "Effect": "Allow",
+      "Action": "sts:AssumeRole",
+      "Resource": "arn:aws:iam::887970540108:role/cdk-hnb659fds-*"
+    },
+    {
+      "Sid": "LerParametros",
+      "Effect": "Allow",
+      "Action": "ssm:GetParameter",
+      "Resource": "arn:aws:ssm:us-east-1:887970540108:parameter/facilecommerce/*"
+    },
+    {
+      "Sid": "AcessoAoServidor",
+      "Effect": "Allow",
+      "Action": ["ssm:StartSession", "ssm:SendCommand"],
+      "Resource": "arn:aws:ec2:us-east-1:887970540108:instance/*",
+      "Condition": {
+        "StringEquals": { "ssm:resourceTag/facilecommerce:role": "app" }
+      }
+    },
+    {
+      "Sid": "DocumentosDoSsm",
+      "Effect": "Allow",
+      "Action": ["ssm:StartSession", "ssm:SendCommand"],
+      "Resource": [
+        "arn:aws:ssm:us-east-1::document/AWS-RunShellScript",
+        "arn:aws:ssm:us-east-1::document/AWS-StartInteractiveCommand"
+      ]
+    },
+    {
+      "Sid": "LerLogs",
+      "Effect": "Allow",
+      "Action": ["logs:FilterLogEvents", "logs:GetLogEvents"],
+      "Resource": "arn:aws:logs:us-east-1:887970540108:log-group:/facilecommerce/*"
+    }
+  ]
+}
