@@ -668,6 +668,14 @@ medusaIntegrationTestRunner({
         mp_order_id: mpOrderId,
         at: expect.any(String),
       })
+
+      // `metadata: null` apagaria o metadata inteiro, bloqueio incluído.
+      const wipe = await post(`/store/carts/${cartId}`, { metadata: null })
+      expect(wipe.status).toBe(200)
+      expect((await cartRecord(cartId)).metadata.payment_received).toEqual({
+        mp_order_id: mpOrderId,
+        at: expect.any(String),
+      })
       expect((await startSession(collectionId)).status).toBe(409)
     })
 

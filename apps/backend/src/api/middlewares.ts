@@ -211,10 +211,13 @@ function stripReservedCartMetadata(
   next: MedusaNextFunction
 ) {
   // A ordem em relação à validação do core não é garantida: tira dos dois.
-  stripReservedMetadata((req.body as { metadata?: unknown } | undefined)?.metadata)
-  stripReservedMetadata(
-    (req.validatedBody as { metadata?: unknown } | undefined)?.metadata
-  )
+  for (const body of [req.body, req.validatedBody] as
+    | ({ metadata?: unknown } | undefined)[]) {
+    if (!body) continue
+    // `metadata: null` apagaria o metadata inteiro, chaves do servidor incluídas.
+    if (body.metadata === null) delete body.metadata
+    else stripReservedMetadata(body.metadata)
+  }
   next()
 }
 
