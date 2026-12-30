@@ -130,6 +130,8 @@ Legenda: 🛑 = ponto que exige aprovação/insumo do responsável antes de segu
 
 **Partes (decisão do responsável, 2026-12-29):** 3a checkout de visitante e telas, sem serviço externo; 3b Mercado Pago; 3c Melhor Envio; 3d e-mails no SES.
 
+**3e — Checkout Transparente do Mercado Pago (decisão do responsável, 2026-12-30):** pagamento com cartão e PIX dentro da loja (Bricks), no lugar do redirecionamento do Checkout Pro da 3b. Reaproveita o provider, o webhook, o estorno e as marcas da 3b. Vem depois da 3c e antes do lançamento; a loja lança com o pagamento dentro do site.
+
 **Ordem (decisão do responsável, 2026-12-29):** a Fase 5 (homologação na AWS e na Vercel) vem logo depois da 3b, antes da 3c e da 3d. Na 3b, o webhook do Mercado Pago chega por um túnel temporário (`cloudflared`, só durante os testes). Spec da 3b: [`2026-12-29-fase-3b-mercadopago-design.md`](../specs/2026-12-29-fase-3b-mercadopago-design.md).
 
 **Feito:** parte 3a (checkout de visitante em `/checkout` com CPF ou CNPJ, endereço com CEP, entrega e pagamento de teste, pedido confirmado, contrato `docs/contratos/pedido-comprador.md`, telas do starter removidas). Ver `2026-12-29-fase-3a-checkout.md`.
@@ -255,7 +257,7 @@ Legenda: 🛑 = ponto que exige aprovação/insumo do responsável antes de segu
 - RDS: incluir o certificado da CA da AWS e usar `sslmode=verify-full` no `DATABASE_URL` e no `psql` do deploy (hoje cifra sem conferir o servidor).
 - Criar um usuário de banco só da loja: o backend usa o usuário mestre do RDS.
 - Remover a liberação `DEMO_SEED_ALLOW_PRODUCTION`.
-- Zerar o banco (tirar os dados de demonstração e de teste).
+- Zerar o banco (tirar os dados de demonstração e de teste: produtos `[FICTÍCIO]`, pedidos e pagamentos do aceite da 5a; combinado com o responsável em 2026-12-30).
 - Apagar do S3 as exportações CSV antigas, que têm dados pessoais. Não há regra de expiração (o S3 não filtra pelo meio do nome): precisa de uma rotina no backend.
 - O M7 da 3b (Orders mortas no job de reconciliação), acima em "Antes da produção".
 
