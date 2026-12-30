@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import {
   CfnOutput,
+  CfnResource,
   Duration,
   RemovalPolicy,
   Size,
@@ -48,7 +49,7 @@ export class SharedStack extends Stack {
   }
 
   constructor(scope: Construct, id: string, props: StackProps) {
-    super(scope, id, props)
+    super(scope, id, { ...props, tags: { project: "facilecommerce" } })
     Tags.of(this).add("project", "facilecommerce")
     Validations.of(this).acknowledge({
       id: "CloudFormation-Validate::W3010",
@@ -69,6 +70,8 @@ export class SharedStack extends Stack {
         },
       ],
     })
+
+    this.tagDefaultSecurityGroupHandler()
 
     // Só a Cloudflare chega ao servidor. Sem porta 22: o acesso é pelo SSM.
     this.appSecurityGroup = new ec2.SecurityGroup(this, "AppSecurityGroup", {
@@ -111,6 +114,21 @@ export class SharedStack extends Stack {
 
     this.createGithubDeployRole()
     this.alarmTopic = this.createAlarms()
+  }
+
+  // A Lambda que o CDK usa para fechar o security group padrão da VPC não
+  // recebe as tags do Tags.of.
+  private tagDefaultSecurityGroupHandler() {
+    const provider = this.node.findChild(
+      "Custom::VpcRestrictDefaultSGCustomResourceProvider"
+    )
+    for (const child of provider.node.findAll()) {
+      if (child instanceof CfnResource) {
+        child.addPropertyOverride("Tags", [
+          { Key: "project", Value: "facilecommerce" },
+        ])
+      }
+    }
   }
 
   private createDatabase() {
@@ -157,10 +175,37 @@ export class SharedStack extends Stack {
         ),
       ],
     })
+    // O servidor lê a configuração da loja e os segredos da borda, e mais
+    // nada: o token da Cloudflare fica fora do alcance dele.
+    const store = [
+      this.arn("ssm", "parameter/facilecommerce/yespack"),
+      this.arn("ssm", "parameter/facilecommerce/yespack/*"),
+    ]
+    const edge = this.arn("ssm", "parameter/facilecommerce/edge/*")
     role.addToPrincipalPolicy(
       new iam.PolicyStatement({
-        actions: ["ssm:GetParametersByPath", "ssm:GetParameter"],
-        resources: [this.arn("ssm", "parameter/facilecommerce/*")],
+        actions: ["ssm:GetParametersByPath"],
+        resources: store,
+      })
+    )
+    role.addToPrincipalPolicy(
+      new iam.PolicyStatement({
+        actions: ["ssm:GetParameter", "ssm:GetParameters"],
+        resources: [store[1], edge],
+      })
+    )
+    // A AmazonSSMManagedInstanceCore dá GetParameter em "*", e só um Deny
+    // explícito prevalece sobre ela.
+    role.addToPrincipalPolicy(
+      new iam.PolicyStatement({
+        effect: iam.Effect.DENY,
+        actions: [
+          "ssm:GetParameter",
+          "ssm:GetParameters",
+          "ssm:GetParameterHistory",
+          "ssm:GetParametersByPath",
+        ],
+        notResources: [...store, edge],
       })
     )
     role.addToPrincipalPolicy(
@@ -273,8 +318,7 @@ UNIT`,
 Description=Confere o backend a cada minuto
 
 [Timer]
-OnBootSec=1min
-OnUnitActiveSec=1min
+OnCalendar=minutely
 AccuracySec=5s
 
 [Install]

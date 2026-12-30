@@ -2,13 +2,14 @@ import { App } from "aws-cdk-lib"
 import { Match, Template } from "aws-cdk-lib/assertions"
 import { describe, expect, it } from "vitest"
 
+import cdkJson from "../cdk.json"
 import { CLOUDFLARE_IPV4, CLOUDFLARE_IPV6 } from "../lib/cloudflare-ips"
 import { SharedStack } from "../lib/shared-stack"
 
 const ACCOUNT = "887970540108"
 const REGION = "us-east-1"
 
-const stack = new SharedStack(new App(), "FacileShared", {
+const stack = new SharedStack(new App({ context: cdkJson.context }), "FacileShared", {
   env: { account: ACCOUNT, region: REGION },
 })
 const template = Template.fromStack(stack)
@@ -55,20 +56,24 @@ const statementsOf = (roleName: string) => {
     )
     .flatMap(([, policy]) => policy.Properties.PolicyDocument.Statement)
     .map((statement: any) => ({
-      actions: list<string>(statement.Action),
-      resources: list<any>(statement.Resource).map(render),
+      effect: statement.Effect as string,
+      // O CDK reordena ações e recursos (minimizePolicies).
+      actions: list<string>(statement.Action).sort(),
+      resources: list<any>(statement.Resource ?? []).map(render).sort(),
+      notResources: list<any>(statement.NotResource ?? []).map(render).sort(),
       condition: statement.Condition,
     }))
 }
 
 const resourcesFor = (roleName: string, action: string) =>
   statementsOf(roleName)
+    .filter((statement) => statement.effect === "Allow")
     .filter((statement) => statement.actions.includes(action))
     .flatMap((statement) => statement.resources)
 
 describe("rede", () => {
   it("o synth não precisa consultar a AWS", () => {
-    const app = new App()
+    const app = new App({ context: cdkJson.context })
     new SharedStack(app, "FacileShared", {
       env: { account: ACCOUNT, region: REGION },
     })
@@ -192,7 +197,7 @@ describe("instância", () => {
       "sha256sum -c",
       "/opt/facilecommerce/bin/facile-deploy",
       "flock -n",
-      "OnUnitActiveSec=1min",
+      "OnCalendar=minutely",
       "/opt/facilecommerce/current/health-metric.sh",
       "systemctl enable --now facile-health.timer",
     ]) {
@@ -225,12 +230,43 @@ describe("papel da instância", () => {
     })
   })
 
-  it("lê só os parâmetros do projeto", () => {
-    for (const action of ["ssm:GetParametersByPath", "ssm:GetParameter"]) {
+  const parameter = (name: string) =>
+    `arn:aws:ssm:${REGION}:${ACCOUNT}:parameter/facilecommerce/${name}`
+
+  it("permite ler só a configuração da loja e os segredos da borda", () => {
+    expect(resourcesFor(role, "ssm:GetParametersByPath")).toEqual([
+      parameter("yespack"),
+      parameter("yespack/*"),
+    ])
+    for (const action of ["ssm:GetParameter", "ssm:GetParameters"]) {
       expect(resourcesFor(role, action)).toEqual([
-        `arn:aws:ssm:${REGION}:${ACCOUNT}:parameter/facilecommerce/*`,
+        parameter("edge/*"),
+        parameter("yespack/*"),
       ])
     }
+  })
+
+  // A AmazonSSMManagedInstanceCore dá GetParameter em "*": só o Deny segura.
+  it("nega os demais parâmetros, mesmo com a política gerenciada", () => {
+    const deny = statementsOf(role).filter((item) => item.effect === "Deny")
+    expect(deny).toEqual([
+      {
+        effect: "Deny",
+        actions: [
+          "ssm:GetParameter",
+          "ssm:GetParameterHistory",
+          "ssm:GetParameters",
+          "ssm:GetParametersByPath",
+        ],
+        resources: [],
+        notResources: [
+          parameter("edge/*"),
+          parameter("yespack"),
+          parameter("yespack/*"),
+        ],
+        condition: undefined,
+      },
+    ])
   })
 
   it("lê só o segredo do RDS", () => {
@@ -398,7 +434,7 @@ describe("papel do GitHub", () => {
     const statements = statementsOf(role).filter((item) =>
       item.actions.includes("ssm:SendCommand")
     )
-    expect(statements).toEqual([
+    expect(statements).toMatchObject([
       {
         actions: ["ssm:SendCommand"],
         resources: [`arn:aws:ssm:${REGION}::document/AWS-RunShellScript`],
@@ -474,6 +510,7 @@ describe("alarmes", () => {
 describe("tags", () => {
   // Tipos da stack sem a propriedade Tags no CloudFormation.
   const untaggable = [
+    "Custom::VpcRestrictDefaultSG",
     "AWS::EC2::Route",
     "AWS::EC2::SecurityGroupIngress",
     "AWS::EC2::SubnetRouteTableAssociation",
@@ -496,5 +533,16 @@ describe("tags", () => {
       )
       .map((resource) => resource.Type)
     expect(missing).toEqual([])
+  })
+
+  // O que o CloudFormation cria por conta própria herda as tags da stack.
+  it("marca também a stack", () => {
+    const app = new App({ context: cdkJson.context })
+    new SharedStack(app, "FacileShared", {
+      env: { account: ACCOUNT, region: REGION },
+    })
+    expect(app.synth().getStackByName("FacileShared").tags).toEqual({
+      project: "facilecommerce",
+    })
   })
 })
