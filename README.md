@@ -29,7 +29,7 @@ Sobe o PostgreSQL em `127.0.0.1:5432` (usuário `fc`, senha `fc_dev_password`, b
 cp stores/yespack/.env.example apps/backend/.env
 ```
 
-Os valores de exemplo funcionam localmente. Para usar outro banco, crie-o e troque `DATABASE_URL` nesse arquivo:
+Os valores de exemplo funcionam localmente. `NODE_ENV` é obrigatória (o exemplo traz `development`): `medusa exec` (usado pelos seeds) e `medusa user` não a definem sozinhos, então um `.env` antigo sem ela precisa ganhar `NODE_ENV=development`. Para usar outro banco, crie-o e troque `DATABASE_URL` nesse arquivo:
 
 ```bash
 docker compose -f infra/docker/compose.dev.yml exec postgres createdb -U fc outro_banco
@@ -216,7 +216,7 @@ O procedimento automatizado é da Fase 5. Hoje, à mão:
 
 ## Produção
 
-O deploy é da Fase 5. Já vale: defina `NODE_ENV=production` (sem isso o backend roda em modo de desenvolvimento e não valida os segredos). Em produção ele recusa `REDIS_URL` ausente, CORS com `*` e segredos curtos (menos de 32 caracteres) ou de exemplo.
+O deploy é da Fase 5. Já vale: defina `NODE_ENV=production` (a variável é obrigatória; só em produção os segredos são validados). Em produção o backend recusa `REDIS_URL` ausente; CORS com `*` ou em forma de regex; `JWT_SECRET`, `COOKIE_SECRET` e `STORE_SERVER_SECRET` ausentes, curtos (menos de 32 caracteres) ou de exemplo; `STORE_PUBLIC_URL` sem https; `MERCADOPAGO_API_URL` diferente da API oficial; e `S3_FILE_BUCKET`, `S3_FILE_URL` ou `S3_REGION` ausentes.
 
 ## Problemas comuns
 
