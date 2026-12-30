@@ -11,7 +11,7 @@ export const PERMISSIONS = {
   config: "Zona > Config Rules: Edit",
   transform: "Zona > Transform Rules: Edit",
   apps: "Conta > Access: Apps and Policies: Edit",
-  idps: "Conta > Access: Organizations, Identity Providers, and Groups: Edit",
+  idps: "Conta > Access: Identity Providers: Edit",
 }
 
 export class CloudflareError extends Error {

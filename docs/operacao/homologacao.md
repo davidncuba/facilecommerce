@@ -18,12 +18,12 @@ Conta AWS `887970540108` (`facilecommerce`), região `us-east-1`. **Nunca** use 
 - Os comandos partem da raiz do repositório. Em cada terminal novo:
 
 ```bash
-export AWS_PROFILE=facilecommerce AWS_REGION=us-east-1
+export AWS_PROFILE=facilecommerce AWS_REGION=us-east-1 AWS_PAGER=""
 aws sts get-caller-identity --query Account --output text   # tem que dar 887970540108
 pnpm install
 ```
 
-**Segredos:** nunca cole um segredo no chat, num arquivo ou dentro da linha de comando. Os comandos abaixo usam `read -rs` (o que você digita não aparece) e passam o valor pela entrada padrão.
+**Segredos:** nunca cole um segredo no chat, num arquivo ou dentro da linha de comando. Os comandos abaixo rodam dentro do `bash` (no zsh o `read -rs` colado no terminal já gravou valor vazio), usam `read -rsp` (o que você digita não aparece), recusam valor vazio e passam o valor pela entrada padrão. Um parâmetro novo leva a tag do projeto; para **regravar** um que já existe, troque `--tags Key=project,Value=facilecommerce` por `--overwrite` (a AWS não aceita os dois juntos). Sem `--no-cli-pager` (ou `AWS_PAGER=""`), o CLI abre o paginador e o terminal mostra o comando como `suspended`; a gravação já aconteceu.
 
 ## Primeira criação, nesta ordem
 
@@ -37,11 +37,11 @@ Cada passo que cria ou muda um recurso real é anunciado antes de rodar.
 
 ### 2. E-mails e segredos gerados
 
-E-mail que recebe os alarmes e e-mails que podem entrar pelo Access (separados por vírgula). **Cole e rode um comando por vez**: cada linha espera o valor ser colado, seguido de Enter. Se colar as duas juntas, a segunda pode ser lida como o valor da primeira.
+E-mail que recebe os alarmes e e-mails que podem entrar pelo Access (separados por vírgula, sem espaços; qualquer domínio). Não são segredos, então o valor aparece enquanto você digita. **Um comando por vez.**
 
 ```bash
-read -rs V && printf '%s' "$V" | aws ssm put-parameter --profile facilecommerce --name /facilecommerce/config/alarm-email --type String --value file:///dev/stdin --overwrite; unset V
-read -rs V && printf '%s' "$V" | aws ssm put-parameter --profile facilecommerce --name /facilecommerce/config/access-emails --type String --value file:///dev/stdin --overwrite; unset V
+printf 'E-mail dos alarmes: '; read -r V; [ -n "$V" ] && aws ssm put-parameter --profile facilecommerce --no-cli-pager --name /facilecommerce/config/alarm-email --type String --value "$V" --overwrite; unset V
+printf 'E-mails do Access: '; read -r V; [ -n "$V" ] && aws ssm put-parameter --profile facilecommerce --no-cli-pager --name /facilecommerce/config/access-emails --type String --value "$V" --overwrite; unset V
 ```
 
 Depois, os segredos gerados (`JWT_SECRET`, `COOKIE_SECRET`, `STORE_SERVER_SECRET` e o segredo de origem). O script não sobrescreve o que já existe:
@@ -79,24 +79,23 @@ docker compose version            # 2.30 ou mais novo
 
 ### 4. Cloudflare
 
-1. Ative o **Zero Trust** na conta Cloudflare (plano gratuito), se ainda não estiver.
-2. Em **My Profile > API Tokens > Create Token > Create Custom Token**, dê estas permissões:
+1. Ative o **Zero Trust** na conta Cloudflare (plano Free), se ainda não estiver. Sem ele a API responde `access.api.error.not_enabled` e o script acusa falta de permissão do Access.
+2. Em **My Profile > API Tokens > Create Token > Create Custom Token**, crie **dois blocos** (policies): um **Zone policy** só para a zona `yespack.com.br` e um **Account policy** só para a sua conta. Antes de criar, confira na aba **JSON Payload** que há duas entradas em `policies` e que a segunda tem em `resources` `com.cloudflare.api.account.<id>` (sem `zone`). As permissões do Access no bloco de zona **não** servem: o script usa as rotas de conta.
 
    | Escopo | Permissão |
    |---|---|
-   | Zona | Zone: Read |
    | Zona | DNS: Edit |
    | Zona | SSL and Certificates: Edit |
    | Zona | Config Rules: Edit |
    | Zona | Transform Rules: Edit |
    | Conta | Access: Apps and Policies: Edit |
-   | Conta | Access: Organizations, Identity Providers, and Groups: Edit |
+   | Conta | Access: Identity Providers: Edit (antes chamada Access: Organizations, Identity Providers, and Groups) |
 
-   Em **Zone Resources**, só a zona `yespack.com.br`. Em **Account Resources**, só a sua conta.
-3. Grave o token (rode a linha, cole o valor e aperte Enter):
+   Sem validade (o token só é usado quando o script roda) e sem Analytics/Logs.
+3. Grave o token (rode a linha, cole o valor e aperte Enter; deve aparecer `1`):
 
 ```bash
-read -rs V && printf '%s' "$V" | aws ssm put-parameter --profile facilecommerce --name /facilecommerce/cloudflare/api-token --type SecureString --value file:///dev/stdin --overwrite; unset V
+bash -c 'read -rsp "Token da Cloudflare: " V; echo; [ -n "$V" ] || { echo "vazio, nada gravado"; exit 1; }; printf "%s" "$V" | aws ssm put-parameter --profile facilecommerce --no-cli-pager --name /facilecommerce/cloudflare/api-token --type SecureString --value file:///dev/stdin --tags Key=project,Value=facilecommerce --query Version --output text'
 ```
 
 4. Simule. Nada é alterado. **Leia a lista inteira:** um aplicativo do Access que já exista com o mesmo domínio aparece como `substituir o aplicativo existente <nome>`. Além do admin e da loja, o script cria o `facilecommerce-homolog-acme`, que libera sem login (bypass) só `homolog.yespack.com.br/.well-known/acme-challenge`: sem ele, a Vercel não renova o certificado e a loja passa a responder `526`.
@@ -124,8 +123,8 @@ O segredo do webhook só existe depois de cadastrar o webhook. Então, no painel
 Grave o token do vendedor de teste (`APP_USR-...`) e o segredo do webhook, **um comando por vez** (cole a linha, rode, cole o valor e aperte Enter; só então passe à próxima):
 
 ```bash
-read -rs V && printf '%s' "$V" | aws ssm put-parameter --profile facilecommerce --name /facilecommerce/yespack/MERCADOPAGO_ACCESS_TOKEN --type SecureString --value file:///dev/stdin --overwrite; unset V
-read -rs V && printf '%s' "$V" | aws ssm put-parameter --profile facilecommerce --name /facilecommerce/yespack/MERCADOPAGO_WEBHOOK_SECRET --type SecureString --value file:///dev/stdin --overwrite; unset V
+bash -c 'read -rsp "Access token MP: " V; echo; [ -n "$V" ] || { echo "vazio, nada gravado"; exit 1; }; printf "%s" "$V" | aws ssm put-parameter --profile facilecommerce --no-cli-pager --name /facilecommerce/yespack/MERCADOPAGO_ACCESS_TOKEN --type SecureString --value file:///dev/stdin --tags Key=project,Value=facilecommerce --query Version --output text'
+bash -c 'read -rsp "Segredo do webhook MP: " V; echo; [ -n "$V" ] || { echo "vazio, nada gravado"; exit 1; }; printf "%s" "$V" | aws ssm put-parameter --profile facilecommerce --no-cli-pager --name /facilecommerce/yespack/MERCADOPAGO_WEBHOOK_SECRET --type SecureString --value file:///dev/stdin --tags Key=project,Value=facilecommerce --query Version --output text'
 ```
 
 Marque os parâmetros gravados à mão com a tag do projeto:
@@ -136,13 +135,13 @@ for N in config/alarm-email config/access-emails cloudflare/api-token yespack/ME
 done
 ```
 
-Ligue o deploy no GitHub:
+Ligue o deploy no GitHub (sem o `gh`: Settings > Secrets and variables > Actions > Variables > New repository variable, `DEPLOY_ENABLED` = `true`):
 
 ```bash
 gh variable set DEPLOY_ENABLED --body true --repo davidncuba/facilecommerce
 ```
 
-No primeiro deploy a imagem ainda não está no ECR, então o `workflow_dispatch` falha. Rode de novo todos os jobs do último CI do `main` (ou faça um push):
+No primeiro deploy a imagem ainda não está no ECR, então o `workflow_dispatch` falha. Rode de novo todos os jobs do último CI do `main` (sem o `gh`: Actions > CI > a execução > Re-run all jobs) ou faça um push:
 
 ```bash
 gh run list --workflow ci.yml --branch main --limit 1
@@ -284,7 +283,7 @@ Depois de mudar um segredo ou parâmetro no SSM, é preciso um deploy (o mesmo c
 2. Se for o segredo de origem, rode o `apply` da Cloudflare (passo 4).
 3. Atualize a variável na Vercel (Production e Preview) e **faça um novo deploy na Vercel**: mudar a variável não altera o que já está no ar.
 
-**A loja falha entre o primeiro e o último passo** (o servidor já espera o valor novo e a Vercel ainda manda o antigo). Faça a troca fora do horário de uso.
+**A loja falha entre o primeiro e o último passo** (o servidor já espera o valor novo e a Vercel ainda manda o antigo). No segredo de origem, `api` e `admin` também falham entre os passos 1 e 2, **inclusive os webhooks do Mercado Pago** (o Caddy espera o valor novo e a Cloudflare ainda manda o antigo; o Mercado Pago reenvia depois). Faça a troca fora do horário de uso.
 
 ### Logs
 
