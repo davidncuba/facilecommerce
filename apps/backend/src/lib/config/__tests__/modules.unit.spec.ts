@@ -80,6 +80,8 @@ it("com S3, registra o módulo de arquivos com a credencial da instância", () =
             file_url: "https://arquivos.loja.com.br",
             region: "us-east-1",
             authentication_method: "s3-iam-role",
+            // O balde não aceita ACL (BucketOwnerEnforced).
+            acl: false,
           },
         },
       ],

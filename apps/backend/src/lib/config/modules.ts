@@ -76,6 +76,9 @@ const fileModules = ({ files }: AppEnv): ModuleConfig[] => {
               file_url: fileUrl,
               region,
               authentication_method: "s3-iam-role",
+              // O balde usa BucketOwnerEnforced, que recusa envio com ACL. A
+              // leitura pública vem da política do balde.
+              acl: false,
             },
           },
         ],
