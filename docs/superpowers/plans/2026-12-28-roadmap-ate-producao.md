@@ -207,12 +207,13 @@ Legenda: 🛑 = ponto que exige aprovação/insumo do responsável antes de segu
 ## Fase 5 — Infra AWS, deploy e procedimento "nova loja"
 
 **Entrega:**
-- `infra/cdk/` (AWS CDK TypeScript), conta AWS do FacilWork, `us-east-1`, tag `project=facilecommerce`, IAM próprio (sem usar `facilwork-erp-backend-user`): VPC/SG, EC2 t4g.small, RDS Postgres db.t4g.micro (20 GB gp3, backups), S3, SES, SSM Parameter Store, alarmes CloudWatch.
+- `infra/cdk/` (AWS CDK TypeScript), conta AWS própria do e-commerce (`facilecommerce`, no AWS Organizations; decisão de 2026-12-30, separada do FacilWork), `us-east-1`, tag `project=facilecommerce`, IAM próprio (sem usar `facilwork-erp-backend-user`): VPC/SG, EC2 t4g.small, RDS Postgres db.t4g.micro (20 GB gp3, backups), S3, SES, SSM Parameter Store, alarmes CloudWatch.
 - Imagem Docker arm64 do backend; compose de produção (proxy HTTPS, Redis, um serviço Medusa por loja); deploy via GitHub Actions com migrations por loja e rollback documentado.
 - `infra/scripts/new-store` + `docs/stores.md`; validação criando loja de teste numa **EC2 temporária** destruída depois.
 - DNS na Cloudflare; **Cloudflare Access** no subdomínio do admin; Store API e webhooks fora do Access.
 - Sentry (backend + loja), logs estruturados sem dados pessoais.
 - `docs/runbook.md`: deploy, rollback, restauração de backup, rotação de segredos.
+**Dividida (2026-12-30):** 5a (homologação: AWS, deploy, Cloudflare e Vercel), spec `docs/superpowers/specs/2026-12-30-fase-5a-homologacao-design.md`. 5b antes do lançamento: "nova loja", Sentry e logs, restauração de backup, runbook.
 **Aceite:** loja de teste criada só com script + doc, sem tocar no código; backup do RDS restaurado com sucesso.
 **Herdado da Fase 1 (obrigatório):**
 - `STORE_PROFILE_PATH` absoluto e o perfil montado ou copiado na imagem (o servidor do build roda de `.medusa/server`; `stores/` não é copiado).
