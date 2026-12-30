@@ -5,7 +5,7 @@ import { reconcileMercadoPagoOrder } from "../../src/lib/mercadopago/reconcile"
 import { MERCADOPAGO_PROVIDER_ID } from "../../src/modules/mercadopago-payment"
 import { PAYMENT_INCIDENTS_MODULE } from "../../src/modules/payment-incidents"
 import type PaymentIncidentsModuleService from "../../src/modules/payment-incidents/service"
-import reconcileMercadoPagoJob from "../../src/jobs/reconcile-mercadopago"
+import { runReconcileMercadoPago as reconcileMercadoPagoJob } from "../../src/jobs/reconcile-mercadopago"
 import { loadStoreProfile } from "../../src/lib/store-profile"
 import { FakeMercadoPago, signedWebhookHeaders } from "../helpers/fake-mercadopago"
 import { setupWholesaleFixture } from "../helpers/wholesale"
@@ -612,6 +612,285 @@ medusaIntegrationTestRunner({
         .flatMap((pc: any) => pc.payments)
         .flatMap((p: any) => p.refunds ?? [])
       expect(refunds).toEqual([])
+    })
+
+    const forgedFlag = (mpOrderId: string) => ({
+      type: "pagamento_em_dobro",
+      mp_order_id: mpOrderId,
+      detail: { paid_cents: 1 },
+      at: "2026-01-01T00:00:00.000Z",
+    })
+
+    const writeCartMetadata = async (cartId: string, extra: Record<string, unknown>) => {
+      const { metadata } = await cartRecord(cartId)
+      await getContainer()
+        .resolve(Modules.CART)
+        .updateCarts(cartId, { metadata: { ...metadata, ...extra } })
+    }
+
+    it("the Store API cannot write reserved cart metadata", async () => {
+      const created = await post("/store/carts", {
+        region_id: fixture.regionId,
+        metadata: { buyer: BUYER, payment_flags: [forgedFlag("ORD_X")], payment_received: null },
+      })
+      expect(created.status).toBe(200)
+      expect(created.data.cart.metadata).toEqual({ buyer: BUYER })
+
+      const { cartId } = await prepareCart()
+      const updated = await post(`/store/carts/${cartId}`, {
+        metadata: {
+          buyer: BUYER,
+          payment_flags: [forgedFlag("ORD_X")],
+          payment_received: { mp_order_id: "ORD_X", at: "2026-01-01T00:00:00.000Z" },
+        },
+      })
+      expect(updated.status).toBe(200)
+      const cart = await cartRecord(cartId)
+      expect(cart.metadata.buyer).toEqual(BUYER)
+      expect(cart.metadata).not.toHaveProperty("payment_flags")
+      expect(cart.metadata).not.toHaveProperty("payment_received")
+    })
+
+    it("the Store API cannot lift the block the server set", async () => {
+      const { cartId, collectionId, mpOrderId } = await cartWithSession()
+      fake.approve(mpOrderId)
+      await breakBuyer(cartId)
+      expect((await reconcileMercadoPagoOrder(getContainer(), mpOrderId)).kind).toBe(
+        "unplaced"
+      )
+
+      const res = await post(`/store/carts/${cartId}`, {
+        metadata: { payment_received: null },
+      })
+
+      expect(res.status).toBe(200)
+      expect((await cartRecord(cartId)).metadata.payment_received).toEqual({
+        mp_order_id: mpOrderId,
+        at: expect.any(String),
+      })
+      expect((await startSession(collectionId)).status).toBe(409)
+    })
+
+    it("a placed order keeps only the server's flags", async () => {
+      const { cartId } = await prepareCart()
+      // Gravado por fora da Store API (dado anterior à proteção, por exemplo).
+      await writeCartMetadata(cartId, { payment_flags: [forgedFlag("ORD_X")] })
+      const cartCents = cents((await cartRecord(cartId)).total)
+      const paid = fake.add(cartId, ((cartCents - 1000) / 100).toFixed(2))
+      fake.approve(paid.id)
+
+      const outcome = await reconcileMercadoPagoOrder(getContainer(), paid.id)
+
+      expect(outcome.kind).toBe("placed")
+      expect(await flagsOf(outcome.order_id!)).toEqual([
+        {
+          type: "total_divergente",
+          mp_order_id: paid.id,
+          detail: { paid_cents: cartCents - 1000, cart_cents: cartCents },
+          at: expect.any(String),
+        },
+      ])
+      expect((await cartRecord(cartId)).metadata.payment_flags).toBeNull()
+    })
+
+    it("an order placed by the Store API loses inherited flags at reconcile", async () => {
+      const { cartId, mpOrderId } = await cartWithSession()
+      await writeCartMetadata(cartId, { payment_flags: [forgedFlag(mpOrderId)] })
+      fake.approve(mpOrderId)
+      const complete = await post(`/store/carts/${cartId}/complete`, {})
+      expect(complete.data.type).toBe("order")
+      const orderId = complete.data.order.id as string
+      expect(await flagsOf(orderId)).toHaveLength(1)
+
+      const outcome = await reconcileMercadoPagoOrder(getContainer(), mpOrderId)
+
+      expect(outcome).toEqual({ kind: "already_placed", order_id: orderId })
+      expect(await flagsOf(orderId)).toEqual([])
+      // As marcas do servidor depois disso ficam.
+      const order = fake.orders.get(mpOrderId)!
+      Object.assign(order, { status: "charged_back", status_detail: "settled" })
+      await reconcileMercadoPagoOrder(getContainer(), mpOrderId)
+      await reconcileMercadoPagoOrder(getContainer(), mpOrderId)
+      expect((await flagsOf(orderId)).map((flag) => flag.type)).toEqual(["contestacao"])
+    })
+
+    it("the job alone places a paid Order whose session the core deleted", async () => {
+      const { cartId, collectionId, mpOrderId } = await cartWithSession()
+      const paidCents = cents((await cartRecord(cartId)).total)
+      fake.approve(mpOrderId)
+      // O total do carrinho muda depois do pagamento: o core apaga a sessão.
+      const {
+        data: [withItems],
+      } = await query().graph({
+        entity: "cart",
+        fields: ["items.id"],
+        filters: { id: cartId },
+      })
+      const lineId = (withItems as any).items[0].id as string
+      await ok(`/store/carts/${cartId}/line-items/${lineId}`, { quantity: QUANTITY + 1 })
+      const { data: left } = await query().graph({
+        entity: "payment_session",
+        fields: ["id"],
+        filters: { payment_collection_id: collectionId },
+      })
+      expect(left).toEqual([])
+      const cartCents = cents((await cartRecord(cartId)).total)
+      expect(cartCents).not.toBe(paidCents)
+
+      // Sem webhook: só o job.
+      await reconcileMercadoPagoJob(getContainer())
+
+      const [order] = await allOrders()
+      expect(order).toBeDefined()
+      expect(await flagsOf(order.id)).toEqual([
+        {
+          type: "total_divergente",
+          mp_order_id: mpOrderId,
+          detail: { paid_cents: paidCents, cart_cents: cartCents },
+          at: expect.any(String),
+        },
+      ])
+      expect(fake.moneyCalls()).toEqual([])
+      const [ref] = await incidents().listMercadoPagoOrderRefs({ mp_order_id: mpOrderId })
+      expect(ref.resolved_at).toBeTruthy()
+
+      // A rodada seguinte não lê mais a Order.
+      fake.calls.length = 0
+      await reconcileMercadoPagoJob(getContainer())
+      expect(fake.calls.filter((call) => call.path === `/v1/orders/${mpOrderId}`)).toEqual([])
+      expect(await allOrders()).toHaveLength(1)
+    })
+
+    it("an unplaced payment of another Order becomes a double payment flag", async () => {
+      const { cartId, mpOrderId: first } = await cartWithSession()
+      const total = (await cartRecord(cartId)).total
+      fake.approve(first)
+      await breakBuyer(cartId)
+      expect((await reconcileMercadoPagoOrder(getContainer(), first)).kind).toBe("unplaced")
+      // Uma segunda Order do mesmo carrinho (outra aba) é paga depois.
+      const { metadata } = await cartRecord(cartId)
+      await getContainer()
+        .resolve(Modules.CART)
+        .updateCarts(cartId, { metadata: { ...metadata, buyer: BUYER } })
+      const second = fake.add(cartId, Number(total).toFixed(2))
+      fake.approve(second.id)
+
+      const outcome = await reconcileMercadoPagoOrder(getContainer(), second.id)
+
+      expect(outcome.kind).toBe("placed")
+      expect(await flagsOf(outcome.order_id!)).toEqual([
+        {
+          type: "pagamento_em_dobro",
+          mp_order_id: first,
+          detail: { paid_cents: cents(total) },
+          at: expect.any(String),
+        },
+      ])
+      const [row] = await incidents().listUnplacedPayments({ mp_order_id: first })
+      expect(row.resolved_at).toBeTruthy()
+      expect(fake.moneyCalls()).toEqual([])
+    })
+
+    it("an unplaced payment of an Order no longer paid stays open", async () => {
+      const { cartId, mpOrderId: first } = await cartWithSession()
+      const total = (await cartRecord(cartId)).total
+      fake.approve(first)
+      await breakBuyer(cartId)
+      await reconcileMercadoPagoOrder(getContainer(), first)
+      // Estornada no painel antes de a segunda Order virar pedido.
+      Object.assign(fake.orders.get(first)!, { status: "refunded", status_detail: "refunded" })
+      const { metadata } = await cartRecord(cartId)
+      await getContainer()
+        .resolve(Modules.CART)
+        .updateCarts(cartId, { metadata: { ...metadata, buyer: BUYER } })
+      const second = fake.add(cartId, Number(total).toFixed(2))
+      fake.approve(second.id)
+
+      const outcome = await reconcileMercadoPagoOrder(getContainer(), second.id)
+
+      expect(outcome.kind).toBe("placed")
+      expect(await flagsOf(outcome.order_id!)).toEqual([])
+      const [row] = await incidents().listUnplacedPayments({ mp_order_id: first })
+      expect(row.resolved_at).toBeNull()
+    })
+
+    const orderPaymentId = async (orderId: string) => {
+      const {
+        data: [order],
+      } = await query().graph({
+        entity: "order",
+        fields: ["payment_collections.payments.id", "payment_collections.payments.canceled_at"],
+        filters: { id: orderId },
+      })
+      return (order as any).payment_collections
+        .flatMap((pc: any) => pc.payments)
+        .find((p: any) => !p.canceled_at).id as string
+    }
+
+    it("an admin cancel adds no panel refund flag", async () => {
+      const { mpOrderId } = await cartWithSession()
+      const orderId = await placeApproved(mpOrderId)
+
+      const res = await post(`/admin/orders/${orderId}/cancel`, {}, fixture.admin)
+      expect(res.status).toBe(200)
+      expect(fake.refunds()).toHaveLength(1)
+      expect(fake.orders.get(mpOrderId)!.status).toBe("refunded")
+      // O MP avisa do estorno que o admin pediu.
+      await deliver(mpOrderId)
+      await deliver(mpOrderId)
+
+      expect(await flagsOf(orderId)).toEqual([])
+      expect(fake.refunds()).toHaveLength(1)
+    })
+
+    it("a panel refund on top of an admin partial refund flags only the difference", async () => {
+      const { mpOrderId } = await cartWithSession()
+      const orderId = await placeApproved(mpOrderId)
+      const paymentId = await orderPaymentId(orderId)
+
+      const res = await post(
+        `/admin/payments/${paymentId}/refund`,
+        { amount: 5 },
+        fixture.admin
+      )
+      expect(res.status).toBe(200)
+      expect(fake.refunds()).toHaveLength(1)
+      await deliver(mpOrderId)
+      expect(await flagsOf(orderId)).toEqual([])
+
+      // O dono devolve mais R$ 2,50 pelo painel do MP.
+      const order = fake.orders.get(mpOrderId)!
+      order.transactions!.refunds!.push({
+        id: "REF-PAINEL",
+        transaction_id: `PAY-${mpOrderId}`,
+        amount: "2.50",
+        status: "processed",
+      })
+      await deliver(mpOrderId)
+      await deliver(mpOrderId)
+
+      expect(await flagsOf(orderId)).toEqual([
+        {
+          type: "reembolso_no_mp",
+          mp_order_id: mpOrderId,
+          detail: { status: "partially_refunded", amount_cents: 250 },
+          at: expect.any(String),
+        },
+      ])
+      expect(fake.refunds()).toHaveLength(1)
+    })
+
+    it("a chargeback after an admin refund is always flagged", async () => {
+      const { mpOrderId } = await cartWithSession()
+      const orderId = await placeApproved(mpOrderId)
+      const paymentId = await orderPaymentId(orderId)
+      await post(`/admin/payments/${paymentId}/refund`, { amount: 5 }, fixture.admin)
+      const order = fake.orders.get(mpOrderId)!
+
+      Object.assign(order, { status: "charged_back", status_detail: "settled" })
+      await deliver(mpOrderId)
+
+      expect((await flagsOf(orderId)).map((flag) => flag.type)).toEqual(["contestacao"])
     })
   },
 })

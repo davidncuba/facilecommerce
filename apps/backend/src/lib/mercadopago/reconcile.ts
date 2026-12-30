@@ -20,10 +20,14 @@ import {
 import {
   addPaymentFlag,
   addUnplacedPayment,
+  dropInheritedPaymentFlags,
   type PaymentFlag,
   settleUnplacedPayments,
   type UnplacedPayment,
 } from "./flags"
+import { recordOrderRefs } from "./order-refs"
+import { PAYMENT_INCIDENTS_MODULE } from "../../modules/payment-incidents"
+import type PaymentIncidentsModuleService from "../../modules/payment-incidents/service"
 import {
   isApproved,
   paidBaseCents,
@@ -238,17 +242,129 @@ async function flagPlacedOrder(
   }
 }
 
-/** Resolve os "Pagamentos sem pedido" do carrinho; uma falha só vai ao log. */
-async function settle(container: MedusaContainer, cartId: string): Promise<void> {
+const incidents = (container: MedusaContainer) =>
+  container.resolve<PaymentIncidentsModuleService>(PAYMENT_INCIDENTS_MODULE)
+
+/**
+ * O pedido nasceu (ou já existia) pago por `mpOrderId`: resolve o "Pagamento
+ * sem pedido" dela e libera o carrinho. Outro incidente aberto do mesmo
+ * carrinho cuja Order continua paga é um segundo pagamento: vira "Pagamento em
+ * dobro" no pedido e só então se resolve, para o dinheiro seguir à vista do
+ * dono. Sem confirmação do MP, o incidente fica aberto. Uma falha só vai ao log.
+ */
+async function settle(
+  container: MedusaContainer,
+  client: MercadoPagoClient,
+  cartId: string,
+  orderId: string,
+  mpOrderId: string,
+  at: string
+): Promise<void> {
+  const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
+  let others: Awaited<ReturnType<typeof settleUnplacedPayments>> = []
   try {
-    await settleUnplacedPayments(container, cartId)
+    others = await settleUnplacedPayments(container, cartId, mpOrderId)
+  } catch (error) {
+    logger.error(
+      `Mercado Pago: falha ao resolver o pagamento sem pedido da Order ${mpOrderId} (carrinho ${cartId}): ${reason(error)}`
+    )
+    return
+  }
+  for (const row of others) {
+    try {
+      const other = await client.getOrder(row.mp_order_id)
+      if (other.external_reference !== cartId || !isPaid(other)) {
+        continue
+      }
+      await notePaymentFlag(container, orderId, {
+        type: "pagamento_em_dobro",
+        mp_order_id: row.mp_order_id,
+        detail: { paid_cents: paidBaseCents(other) },
+        at,
+      })
+      await incidents(container).resolveUnplacedPayment(row.mp_order_id)
+      logger.warn(
+        `Mercado Pago: o pagamento sem pedido da Order ${row.mp_order_id} virou "Pagamento em dobro" no pedido ${orderId}`
+      )
+    } catch (error) {
+      logger.error(
+        `Mercado Pago: falha ao conferir a Order ${row.mp_order_id}, outro pagamento do carrinho ${cartId}: ${reason(error)}`
+      )
+    }
+  }
+}
+
+/** As marcas herdadas do carrinho saem do pedido; uma falha só vai ao log. */
+async function dropInheritedFlags(
+  container: MedusaContainer,
+  cartId: string,
+  orderId: string,
+  force: boolean
+): Promise<void> {
+  try {
+    await dropInheritedPaymentFlags(container, cartId, orderId, force)
   } catch (error) {
     container
       .resolve(ContainerRegistrationKeys.LOGGER)
       .error(
-        `Mercado Pago: falha ao resolver os pagamentos sem pedido do carrinho ${cartId}: ${reason(error)}`
+        `Mercado Pago: falha ao descartar as marcas herdadas pelo pedido ${orderId}: ${reason(error)}`
       )
   }
+}
+
+/**
+ * Soma, em centavos, dos reembolsos que o Medusa já registrou nos pagamentos
+ * do pedido feitos por esta Order (cancelamento ou reembolso no admin).
+ */
+async function recordedRefundCents(
+  container: MedusaContainer,
+  orderId: string,
+  mpOrderId: string
+): Promise<number> {
+  const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
+    entity: "order",
+    fields: [
+      "payment_collections.payments.data",
+      "payment_collections.payments.refunds.amount",
+    ],
+    filters: { id: orderId },
+  })
+  const order = data[0] as
+    | {
+        payment_collections?: {
+          payments?: { data?: Record<string, unknown> | null; refunds?: { amount?: unknown }[] }[]
+        }[]
+      }
+    | undefined
+  return (order?.payment_collections ?? [])
+    .flatMap((collection) => collection.payments ?? [])
+    .filter((payment) => payment.data?.mp_order_id === mpOrderId)
+    .flatMap((payment) => payment.refunds ?? [])
+    .reduce((total, refund) => total + toCents(Number(refund.amount ?? 0)), 0)
+}
+
+/**
+ * A marca de reembolso de um pedido que já existe. O estorno pedido no admin
+ * volta como webhook do MP: só o que passa do que o Medusa já registrou é
+ * "Reembolso feito no Mercado Pago", com a diferença. A contestação sempre
+ * vira marca.
+ */
+async function panelRefundFlag(
+  container: MedusaContainer,
+  orderId: string,
+  refund: PaymentFlag
+): Promise<PaymentFlag | undefined> {
+  if (refund.type !== "reembolso_no_mp") {
+    return refund
+  }
+  const recorded = await recordedRefundCents(container, orderId, refund.mp_order_id)
+  if (!recorded) {
+    return refund
+  }
+  const excess = Number(refund.detail.amount_cents ?? 0) - recorded
+  return excess > 0
+    ? { ...refund, detail: { ...refund.detail, amount_cents: excess } }
+    : undefined
 }
 
 /**
@@ -355,6 +471,7 @@ async function placeOnce(
   if (!usableSession(cart, mpOrderId)) {
     // Adota a Order numa sessão nova (a anterior, se houver, é apagada).
     // O total não é comparado: a Order divergente também vira pedido.
+    await recordOrderRefs(container, [{ mp_order_id: mpOrderId, cart_id: cartId }])
     await createPaymentSessionsWorkflow(container).run({
       input: {
         payment_collection_id: cart.payment_collection.id,
@@ -398,8 +515,9 @@ async function reconcileLocked(
   // A Order reembolsada em parte sem pedido segue para virar pedido.
   const refund = refundFlag(order, at)
   if (refund && (orderId || !isPaid(order))) {
-    if (orderId) {
-      await notePaymentFlag(container, orderId, refund)
+    const flag = orderId && (await panelRefundFlag(container, orderId, refund))
+    if (orderId && flag) {
+      await notePaymentFlag(container, orderId, flag)
     }
     return { kind: "refund_noted", order_id: orderId }
   }
@@ -414,7 +532,9 @@ async function reconcileLocked(
   if (orderId) {
     if (paidBy(cart, mpOrderId)) {
       await ensureCaptured(container, orderId, mpOrderId)
-      await settle(container, cartId)
+      // Pedido criado pela Store API (`/complete`): o metadata do carrinho veio junto.
+      await dropInheritedFlags(container, cartId, orderId, false)
+      await settle(container, client, cartId, orderId, mpOrderId, at)
       return { kind: "already_placed", order_id: orderId }
     }
     // Outra Order já pagou este carrinho. O dono decide o que estornar.
@@ -424,6 +544,8 @@ async function reconcileLocked(
       detail: { paid_cents: paidBaseCents(order) },
       at,
     })
+    // Um "Pagamento sem pedido" desta Order agora está à vista como marca.
+    await incidents(container).resolveUnplacedPayment(mpOrderId)
     return { kind: "double_payment", order_id: orderId }
   }
 
@@ -486,8 +608,10 @@ async function reconcileLocked(
   if (!placed.overStock.length) {
     flags.push(...(await negativeStockFlag(container, cartId, mpOrderId, at)))
   }
+  // O pedido acabou de nascer: o que houver em `payment_flags` veio do carrinho.
+  await dropInheritedFlags(container, cartId, placed.orderId, true)
   await flagPlacedOrder(container, placed.orderId, flags)
-  await settle(container, cartId)
+  await settle(container, client, cartId, placed.orderId, mpOrderId, at)
   return { kind: "placed", order_id: placed.orderId }
 }
 

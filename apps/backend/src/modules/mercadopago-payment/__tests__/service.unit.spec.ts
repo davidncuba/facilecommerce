@@ -29,7 +29,7 @@ const approved = (extra: Partial<MpOrder> = {}) =>
 
 const SECRET = "test-only-secret"
 
-function setup(current: MpOrder = order()) {
+function setup(current: MpOrder = order(), cradle: Record<string, unknown> = {}) {
   const client = {
     createOrder: jest.fn(async (body: MpCreateOrderBody, _key: string) =>
       order({ id: "ORD_NEW", total_amount: body.total_amount })
@@ -39,7 +39,7 @@ function setup(current: MpOrder = order()) {
     refundOrder: jest.fn(async () => order({ status: "refunded" })),
   } satisfies MercadoPagoClient
   const provider = new MercadoPagoPaymentProviderService(
-    {},
+    cradle,
     {
       accessToken: "test-only",
       webhookSecret: SECRET,
@@ -245,6 +245,26 @@ describe.each(["deletePayment", "cancelPayment"] as const)("%s", (method) => {
     await provider[method]({ data: { cart_id: "cart_1" } })
 
     expect(client.getOrder).not.toHaveBeenCalled()
+  })
+})
+
+describe("deletePayment of an Order that is not open", () => {
+  it.each([
+    ["paid", approved(), true],
+    ["processing", order({ status: "processing", status_detail: "in_process" }), true],
+    ["open", order(), false],
+    ["expired", order({ status: "expired", status_detail: "expired" }), false],
+  ])("%s Order: logged with its cart only when kept", async (_label, current, logged) => {
+    const logger = { error: jest.fn() }
+    const { provider } = setup(current, { logger })
+
+    await provider.deletePayment({ data: sessionData })
+
+    expect(logger.error).toHaveBeenCalledTimes(logged ? 1 : 0)
+    if (logged) {
+      expect(logger.error.mock.calls[0][0]).toContain("ORD1")
+      expect(logger.error.mock.calls[0][0]).toContain("cart_1")
+    }
   })
 })
 

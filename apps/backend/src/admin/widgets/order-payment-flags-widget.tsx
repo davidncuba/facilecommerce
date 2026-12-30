@@ -4,13 +4,14 @@ import { ExclamationCircle } from "@medusajs/icons"
 import { Badge, Container, Heading, Text } from "@medusajs/ui"
 import {
   describeFlag,
+  formatFlagDate,
   PAYMENT_FLAG_LABELS,
-  PaymentFlag,
+  readPaymentFlags,
 } from "../lib/payment-flags"
 
 const OrderPaymentFlagsWidget = ({ data }: DetailWidgetProps<AdminOrder>) => {
-  const flags = data.metadata?.payment_flags as PaymentFlag[] | undefined
-  if (!flags?.length) {
+  const flags = readPaymentFlags(data.metadata)
+  if (!flags.length) {
     return null
   }
 
@@ -27,14 +28,11 @@ const OrderPaymentFlagsWidget = ({ data }: DetailWidgetProps<AdminOrder>) => {
               {PAYMENT_FLAG_LABELS[flag.type] ?? flag.type}
             </Badge>
             <Text size="small" className="text-ui-fg-subtle">
-              {new Date(flag.at).toLocaleString("pt-BR", {
-                dateStyle: "short",
-                timeStyle: "short",
-              })}
+              {formatFlagDate(flag.at)}
             </Text>
           </div>
-          {describeFlag(flag).map((line) => (
-            <Text key={line} size="small">
+          {describeFlag(flag).map((line, lineIndex) => (
+            <Text key={lineIndex} size="small">
               {line}
             </Text>
           ))}

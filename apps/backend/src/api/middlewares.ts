@@ -40,7 +40,8 @@ import {
 } from '@medusajs/framework/utils'
 import type { IProductModuleService } from '@medusajs/framework/types'
 import { MERCADOPAGO_PROVIDER_ID } from '../modules/mercadopago-payment'
-import { RECEBIDO } from '../lib/mercadopago/flags'
+import { RECEBIDO, stripReservedMetadata } from '../lib/mercadopago/flags'
+import { recordCollectionOrderRefs } from '../lib/mercadopago/order-refs'
 
 // Responde direto: o tratador de erros do Medusa troca a mensagem dos erros
 // CONFLICT (409) por um texto padrão.
@@ -174,6 +175,47 @@ async function protectMercadoPagoSession(
   } catch (error) {
     next(error)
   }
+}
+
+/**
+ * Depois que o core cria (ou atualiza) a sessão, e antes da resposta, guarda a
+ * Order do MP dela com o carrinho. O core apaga a sessão quando o total do
+ * carrinho muda; sem este registro, uma Order já paga nessa hora só seria
+ * achada pelo webhook. Uma falha ao guardar vai ao log e a resposta segue.
+ */
+function recordMercadoPagoOrderRefs(
+  req: MedusaRequest,
+  res: MedusaResponse,
+  next: MedusaNextFunction
+) {
+  const send = res.json.bind(res)
+  res.json = ((body: unknown) => {
+    if (res.statusCode >= 400) {
+      return send(body)
+    }
+    recordCollectionOrderRefs(req.scope, req.params.id).finally(() => send(body))
+    return res
+  }) as typeof res.json
+  next()
+}
+
+/**
+ * `payment_flags` e `payment_received` só o servidor escreve. O core copia o
+ * `metadata` do carrinho para o pedido, então um valor enviado pela Store API
+ * viraria marca no admin ou tiraria o bloqueio de um carrinho já pago. O resto
+ * do `metadata` (o comprador, por exemplo) passa como veio.
+ */
+function stripReservedCartMetadata(
+  req: MedusaRequest,
+  _res: MedusaResponse,
+  next: MedusaNextFunction
+) {
+  // A ordem em relação à validação do core não é garantida: tira dos dois.
+  stripReservedMetadata((req.body as { metadata?: unknown } | undefined)?.metadata)
+  stripReservedMetadata(
+    (req.validatedBody as { metadata?: unknown } | undefined)?.metadata
+  )
+  next()
 }
 
 type CheckedOption = {
@@ -495,8 +537,27 @@ export default defineMiddlewares({
     },
     {
       method: ['POST'],
+      matcher: '/store/carts',
+      middlewares: [stripReservedCartMetadata],
+    },
+    {
+      method: ['POST'],
+      matcher: '/store/carts/:id',
+      middlewares: [stripReservedCartMetadata],
+    },
+    {
+      method: ['POST'],
       matcher: '/store/payment-collections/:id/payment-sessions',
-      middlewares: [refuseReceivedCart, protectMercadoPagoSession],
+      middlewares: [
+        refuseReceivedCart,
+        protectMercadoPagoSession,
+        recordMercadoPagoOrderRefs,
+      ],
+    },
+    {
+      method: ['POST'],
+      matcher: '/store/payment-collections/:id/payment-sessions/:session_id',
+      middlewares: [recordMercadoPagoOrderRefs],
     },
     {
       method: ['POST'],

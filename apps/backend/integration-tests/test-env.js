@@ -29,6 +29,10 @@ process.env.MERCADOPAGO_ACCESS_TOKEN = "test-only-mp-token"
 process.env.MERCADOPAGO_WEBHOOK_SECRET = "test-only-mp-secret"
 process.env.MERCADOPAGO_API_URL = "http://127.0.0.1:9877"
 process.env.STORE_PUBLIC_URL = "http://localhost:8100"
+// O job agendado não roda nos testes: uma rodada a cada 2 min mexeria nos
+// carrinhos (e no allow_backorder) enquanto os specs conferem. Os specs chamam
+// runReconcileMercadoPago direto.
+process.env.MERCADOPAGO_RECONCILE_JOB = "off"
 
 // Testes nunca usam o Redis local (compartilhado com o `pnpm dev`). O
 // jest.config.js e o medusa-config chamam loadEnv, que sempre carrega o .env

@@ -1,9 +1,15 @@
 import {
   describeFlag,
   formatCents,
+  formatFlagDate,
   PAYMENT_FLAG_LABELS as ADMIN_LABELS,
+  readPaymentFlags,
 } from "../../admin/lib/payment-flags"
-import { PAYMENT_FLAG_LABELS } from "../mercadopago/flags"
+import {
+  PAYMENT_FLAG_LABELS,
+  RESERVED_METADATA_KEYS,
+  stripReservedMetadata,
+} from "../mercadopago/flags"
 
 /** O Intl separa "R$" do número com um espaço não quebrável. */
 const plain = (lines: string[]) => lines.map((line) => line.replace(/\s/g, " "))
@@ -60,5 +66,43 @@ describe("marcas de pagamento no admin", () => {
     expect(describeFlag(flag("contestacao", charged))).toEqual([
       "Pagamento contestado",
     ])
+  })
+
+  it("ignora marcas mal formadas sem quebrar", () => {
+    expect(readPaymentFlags(undefined)).toEqual([])
+    expect(readPaymentFlags({ payment_flags: "pagamento_em_dobro" })).toEqual([])
+    expect(readPaymentFlags({ payment_flags: { type: "contestacao" } })).toEqual([])
+    const flags = readPaymentFlags({
+      payment_flags: [null, "x", { type: "acima_do_estoque" }, { type: 1, detail: [] }],
+    })
+    expect(flags).toEqual([
+      { type: "acima_do_estoque", mp_order_id: "", detail: {}, at: "" },
+      { type: "1", mp_order_id: "", detail: {}, at: "" },
+    ])
+    expect(flags.flatMap(describeFlag)).toEqual([])
+    expect(
+      describeFlag(flag("acima_do_estoque", { items: [{ sku: "A" }, 3, null] }))
+    ).toEqual(["A: pedido ?, disponível ?"])
+    expect(describeFlag(flag("acima_do_estoque", { items: "x" }))).toEqual([])
+    expect(describeFlag({ ...flag("total_divergente", {}), detail: undefined as any })).toEqual(
+      []
+    )
+    expect(describeFlag(flag("total_divergente", { paid_cents: "9" }))).toEqual([])
+    expect(formatFlagDate("ontem")).toBe("")
+  })
+})
+
+describe("chaves reservadas do metadata do carrinho", () => {
+  it("tira só as chaves do servidor", () => {
+    const metadata: Record<string, unknown> = {
+      buyer: { name: "x" },
+      payment_flags: [],
+      payment_received: { mp_order_id: "ORD" },
+    }
+    stripReservedMetadata(metadata)
+    expect(metadata).toEqual({ buyer: { name: "x" } })
+    expect(RESERVED_METADATA_KEYS).toEqual(["payment_flags", "payment_received"])
+    expect(() => stripReservedMetadata(undefined)).not.toThrow()
+    expect(() => stripReservedMetadata("x")).not.toThrow()
   })
 })

@@ -26,6 +26,7 @@ import {
   BigNumber,
   MedusaError,
 } from "@medusajs/framework/utils"
+import type { Logger } from "@medusajs/framework/types"
 import { verifyAdoptionToken } from "../../lib/mercadopago/adoption"
 import { buildCheckoutOrder } from "../../lib/mercadopago/build-order"
 import {
@@ -91,6 +92,7 @@ export default class MercadoPagoPaymentProviderService extends AbstractPaymentPr
   private readonly client_: MercadoPagoClient
   private readonly storeUrl_: string
   private readonly webhookSecret_: string
+  private readonly logger_?: Logger
 
   constructor(
     cradle: Record<string, unknown>,
@@ -99,6 +101,7 @@ export default class MercadoPagoPaymentProviderService extends AbstractPaymentPr
     super(cradle, options)
     this.storeUrl_ = options.storeUrl
     this.webhookSecret_ = options.webhookSecret
+    this.logger_ = cradle.logger as Logger | undefined
     this.client_ =
       options.client ??
       createMercadoPagoClient({
@@ -254,7 +257,15 @@ export default class MercadoPagoPaymentProviderService extends AbstractPaymentPr
   async deletePayment({
     data,
   }: DeletePaymentInput): Promise<DeletePaymentOutput> {
-    await this.cancelIfUnpaid_(data)
+    const order = await this.cancelIfUnpaid_(data)
+    const status = order && sessionStatusFor(order)
+    if (order && (status === "authorized" || (status === "pending" && !isOpen(order)))) {
+      // A sessão some, a Order paga (ou em processamento) fica: o job a acha
+      // pelo registro feito na criação da sessão.
+      this.logger_?.error(
+        `Mercado Pago: sessão apagada com a Order ${order.id} ${order.status}/${order.status_detail} (carrinho ${text(data?.cart_id) ?? "?"}); a Order não foi cancelada`
+      )
+    }
     return { data }
   }
 
@@ -341,14 +352,16 @@ export default class MercadoPagoPaymentProviderService extends AbstractPaymentPr
     }
   }
 
-  private async cancelIfUnpaid_(data: SessionData): Promise<void> {
+  /** Cancela a Order ainda aberta e devolve o estado consultado. */
+  private async cancelIfUnpaid_(data: SessionData): Promise<MpOrder | undefined> {
     const id = text(data?.mp_order_id)
     if (!id) {
-      return
+      return undefined
     }
     const order = await this.client_.getOrder(id)
     if (isOpen(order)) {
       await this.client_.cancelOrder(id, idempotencyKey(`cancel-${id}`))
     }
+    return order
   }
 }

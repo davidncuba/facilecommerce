@@ -83,7 +83,22 @@ export class FakeMercadoPago {
         return send(200, order)
       }
       if (method === "POST" && action === "refund") {
-        const partial = (body as any)?.transactions?.length
+        const partial = (body as any)?.transactions?.[0]
+        const cents = (value: unknown) => Math.round(Number(value) * 100)
+        const transactions = (order.transactions ??= {})
+        const refunds = (transactions.refunds ??= [])
+        const paid = (transactions.payments ?? []).reduce(
+          (total, payment) => total + cents(payment.amount),
+          0
+        )
+        const refunded = refunds.reduce((total, refund) => total + cents(refund.amount), 0)
+        // Como o MP: cada estorno entra na lista; o total devolve o que resta.
+        refunds.push({
+          id: `REF-${order.id}-${refunds.length + 1}`,
+          transaction_id: partial?.id ?? transactions.payments?.[0]?.id ?? "",
+          amount: ((partial ? cents(partial.amount) : paid - refunded) / 100).toFixed(2),
+          status: "processed",
+        })
         Object.assign(
           order,
           partial
