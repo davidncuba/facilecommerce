@@ -403,7 +403,7 @@ describe("papel do GitHub", () => {
             Condition: {
               StringEquals: {
                 "token.actions.githubusercontent.com:sub":
-                  "repo:davidncuba/facilecommerce:ref:refs/heads/main",
+                  "repo:davidncuba@43184034/facilecommerce@1515234673:ref:refs/heads/main",
                 "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
               },
             },

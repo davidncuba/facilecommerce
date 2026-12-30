@@ -24,7 +24,10 @@ import { Construct } from "constructs"
 import { CLOUDFLARE_IPV4, CLOUDFLARE_IPV6 } from "./cloudflare-ips"
 
 const GITHUB_ISSUER = "token.actions.githubusercontent.com"
-const GITHUB_SUBJECT = "repo:davidncuba/facilecommerce:ref:refs/heads/main"
+// Formato imutável do GitHub: dono e repositório com os IDs numéricos
+// (davidncuba = 43184034, facilecommerce = 1515234673). Um repositório
+// recriado com o mesmo nome tem outro ID e não assume o papel.
+const GITHUB_SUBJECT = "repo:davidncuba@43184034/facilecommerce@1515234673:ref:refs/heads/main"
 
 // Fixo: a stack de cada loja cita o papel pelo nome.
 export const INSTANCE_ROLE_NAME = "facilecommerce-app-instance"
