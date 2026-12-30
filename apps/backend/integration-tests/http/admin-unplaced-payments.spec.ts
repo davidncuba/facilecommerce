@@ -1,4 +1,9 @@
+import { readFileSync } from "fs"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
+import { Modules } from "@medusajs/framework/utils"
+import orderPaymentFlagsLayout, {
+  WIDGET_ID,
+} from "../../src/migration-scripts/order-payment-flags-layout"
 import { PAYMENT_INCIDENTS_MODULE } from "../../src/modules/payment-incidents"
 import type PaymentIncidentsModuleService from "../../src/modules/payment-incidents/service"
 import { loadStoreProfile } from "../../src/lib/store-profile"
@@ -99,6 +104,48 @@ medusaIntegrationTestRunner({
 
       it("responde 404 para um id que não existe", async () => {
         expect((await resolve("unpay_nao_existe")).status).toBe(404)
+      })
+    })
+
+    describe("layout padrão do pedido", () => {
+      const KEY = `widget:${WIDGET_ID}`
+      const run = () => orderPaymentFlagsLayout({ container: getContainer() })
+      const defaults = async () =>
+        (await api.get("/admin/layouts/order.details/configuration", fixture.admin))
+          .data.default_configuration?.configuration.widgets
+
+      it("usa o id que o quadro declara", () => {
+        const widget = readFileSync(
+          `${__dirname}/../../src/admin/widgets/order-payment-flags-widget.tsx`,
+          "utf8"
+        )
+        expect(widget).toContain(`id: "${WIDGET_ID}"`)
+      })
+
+      it("põe o quadro antes das seções do pedido", async () => {
+        await run()
+
+        expect((await defaults())[KEY]).toEqual({ order: -1 })
+      })
+
+      it("mantém o que já está no layout e a escolha do dono para o quadro", async () => {
+        const settings = getContainer().resolve(Modules.SETTINGS)
+        const other = { hidden: true, order: 3 }
+        await settings.setSystemDefaultLayoutConfiguration("order.details", {
+          widgets: { "core:other": other },
+        })
+
+        await run()
+        expect(await defaults()).toEqual({
+          "core:other": other,
+          [KEY]: { order: -1 },
+        })
+
+        await settings.setSystemDefaultLayoutConfiguration("order.details", {
+          widgets: { [KEY]: { order: 5 } },
+        })
+        await run()
+        expect(await defaults()).toEqual({ [KEY]: { order: 5 } })
       })
     })
   },

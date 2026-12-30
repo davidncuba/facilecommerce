@@ -8,6 +8,7 @@ import {
   Table,
   Text,
   toast,
+  usePrompt,
 } from "@medusajs/ui"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { formatCents } from "../../lib/payment-flags"
@@ -49,6 +50,22 @@ const UnplacedPaymentsPage = () => {
     },
     onError: () => toast.error("Não foi possível salvar. Tente de novo."),
   })
+
+  const prompt = usePrompt()
+
+  const confirmResolve = async (id: string) => {
+    const confirmed = await prompt({
+      title: "Marcar como resolvido?",
+      description:
+        "As tentativas automáticas de criar o pedido param e o carrinho continua bloqueado para um novo pagamento. Não dá para desfazer.",
+      confirmText: "Marcar como resolvido",
+      cancelText: "Cancelar",
+      variant: "confirmation",
+    })
+    if (confirmed) {
+      resolve.mutate(id)
+    }
+  }
 
   const rows = data?.unplaced_payments ?? []
 
@@ -112,7 +129,7 @@ const UnplacedPaymentsPage = () => {
                           resolve.isPending && resolve.variables === row.id
                         }
                         disabled={resolve.isPending}
-                        onClick={() => resolve.mutate(row.id)}
+                        onClick={() => confirmResolve(row.id)}
                       >
                         Marcar como resolvido
                       </Button>

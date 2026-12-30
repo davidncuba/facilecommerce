@@ -49,6 +49,9 @@ const OrderPaymentFlagsWidget = ({ data }: DetailWidgetProps<AdminOrder>) => {
 
 export const config = defineWidgetConfig({
   zone: "order.details.before",
+  // O Medusa 2.25 ignora o `.before`: quem põe o quadro no topo é o layout
+  // padrão, por este id (`migration-scripts/order-payment-flags-layout`).
+  id: "order-payment-flags",
 })
 
 export default OrderPaymentFlagsWidget
