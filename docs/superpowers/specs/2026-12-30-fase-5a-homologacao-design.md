@@ -98,7 +98,7 @@ A 5a põe o sistema num ambiente de homologação:
 - Os aplicativos do Access para `admin` e `homolog`.
 - Tudo por um script re-executável em `infra/scripts/`, que usa a API da Cloudflare.
 - **O token da Cloudflare:**
-  - permissões na zona `yespack.com.br`: DNS, SSL e certificados, e regras de configuração (para o SSL Full (strict) só nesses três endereços);
+  - permissões na zona `yespack.com.br`: DNS, SSL e certificados, regras de configuração (para o SSL Full (strict) só nesses três endereços) e Transform Rules (o cabeçalho secreto de origem, ver o plano);
   - permissões na conta Cloudflare: Access, aplicativos e políticas, e Access, provedores de identidade (o login por código enviado por e-mail).
 - O responsável grava o token no SSM da conta nova (`/facilecommerce/cloudflare/api-token`, SecureString), digitando no próprio terminal.
 - O script lê o token de lá, sem imprimi-lo. O token nunca entra no Git nem no chat.
