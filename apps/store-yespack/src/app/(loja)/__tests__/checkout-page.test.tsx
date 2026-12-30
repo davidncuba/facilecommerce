@@ -137,7 +137,7 @@ describe("página /checkout", () => {
       screen.getByRole("link", { name: "Voltar ao carrinho" })
     ).toHaveAttribute("href", "/carrinho")
     expect(
-      screen.queryByRole("button", { name: "Finalizar pedido" })
+      screen.queryByRole("button", { name: "Pagar com Mercado Pago" })
     ).toBeNull()
     expect(getVariantStock).toHaveBeenCalledWith("prod_1")
   })
@@ -162,7 +162,7 @@ describe("página /checkout", () => {
     )
     expect(text(region("Frete"))).toContain("Prazo: 12 dias úteis")
     expect(
-      screen.getByRole("button", { name: "Finalizar pedido" })
+      screen.getByRole("button", { name: "Pagar com Mercado Pago" })
     ).toBeEnabled()
   })
 
@@ -238,7 +238,7 @@ describe("página /checkout", () => {
       )
     ).toBeInTheDocument()
     expect(
-      screen.getByRole("button", { name: "Finalizar pedido" })
+      screen.getByRole("button", { name: "Pagar com Mercado Pago" })
     ).toBeDisabled()
   })
 })

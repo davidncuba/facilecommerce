@@ -75,7 +75,7 @@ export const removeCartId = async () => {
 }
 
 // O último pedido concluído neste navegador, por pouco tempo: um segundo envio
-// de "Finalizar pedido" (o carrinho já virou pedido e o cookie dele saiu) vai
+// de "Pagar com Mercado Pago" (o carrinho já virou pedido e o cookie dele saiu) vai
 // para a página desse pedido, não para um erro.
 const LAST_ORDER_COOKIE = "_yespack_last_order"
 

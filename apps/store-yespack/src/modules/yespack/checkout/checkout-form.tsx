@@ -2,10 +2,10 @@
 
 import { Alert, AlertDescription } from "@facilecommerce/ui/components/alert"
 import { Button } from "@facilecommerce/ui/components/button"
-import { useRouter } from "next/navigation"
+import { unstable_rethrow, useRouter } from "next/navigation"
 import { useEffect, useRef, useState } from "react"
 
-import { placeOrderAction, type CheckoutActionResult } from "./actions"
+import { payWithMercadoPagoAction, type CheckoutActionResult } from "./actions"
 import AddressSection from "./address-section"
 import BuyerSection from "./buyer-section"
 import {
@@ -16,15 +16,29 @@ import {
   type ShippingChoice,
 } from "./checkout-state"
 import ContactSection from "./contact-section"
+import { PAGAR } from "./payment-copy"
 import PaymentSection from "./payment-section"
 import type { SectionState } from "./section"
 import ShippingSection from "./shipping-section"
 
-const ORDER_FAILED = "Não foi possível criar o pedido. Tente de novo."
+const PAYMENT_FAILED = "Não foi possível concluir o pagamento. Tente de novo."
+
+/**
+ * O redirecionamento da action rejeita a chamada: a navegação já começou, não
+ * há erro para mostrar.
+ */
+const failedToPay = (error: unknown): CheckoutActionResult | undefined => {
+  try {
+    unstable_rethrow(error)
+  } catch {
+    return undefined
+  }
+  return { ok: false, message: PAYMENT_FAILED }
+}
 
 /**
  * O checkout no cliente: as seções em ordem (cada uma libera a próxima quando
- * salva), o resumo que veio do servidor e "Finalizar pedido".
+ * salva), o resumo que veio do servidor e "Pagar com Mercado Pago".
  */
 export default function CheckoutForm({
   initial,
@@ -70,6 +84,20 @@ export default function CheckoutForm({
     }
   }, [orderError])
 
+  // "Voltar" no Mercado Pago pode restaurar a página como ela saiu (bfcache),
+  // com o botão travado.
+  useEffect(() => {
+    const unlock = (event: PageTransitionEvent) => {
+      if (event.persisted) {
+        submitting.current = false
+        setPlacing(false)
+      }
+    }
+
+    window.addEventListener("pageshow", unlock)
+    return () => window.removeEventListener("pageshow", unlock)
+  }, [])
+
   const current = editing ?? firstUnsaved(saved)
   const firstMissing = firstUnsaved(saved)
 
@@ -111,11 +139,9 @@ export default function CheckoutForm({
     setOrderError(null)
 
     const result: CheckoutActionResult | undefined =
-      await placeOrderAction().catch(
-        (): CheckoutActionResult => ({ ok: false, message: ORDER_FAILED })
-      )
+      await payWithMercadoPagoAction().catch(failedToPay)
 
-    // Pedido criado: o servidor redireciona e o botão fica travado.
+    // O servidor redireciona (Mercado Pago ou pedido) e o botão fica travado.
     if (result && !result.ok) {
       setOrderError(result.message)
       submitting.current = false
@@ -172,7 +198,7 @@ export default function CheckoutForm({
             aria-busy={placing || undefined}
             onClick={place}
           >
-            Finalizar pedido
+            {PAGAR}
           </Button>
           {!ready && (
             <p className="text-sm text-muted-foreground">

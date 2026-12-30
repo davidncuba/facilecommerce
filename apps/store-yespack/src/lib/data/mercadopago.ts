@@ -1,0 +1,31 @@
+// Sem "use server": quem chama é a action do checkout, com o carrinho do cookie.
+import "server-only"
+
+import { sdk } from "@lib/config"
+import { clientIp } from "@lib/yespack/client-ip"
+
+/** Repetido do backend (`modules/mercadopago-payment`). */
+export const MERCADOPAGO_PROVIDER_ID = "pp_mercadopago_mercadopago"
+
+export type SyncState =
+  | { state: "placed"; order_id: string }
+  | { state: "waiting" }
+  | { state: "received" }
+  | { state: "none" }
+
+/**
+ * Pergunta ao backend se o carrinho já virou pedido. Repassa o IP do cliente,
+ * porque a rota limita as consultas por IP.
+ */
+export async function syncMercadoPagoCart(cartId: string): Promise<SyncState> {
+  const ip = await clientIp()
+
+  return sdk.client.fetch<SyncState>(
+    `/store/mercadopago/carts/${encodeURIComponent(cartId)}/sync`,
+    {
+      method: "POST",
+      headers: ip ? { "x-forwarded-for": ip } : {},
+      cache: "no-store",
+    }
+  )
+}

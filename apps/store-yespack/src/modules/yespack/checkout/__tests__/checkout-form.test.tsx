@@ -6,6 +6,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react"
+import { redirect } from "next/navigation"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import type { CheckoutInitial } from "../checkout-state"
@@ -15,7 +16,7 @@ const saveBuyerAction = vi.fn()
 const saveAddressAction = vi.fn()
 const lookupCepAction = vi.fn()
 const saveShippingAction = vi.fn()
-const placeOrderAction = vi.fn()
+const payWithMercadoPagoAction = vi.fn()
 const refresh = vi.fn()
 
 vi.mock("../actions", () => ({
@@ -24,9 +25,12 @@ vi.mock("../actions", () => ({
   saveAddressAction: (...args: unknown[]) => saveAddressAction(...args),
   lookupCepAction: (...args: unknown[]) => lookupCepAction(...args),
   saveShippingAction: (...args: unknown[]) => saveShippingAction(...args),
-  placeOrderAction: (...args: unknown[]) => placeOrderAction(...args),
+  payWithMercadoPagoAction: (...args: unknown[]) => payWithMercadoPagoAction(...args),
 }))
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }))
+vi.mock("next/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next/navigation")>()),
+  useRouter: () => ({ refresh }),
+}))
 
 const { default: CheckoutForm } = await import("../checkout-form")
 
@@ -117,7 +121,7 @@ const type = (label: string, value: string, within_?: HTMLElement) =>
 const text = (element: Element | null) =>
   element?.textContent?.replace(/\s/g, " ") ?? ""
 
-const finalize = () => screen.getByRole("button", { name: "Finalizar pedido" })
+const finalize = () => screen.getByRole("button", { name: "Pagar com Mercado Pago" })
 
 describe("CheckoutForm", () => {
   beforeEach(() => {
@@ -127,7 +131,7 @@ describe("CheckoutForm", () => {
       saveAddressAction,
       lookupCepAction,
       saveShippingAction,
-      placeOrderAction,
+      payWithMercadoPagoAction,
       refresh,
     ]) {
       mock.mockReset()
@@ -234,7 +238,7 @@ describe("CheckoutForm", () => {
       ).toBeInTheDocument()
     })
 
-    it("sem as seções salvas, Finalizar pedido fica desligado", () => {
+    it("sem as seções salvas, o botão de pagar fica desligado", () => {
       renderForm(fresh)
 
       expect(finalize()).toBeDisabled()
@@ -447,16 +451,16 @@ describe("CheckoutForm", () => {
       expect(saveShippingAction).toHaveBeenCalledWith("so_test")
       expect(
         within(section("Pagamento")).getByRole("radio", {
-          name: "Pagamento de teste",
+          name: "Mercado Pago",
         })
       ).toBeChecked()
     })
   })
 
-  describe("Finalizar pedido", () => {
+  describe("Pagar com Mercado Pago", () => {
     it("desabilita ao enviar e dois cliques chamam a conclusão uma vez", async () => {
       // O pedido criado redireciona: a ação não volta.
-      placeOrderAction.mockReturnValue(new Promise(() => {}))
+      payWithMercadoPagoAction.mockReturnValue(new Promise(() => {}))
       renderForm(complete)
 
       const button = finalize()
@@ -466,7 +470,7 @@ describe("CheckoutForm", () => {
         button.click()
       })
 
-      expect(placeOrderAction).toHaveBeenCalledTimes(1)
+      expect(payWithMercadoPagoAction).toHaveBeenCalledTimes(1)
       await waitFor(() => expect(button).toBeDisabled())
       expect(
         screen.getByRole("button", { name: "Editar contato" })
@@ -476,7 +480,7 @@ describe("CheckoutForm", () => {
     it("recusa do servidor aparece no topo com o texto dele, sem perder o formulário", async () => {
       const message =
         "A quantidade disponível de Caixa kraft é 40 caixas."
-      placeOrderAction.mockResolvedValue({ ok: false, message })
+      payWithMercadoPagoAction.mockResolvedValue({ ok: false, message })
       const { container } = renderForm(complete)
 
       fireEvent.click(finalize())
@@ -497,8 +501,30 @@ describe("CheckoutForm", () => {
       expect(screen.getByLabelText("Número")).toHaveValue("1000")
     })
 
-    it("ação que falha na rede mostra a mensagem fixa de pedido", async () => {
-      placeOrderAction.mockRejectedValue(new Error("Failed to fetch"))
+    it("redirecionando: sem erro na tela e botão travado", async () => {
+      payWithMercadoPagoAction.mockImplementation(async () =>
+        redirect("https://mp.example/checkout/1")
+      )
+      renderForm(complete)
+
+      await act(async () => {
+        fireEvent.click(finalize())
+      })
+
+      expect(screen.queryByRole("alert")).toBeNull()
+      expect(finalize()).toBeDisabled()
+
+      // Voltar do Mercado Pago pelo navegador (bfcache) libera o botão.
+      act(() => {
+        window.dispatchEvent(
+          Object.assign(new Event("pageshow"), { persisted: true })
+        )
+      })
+      expect(finalize()).toBeEnabled()
+    })
+
+    it("ação que falha na rede mostra a mensagem fixa de pagamento", async () => {
+      payWithMercadoPagoAction.mockRejectedValue(new Error("Failed to fetch"))
       renderForm(complete)
 
       await act(async () => {
@@ -506,7 +532,7 @@ describe("CheckoutForm", () => {
       })
 
       expect(
-        await screen.findByText("Não foi possível criar o pedido. Tente de novo.")
+        await screen.findByText("Não foi possível concluir o pagamento. Tente de novo.")
       ).toBeInTheDocument()
     })
   })

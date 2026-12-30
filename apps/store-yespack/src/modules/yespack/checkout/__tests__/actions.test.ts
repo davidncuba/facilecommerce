@@ -10,6 +10,9 @@ const getCartId = vi.fn()
 const getLastOrderId = vi.fn()
 const requestHeaders = vi.fn()
 const fetchMock = vi.fn()
+const setLastOrderId = vi.fn()
+const removeCartId = vi.fn()
+const revalidateTag = vi.fn()
 
 vi.mock("@lib/data/cart", () => ({
   retrieveCart: (...args: unknown[]) => retrieveCart(...args),
@@ -23,6 +26,14 @@ vi.mock("@lib/data/cart", () => ({
 vi.mock("@lib/data/cookies", () => ({
   getCartId: () => getCartId(),
   getLastOrderId: () => getLastOrderId(),
+  setLastOrderId: (...args: unknown[]) => setLastOrderId(...args),
+  removeCartId: () => removeCartId(),
+  getCacheTag: async (tag: string) => `${tag}-1`,
+}))
+
+vi.mock("server-only", () => ({}))
+vi.mock("next/cache", () => ({
+  revalidateTag: (...args: unknown[]) => revalidateTag(...args),
 }))
 
 vi.mock("next/headers", () => ({
@@ -34,11 +45,12 @@ vi.stubGlobal("fetch", fetchMock)
 
 const {
   lookupCepAction,
-  placeOrderAction,
+  payWithMercadoPagoAction,
   saveAddressAction,
   saveBuyerAction,
   saveContactAction,
   saveShippingAction,
+  syncPaymentAction,
 } = await import("../actions")
 
 const CHECK_FIELDS = "Confira os campos destacados."
@@ -99,6 +111,9 @@ beforeEach(() => {
     getLastOrderId,
     requestHeaders,
     fetchMock,
+    setLastOrderId,
+    removeCartId,
+    revalidateTag,
   ]) {
     mock.mockReset()
   }
@@ -424,172 +439,181 @@ describe("saveShippingAction", () => {
   })
 })
 
-describe("placeOrderAction", () => {
-  const cart = (sessions: { provider_id: string; status: string }[] = []) => ({
-    id: "cart_1",
-    payment_collection: sessions.length
-      ? { id: "paycol_1", payment_sessions: sessions }
-      : undefined,
-  })
+const PROVIDER = "pp_mercadopago_mercadopago"
+const CHECKOUT_URL = "https://mp.example/checkout/1"
+const NEW_URL = "https://mp.example/checkout/2"
+const RECEBIDO =
+  "Recebemos seu pagamento, vamos entrar em contato para confirmar o pedido."
+const PAYMENT_FAILED = "Não foi possível concluir o pagamento. Tente de novo."
 
-  it("inicia o pagamento de teste que falta e conclui", async () => {
-    retrieveCart.mockResolvedValue(cart())
-    placeOrder.mockImplementation(() => redirect("/pedido/order_1/confirmado"))
+const mpSession = (
+  data: Record<string, unknown> = {},
+  status = "pending"
+) => ({
+  provider_id: PROVIDER,
+  status,
+  data: { checkout_url: CHECKOUT_URL, amount: "125.30", ...data },
+})
 
-    await expect(placeOrderAction()).rejects.toMatchObject({
-      digest: expect.stringContaining("/pedido/order_1/confirmado"),
+const payCart = (
+  sessions: ReturnType<typeof mpSession>[] = [],
+  extra: Record<string, unknown> = {}
+) => ({
+  id: "cart_1",
+  email: "maria@example.com",
+  total: 125.3,
+  metadata: {},
+  payment_collection: sessions.length
+    ? { id: "paycol_1", payment_sessions: sessions }
+    : undefined,
+  ...extra,
+})
+
+const redirectsTo = (url: string) => ({
+  digest: expect.stringContaining(`;${url};`),
+})
+
+describe("payWithMercadoPagoAction", () => {
+  beforeEach(() => {
+    initiatePaymentSession.mockResolvedValue({
+      payment_collection: {
+        payment_sessions: [mpSession({ checkout_url: NEW_URL })],
+      },
     })
-    expect(initiatePaymentSession).toHaveBeenCalledWith(cart(), {
-      provider_id: "pp_system_default",
-    })
-    expect(placeOrder).toHaveBeenCalled()
   })
 
-  it("com a sessão já iniciada, só conclui", async () => {
-    retrieveCart.mockResolvedValue(
-      cart([{ provider_id: "pp_system_default", status: "pending" }])
-    )
-    placeOrder.mockImplementation(() => redirect("/pedido/order_1/confirmado"))
-
-    await expect(placeOrderAction()).rejects.toBeDefined()
-    expect(initiatePaymentSession).not.toHaveBeenCalled()
-  })
-
-  it("lê se o carrinho já foi concluído", async () => {
-    retrieveCart.mockResolvedValue(cart())
-    placeOrder.mockImplementation(() => redirect("/pedido/order_1/confirmado"))
-
-    await expect(placeOrderAction()).rejects.toBeDefined()
-    expect(retrieveCart.mock.calls[0][1]).toEqual(
-      expect.stringContaining("completed_at")
-    )
-  })
-
-  it.each(["requires_more", "authorized", "captured"])(
-    "sessão %s já existe: não inicia outra",
+  it.each(["pending", "requires_more", "authorized", "captured"])(
+    "reuses live session with same amount (%s)",
     async (status) => {
-      retrieveCart.mockResolvedValue(
-        cart([{ provider_id: "pp_system_default", status }])
-      )
-      placeOrder.mockImplementation(() =>
-        redirect("/pedido/order_1/confirmado")
-      )
+      retrieveCart.mockResolvedValue(payCart([mpSession({}, status)]))
 
-      await expect(placeOrderAction()).rejects.toBeDefined()
+      await expect(payWithMercadoPagoAction()).rejects.toMatchObject(
+        redirectsTo(CHECKOUT_URL)
+      )
       expect(initiatePaymentSession).not.toHaveBeenCalled()
+      expect(placeOrder).not.toHaveBeenCalled()
     }
   )
 
-  it("carrinho concluído em outra aba: vai para o pedido sem reabrir o pagamento", async () => {
-    retrieveCart.mockResolvedValue({
-      ...cart([{ provider_id: "pp_system_default", status: "authorized" }]),
-      completed_at: "2026-12-29T10:00:00Z",
+  it("lê o carrinho sem cache, com total, e-mail e metadata", async () => {
+    retrieveCart.mockResolvedValue(payCart())
+
+    await expect(payWithMercadoPagoAction()).rejects.toBeDefined()
+    const [, fields, cache] = retrieveCart.mock.calls[0]
+    for (const field of ["completed_at", "total", "email", "metadata"]) {
+      expect(fields).toContain(field)
+    }
+    expect(cache).toBe("no-store")
+  })
+
+  it.each([
+    ["total changed", mpSession({ amount: "100.00" })],
+    ["session canceled", mpSession({}, "canceled")],
+    ["session without url", mpSession({ checkout_url: "" })],
+    ["other provider", { ...mpSession(), provider_id: "pp_other" }],
+  ])("new session when %s", async (_case, session) => {
+    const cart = payCart([session])
+    retrieveCart.mockResolvedValue(cart)
+
+    await expect(payWithMercadoPagoAction()).rejects.toMatchObject(
+      redirectsTo(NEW_URL)
+    )
+    expect(initiatePaymentSession).toHaveBeenCalledWith(cart, {
+      provider_id: PROVIDER,
+      data: { email: "maria@example.com", cart_id: "cart_1" },
     })
+  })
+
+  it("sessão nova sem checkout_url: avisa", async () => {
+    retrieveCart.mockResolvedValue(payCart())
+    initiatePaymentSession.mockResolvedValue({ payment_collection: {} })
+
+    await expect(payWithMercadoPagoAction()).resolves.toEqual({
+      ok: false,
+      message: PAYMENT_FAILED,
+    })
+  })
+
+  it("completed cart goes to order", async () => {
+    retrieveCart.mockResolvedValue(
+      payCart([mpSession({}, "authorized")], {
+        completed_at: "2026-12-29T10:00:00Z",
+        metadata: { payment_received: {} },
+      })
+    )
     placeOrder.mockImplementation(() => redirect("/pedido/order_1/confirmado"))
 
-    await expect(placeOrderAction()).rejects.toMatchObject({
-      digest: expect.stringContaining(";/pedido/order_1/confirmado;"),
-    })
+    await expect(payWithMercadoPagoAction()).rejects.toMatchObject(
+      redirectsTo("/pedido/order_1/confirmado")
+    )
     expect(initiatePaymentSession).not.toHaveBeenCalled()
     expect(placeOrder).toHaveBeenCalledWith("cart_1")
   })
 
-  it("falhou porque a outra aba concluiu antes: relê sem cache e vai para o pedido", async () => {
+  it("falhou porque o pedido saiu no meio do caminho: vai para o pedido", async () => {
     retrieveCart
-      .mockResolvedValueOnce(cart())
+      .mockResolvedValueOnce(payCart())
       .mockResolvedValueOnce({
-        ...cart(),
+        id: "cart_1",
         completed_at: "2026-12-29T10:00:00Z",
       })
     initiatePaymentSession.mockRejectedValue(starterError("Cart is completed"))
     placeOrder.mockImplementation(() => redirect("/pedido/order_1/confirmado"))
 
-    await expect(placeOrderAction()).rejects.toMatchObject({
-      digest: expect.stringContaining(";/pedido/order_1/confirmado;"),
-    })
+    await expect(payWithMercadoPagoAction()).rejects.toMatchObject(
+      redirectsTo("/pedido/order_1/confirmado")
+    )
     expect(retrieveCart).toHaveBeenLastCalledWith(
       "cart_1",
       expect.stringContaining("completed_at"),
       "no-store"
     )
-    expect(placeOrder).toHaveBeenCalledTimes(1)
   })
 
-  it("falha com o carrinho ainda aberto não tenta concluir de novo", async () => {
-    retrieveCart.mockResolvedValue(
-      cart([{ provider_id: "pp_system_default", status: "pending" }])
-    )
-    placeOrder.mockRejectedValue(starterError("Payment sessions are required"))
+  it("received cart shows received copy (409 da sessão)", async () => {
+    retrieveCart.mockResolvedValue(payCart())
+    initiatePaymentSession.mockRejectedValue(starterError(RECEBIDO))
 
-    await expect(placeOrderAction()).resolves.toEqual({
+    await expect(payWithMercadoPagoAction()).resolves.toEqual({
       ok: false,
-      message: "Não foi possível criar o pedido. Tente de novo.",
+      message: RECEBIDO,
     })
-    expect(placeOrder).toHaveBeenCalledTimes(1)
+  })
+
+  it("carrinho com pagamento recebido não volta ao Mercado Pago", async () => {
+    retrieveCart.mockResolvedValue(
+      payCart([mpSession()], { metadata: { payment_received: {} } })
+    )
+
+    await expect(payWithMercadoPagoAction()).resolves.toEqual({
+      ok: false,
+      message: RECEBIDO,
+    })
+    expect(initiatePaymentSession).not.toHaveBeenCalled()
   })
 
   it.each([
     "CPF inválido. Confira o número.",
-    "Informe um telefone com DDD.",
     "A quantidade mínima deste produto é 10 caixas.",
-  ])("conclusão recusada devolve o texto do servidor: %s", async (message) => {
-    retrieveCart.mockResolvedValue(
-      cart([{ provider_id: "pp_system_default", status: "pending" }])
-    )
-    placeOrder.mockRejectedValue(starterError(message))
+  ])("recusa devolve o texto do servidor: %s", async (message) => {
+    retrieveCart.mockResolvedValue(payCart())
+    initiatePaymentSession.mockRejectedValue(starterError(message))
 
-    await expect(placeOrderAction()).resolves.toEqual({ ok: false, message })
-    expect(warn).toHaveBeenCalled()
-  })
-
-  it("recusa em inglês vira a mensagem fixa de pedido", async () => {
-    retrieveCart.mockResolvedValue(
-      cart([{ provider_id: "pp_system_default", status: "pending" }])
-    )
-    placeOrder.mockRejectedValue(
-      starterError("Shipping methods are required to complete the cart")
-    )
-
-    await expect(placeOrderAction()).resolves.toEqual({
+    await expect(payWithMercadoPagoAction()).resolves.toEqual({
       ok: false,
-      message: "Não foi possível criar o pedido. Tente de novo.",
+      message,
     })
-    expect(error).toHaveBeenCalled()
-  })
-
-  it("pagamento recusado (o carrinho volta sem pedido)", async () => {
-    retrieveCart.mockResolvedValue(
-      cart([{ provider_id: "pp_system_default", status: "pending" }])
-    )
-    placeOrder.mockResolvedValue({
-      ...cart([{ provider_id: "pp_system_default", status: "error" }]),
-      email: "maria@example.com",
-      metadata: { buyer: pfBuyer },
-    })
-
-    await expect(placeOrderAction()).resolves.toEqual({
-      ok: false,
-      message: "Não foi possível concluir o pagamento. Tente de novo.",
-    })
-    // O carrinho devolvido vai para o log, sem os dados do comprador.
-    expect(warn).toHaveBeenCalledWith(
-      "[checkout] pagamento não autorizado na conclusão",
-      {
-        cart_id: "cart_1",
-        payment_sessions: [{ provider_id: "pp_system_default", status: "error" }],
-      }
-    )
+    expect(placeOrder).not.toHaveBeenCalled()
   })
 
   it("sem carrinho, avisa", async () => {
     retrieveCart.mockResolvedValue(null)
-    getLastOrderId.mockResolvedValue(undefined)
+    getCartId.mockResolvedValue(undefined)
 
-    await expect(placeOrderAction()).resolves.toEqual({
+    await expect(payWithMercadoPagoAction()).resolves.toEqual({
       ok: false,
       message: "Não encontramos o seu carrinho. Volte ao carrinho e tente de novo.",
     })
-    expect(placeOrder).not.toHaveBeenCalled()
   })
 
   it("carrinho novo que não carregou não leva ao pedido anterior", async () => {
@@ -597,7 +621,9 @@ describe("placeOrderAction", () => {
     getCartId.mockResolvedValue("cart_2")
     getLastOrderId.mockResolvedValue("order_1")
 
-    await expect(placeOrderAction()).resolves.toMatchObject({ ok: false })
+    await expect(payWithMercadoPagoAction()).resolves.toMatchObject({
+      ok: false,
+    })
   })
 
   it("segundo envio, com o carrinho já virado pedido: vai para o pedido", async () => {
@@ -605,9 +631,71 @@ describe("placeOrderAction", () => {
     getCartId.mockResolvedValue(undefined)
     getLastOrderId.mockResolvedValue("order_1")
 
-    await expect(placeOrderAction()).rejects.toMatchObject({
-      digest: expect.stringContaining(";/pedido/order_1/confirmado;"),
+    await expect(payWithMercadoPagoAction()).rejects.toMatchObject(
+      redirectsTo("/pedido/order_1/confirmado")
+    )
+  })
+})
+
+describe("syncPaymentAction", () => {
+  it("consulta o backend com o IP do cliente", async () => {
+    fetchMock.mockResolvedValue(
+      reply(200, { state: "waiting", checkout_url: CHECKOUT_URL })
+    )
+
+    await expect(syncPaymentAction()).resolves.toEqual({ state: "waiting" })
+
+    const [url, init] = fetchMock.mock.calls[0] as [URL, RequestInit]
+    const headers = new Headers(init.headers)
+    expect(url.toString()).toMatch(/\/store\/mercadopago\/carts\/cart_1\/sync$/)
+    expect(init.method).toBe("POST")
+    expect(headers.get("x-publishable-api-key")).toBe("pk_teste")
+    expect(headers.get("x-forwarded-for")).toBe("203.0.113.7")
+    expect(removeCartId).not.toHaveBeenCalled()
+  })
+
+  it("placed: grava o último pedido e apaga o cookie do carrinho", async () => {
+    fetchMock.mockResolvedValue(
+      reply(200, { state: "placed", order_id: "order_1" })
+    )
+
+    await expect(syncPaymentAction()).resolves.toEqual({
+      state: "placed",
+      order_id: "order_1",
     })
-    expect(placeOrder).not.toHaveBeenCalled()
+    expect(setLastOrderId).toHaveBeenCalledWith("order_1")
+    expect(removeCartId).toHaveBeenCalled()
+    expect(revalidateTag).toHaveBeenCalledWith("carts-1", { expire: 0 })
+    expect(revalidateTag).toHaveBeenCalledWith("orders-1", { expire: 0 })
+  })
+
+  it.each(["received", "none"])("%s passa adiante", async (state) => {
+    fetchMock.mockResolvedValue(reply(200, { state }))
+
+    await expect(syncPaymentAction()).resolves.toEqual({ state })
+  })
+
+  it("sem cookie de carrinho: none, sem chamar o backend", async () => {
+    getCartId.mockResolvedValue(undefined)
+    getLastOrderId.mockResolvedValue(undefined)
+
+    await expect(syncPaymentAction()).resolves.toEqual({ state: "none" })
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it("sem cookie de carrinho, mas com pedido recém-criado: placed", async () => {
+    getCartId.mockResolvedValue(undefined)
+    getLastOrderId.mockResolvedValue("order_1")
+
+    await expect(syncPaymentAction()).resolves.toEqual({
+      state: "placed",
+      order_id: "order_1",
+    })
+  })
+
+  it.each([429, 500])("%i do backend: continua esperando", async (status) => {
+    fetchMock.mockResolvedValue(reply(status, { message: "x" }))
+
+    await expect(syncPaymentAction()).resolves.toEqual({ state: "waiting" })
   })
 })

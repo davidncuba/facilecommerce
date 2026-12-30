@@ -1,13 +1,11 @@
 "use client"
 
+import { FORMA_DE_PAGAMENTO } from "./payment-copy"
 import { RadioGroup, Section, type SectionState } from "./section"
 
-/** O pagamento de teste do Medusa (`pp_system_default`), até a 3b. */
-export const TEST_PAYMENT_LABEL = "Pagamento de teste"
-
 /**
- * 5 Pagamento. Só há o pagamento de teste: a sessão é iniciada ao finalizar
- * o pedido.
+ * 5 Pagamento. Só há o Mercado Pago: a sessão é iniciada no botão "Pagar com
+ * Mercado Pago", que leva o cliente para lá.
  */
 export default function PaymentSection({ state }: { state: SectionState }) {
   return (
@@ -15,8 +13,8 @@ export default function PaymentSection({ state }: { state: SectionState }) {
       <RadioGroup
         name="payment_method"
         legend="Forma de pagamento"
-        options={[["pp_system_default", TEST_PAYMENT_LABEL]] as const}
-        value="pp_system_default"
+        options={[["mercadopago", FORMA_DE_PAGAMENTO]] as const}
+        value="mercadopago"
         onChange={() => {}}
       />
     </Section>
