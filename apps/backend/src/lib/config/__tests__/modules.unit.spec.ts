@@ -64,3 +64,27 @@ it("registra o provider do Mercado Pago só quando configurado, com e sem redis"
   expect(buildModules(env({ ...mercadopago, REDIS_URL: "redis://r:6379/0" }))).toContainEqual(paymentModule)
   expect(JSON.stringify(buildModules(env()))).not.toContain("mercadopago")
 })
+
+const s3 = { S3_FILE_BUCKET: "balde", S3_FILE_URL: "https://arquivos.loja.com.br", S3_REGION: "us-east-1" }
+
+it("com S3, registra o módulo de arquivos com a credencial da instância", () =>
+  expect(buildModules(env(s3))).toContainEqual({
+    resolve: "@medusajs/medusa/file",
+    options: {
+      providers: [
+        {
+          resolve: "@medusajs/medusa/file-s3",
+          id: "s3",
+          options: {
+            bucket: "balde",
+            file_url: "https://arquivos.loja.com.br",
+            region: "us-east-1",
+            authentication_method: "s3-iam-role",
+          },
+        },
+      ],
+    },
+  }))
+
+it("sem S3, não mexe no módulo de arquivos", () =>
+  expect(buildModules(env()).map((m) => m.resolve)).not.toContain("@medusajs/medusa/file"))

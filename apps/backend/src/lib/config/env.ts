@@ -13,6 +13,14 @@ export type AppEnv = {
   authCors: string
   workerMode: "shared" | "server" | "worker"
   adminDisabled: boolean
+  /** Ausente sem `S3_FILE_BUCKET`: os arquivos ficam no disco local. */
+  files?: {
+    bucket: string
+    fileUrl: string
+    region: string
+  }
+  /** Segredo que o servidor da loja apresenta ao backend. */
+  storeServerSecret?: string
   /** Ausente sem `MERCADOPAGO_ACCESS_TOKEN`: a loja sobe sem o provider. */
   mercadopago?: {
     accessToken: string
@@ -41,11 +49,12 @@ const optional = <T extends z.ZodType>(schema: T) =>
 
 const EnvSchema = z.object({
   NODE_ENV: optional(
-    z
-      .enum(["development", "test", "production"], {
-        error: "deve ser development, test ou production",
-      })
-      .default("development")
+    z.enum(["development", "test", "production"], {
+      error: (issue) =>
+        issue.input === undefined
+          ? "é obrigatória"
+          : "deve ser development, test ou production",
+    })
   ),
   STORE_SLUG: required,
   STORE_PROFILE_PATH: required,
@@ -72,10 +81,24 @@ const EnvSchema = z.object({
   MERCADOPAGO_WEBHOOK_SECRET: optional(z.string().optional()),
   MERCADOPAGO_API_URL: optional(z.string().optional()),
   STORE_PUBLIC_URL: optional(z.string().optional()),
+  S3_FILE_BUCKET: optional(z.string().optional()),
+  S3_FILE_URL: optional(z.string().optional()),
+  S3_REGION: optional(z.string().optional()),
+  STORE_SERVER_SECRET: optional(z.string().optional()),
+  /** Só no `RUN` do build da imagem, onde os segredos ainda não existem. */
+  FACILE_BUILD: optional(z.string().optional()),
 })
 
-const SECRET_KEYS = ["JWT_SECRET", "COOKIE_SECRET"] as const
+const SECRET_KEYS = [
+  "JWT_SECRET",
+  "COOKIE_SECRET",
+  "STORE_SERVER_SECRET",
+] as const
 const CORS_KEYS = ["STORE_CORS", "ADMIN_CORS", "AUTH_CORS"] as const
+const S3_KEYS = ["S3_FILE_BUCKET", "S3_FILE_URL", "S3_REGION"] as const
+const MERCADOPAGO_API_URL = "https://api.mercadopago.com"
+/** Os delimitadores que o Medusa trata como regex numa origem de CORS. */
+const CORS_REGEX = /^([/~@;%#'])(.*?)\1([gimsuy]*)$/
 const MIN_SECRET_LENGTH = 32
 /** Com o token presente, ou em produção, as três andam juntas. */
 const MERCADOPAGO_KEYS = [
@@ -99,7 +122,10 @@ function productionIssues(data: z.infer<typeof EnvSchema>): string[] {
   }
 
   for (const key of SECRET_KEYS) {
-    if (isWeakSecret(data[key])) {
+    const secret = data[key]
+    if (!secret) {
+      issues.push(`${key}: é obrigatória em produção`)
+    } else if (isWeakSecret(secret)) {
       issues.push(
         `${key}: em produção precisa de ao menos ${MIN_SECRET_LENGTH} caracteres e não pode ser "supersecret" nem um valor de exemplo (${PUBLIC_SECRET_MARKERS.join(", ")})`
       )
@@ -107,8 +133,26 @@ function productionIssues(data: z.infer<typeof EnvSchema>): string[] {
   }
 
   for (const key of CORS_KEYS) {
-    if (data[key].split(",").some((origin) => origin.includes("*"))) {
+    const origins = data[key].split(",").map((origin) => origin.trim())
+    if (origins.some((origin) => CORS_REGEX.test(origin))) {
+      issues.push(`${key}: origem em forma de regex não é permitida em produção`)
+    } else if (origins.some((origin) => origin.includes("*"))) {
       issues.push(`${key}: curinga "*" não é permitido em produção`)
+    }
+  }
+
+  const apiUrl = data.MERCADOPAGO_API_URL
+  if (apiUrl && apiUrl.replace(/\/+$/, "") !== MERCADOPAGO_API_URL) {
+    issues.push(
+      `MERCADOPAGO_API_URL: em produção deve ficar vazia ou ser ${MERCADOPAGO_API_URL}`
+    )
+  }
+  if (data.STORE_PUBLIC_URL && !data.STORE_PUBLIC_URL.startsWith("https://")) {
+    issues.push("STORE_PUBLIC_URL: precisa ser https em produção")
+  }
+  for (const key of S3_KEYS) {
+    if (!data[key]) {
+      issues.push(`${key}: é obrigatória em produção`)
     }
   }
 
@@ -124,6 +168,28 @@ function mercadoPagoIssues(data: z.infer<typeof EnvSchema>): string[] {
   return MERCADOPAGO_KEYS.filter((key) => !data[key]).map(
     (key) => `${key}: é obrigatória ${when}`
   )
+}
+
+/** Fora de produção o S3 é opcional, mas não pela metade. */
+function s3Issues(data: z.infer<typeof EnvSchema>): string[] {
+  if (data.NODE_ENV === "production" || !data.S3_FILE_BUCKET) {
+    return []
+  }
+  return S3_KEYS.filter((key) => !data[key]).map(
+    (key) => `${key}: é obrigatória com S3_FILE_BUCKET`
+  )
+}
+
+function filesConfig(data: z.infer<typeof EnvSchema>): AppEnv["files"] {
+  const {
+    S3_FILE_BUCKET: bucket,
+    S3_FILE_URL: fileUrl,
+    S3_REGION: region,
+  } = data
+  if (!bucket || !fileUrl || !region) {
+    return undefined
+  }
+  return { bucket, fileUrl, region }
 }
 
 function mercadoPagoConfig(
@@ -162,8 +228,11 @@ export function validateEnv(env: Record<string, string | undefined>): AppEnv {
   }
 
   const data = result.data
+  const checkProduction =
+    data.NODE_ENV === "production" && data.FACILE_BUILD !== "1"
   const issues = [
-    ...(data.NODE_ENV === "production" ? productionIssues(data) : []),
+    ...(checkProduction ? productionIssues(data) : []),
+    ...s3Issues(data),
     ...mercadoPagoIssues(data),
   ]
   if (issues.length) {
@@ -183,6 +252,8 @@ export function validateEnv(env: Record<string, string | undefined>): AppEnv {
     authCors: data.AUTH_CORS,
     workerMode: data.MEDUSA_WORKER_MODE,
     adminDisabled: data.ADMIN_DISABLED === "true",
+    files: filesConfig(data),
+    storeServerSecret: data.STORE_SERVER_SECRET,
     mercadopago: mercadoPagoConfig(data),
   }
 }

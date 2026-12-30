@@ -8,7 +8,11 @@ const mercadopago = {
   MERCADOPAGO_ACCESS_TOKEN: "token", MERCADOPAGO_WEBHOOK_SECRET: "segredo-do-webhook",
   STORE_PUBLIC_URL: "https://loja.com.br",
 }
-const prod = { ...base, ...mercadopago, NODE_ENV: "production", REDIS_URL: "redis://r:6379/0" }
+const s3 = { S3_FILE_BUCKET: "balde", S3_FILE_URL: "https://arquivos.loja.com.br", S3_REGION: "us-east-1" }
+const prod = {
+  ...base, ...mercadopago, ...s3, NODE_ENV: "production", REDIS_URL: "redis://r:6379/0",
+  STORE_SERVER_SECRET: "s".repeat(32),
+}
 
 it("aceita ambiente de desenvolvimento sem redis", () => {
   const e = validateEnv(base)
@@ -74,5 +78,71 @@ it("token sem segredo ou sem URL da loja é recusado", () => {
 it("produção exige o Mercado Pago", () => {
   for (const name of Object.keys(mercadopago)) {
     expect(() => validateEnv({ ...prod, [name]: undefined })).toThrow(new RegExp(name))
+  }
+})
+
+it("exige NODE_ENV", () => {
+  for (const value of [undefined, "", "  "]) {
+    expect(() => validateEnv({ ...base, NODE_ENV: value })).toThrow("NODE_ENV: é obrigatória")
+  }
+  expect(() => validateEnv({ ...base, NODE_ENV: "prod" })).toThrow("NODE_ENV: deve ser development, test ou production")
+})
+
+it("produção recusa origem de CORS em forma de regex, com ou sem flags", () => {
+  for (const name of ["STORE_CORS", "ADMIN_CORS", "AUTH_CORS"]) {
+    for (const origin of ["/.*/", "/loja/", "/loja/i", "https://loja.com.br, /vercel/"]) {
+      expect(() => validateEnv({ ...prod, [name]: origin })).toThrow(new RegExp(`${name}: .*regex`))
+    }
+  }
+  expect(validateEnv({ ...prod, STORE_CORS: "https://homolog.yespack.com.br" }).storeCors).toBe("https://homolog.yespack.com.br")
+  expect(() => validateEnv({ ...base, STORE_CORS: "/loja/" })).not.toThrow()
+})
+
+it("produção só aceita a API oficial do Mercado Pago", () => {
+  for (const url of ["http://127.0.0.1:9877", "http://api.mercadopago.com", "https://api.mercadopago.com.invalido.com"]) {
+    expect(() => validateEnv({ ...prod, MERCADOPAGO_API_URL: url })).toThrow(/MERCADOPAGO_API_URL/)
+  }
+  expect(() => validateEnv({ ...prod, MERCADOPAGO_API_URL: undefined })).not.toThrow()
+  expect(() => validateEnv({ ...prod, MERCADOPAGO_API_URL: "https://api.mercadopago.com" })).not.toThrow()
+})
+
+it("produção exige https na URL da loja", () =>
+  expect(() => validateEnv({ ...prod, STORE_PUBLIC_URL: "http://homolog.yespack.com.br" }))
+    .toThrow("STORE_PUBLIC_URL: precisa ser https"))
+
+it("produção exige as três variáveis do S3", () => {
+  for (const name of Object.keys(s3)) {
+    expect(() => validateEnv({ ...prod, [name]: undefined })).toThrow(`${name}: é obrigatória em produção`)
+  }
+})
+
+it("produção exige STORE_SERVER_SECRET forte", () => {
+  for (const value of [undefined, "x".repeat(31), "um-segredo-longo-qualquer-change-me-000000"]) {
+    expect(() => validateEnv({ ...prod, STORE_SERVER_SECRET: value })).toThrow(/STORE_SERVER_SECRET/)
+  }
+  expect(validateEnv(prod).storeServerSecret).toBe("s".repeat(32))
+  expect(validateEnv(base).storeServerSecret).toBeUndefined()
+})
+
+it("FACILE_BUILD=1 pula só as exigências de produção, para o build da imagem", () => {
+  const build = {
+    ...base, ...mercadopago, NODE_ENV: "production",
+    JWT_SECRET: "change-me", COOKIE_SECRET: "change-me", STORE_CORS: "/.*/",
+  }
+  expect(() => validateEnv({ ...build, FACILE_BUILD: "1" })).not.toThrow()
+  expect(() => validateEnv(build)).toThrow(EnvError)
+  expect(() => validateEnv({ ...build, FACILE_BUILD: "true" })).toThrow(EnvError)
+  // O resto da validação continua valendo.
+  expect(() => validateEnv({ ...build, FACILE_BUILD: "1", DATABASE_URL: undefined })).toThrow(/DATABASE_URL/)
+  expect(() => validateEnv({ ...build, FACILE_BUILD: "1", STORE_PUBLIC_URL: undefined })).toThrow(/STORE_PUBLIC_URL/)
+})
+
+it("arquivos no S3: ausentes sem o bucket, completos com os três", () => {
+  expect(validateEnv(base).files).toBeUndefined()
+  expect(validateEnv({ ...base, ...s3 }).files).toEqual({
+    bucket: "balde", fileUrl: "https://arquivos.loja.com.br", region: "us-east-1",
+  })
+  for (const name of ["S3_FILE_URL", "S3_REGION"]) {
+    expect(() => validateEnv({ ...base, ...s3, [name]: "" })).toThrow(new RegExp(name))
   }
 })

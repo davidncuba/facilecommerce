@@ -55,6 +55,36 @@ const paymentModules = ({ mercadopago }: AppEnv): ModuleConfig[] => {
 }
 
 /**
+ * Sem S3, fica o provider local padrão do `defineConfig`. A credencial vem do
+ * papel da instância.
+ */
+const fileModules = ({ files }: AppEnv): ModuleConfig[] => {
+  if (!files) {
+    return []
+  }
+  const { bucket, fileUrl, region } = files
+  return [
+    {
+      resolve: "@medusajs/medusa/file",
+      options: {
+        providers: [
+          {
+            resolve: "@medusajs/medusa/file-s3",
+            id: "s3",
+            options: {
+              bucket,
+              file_url: fileUrl,
+              region,
+              authentication_method: "s3-iam-role",
+            },
+          },
+        ],
+      },
+    },
+  ]
+}
+
+/**
  * Sem Redis, `defineConfig` já registra as versões em memória. Com Redis, cada
  * entrada de infraestrutura abaixo substitui o módulo padrão de mesma chave.
  */
@@ -64,6 +94,7 @@ export function buildModules(env: AppEnv): ModuleConfig[] {
     ...customModules,
     searchModule(env),
     ...paymentModules(env),
+    ...fileModules(env),
   ]
   if (!redisUrl) {
     return modules
