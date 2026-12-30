@@ -20,6 +20,17 @@ const CONFIRMANDO =
 const RECEBIDO =
   "Recebemos seu pagamento, vamos entrar em contato para confirmar o pedido."
 
+const NAO_ENCONTRADO =
+  "Não encontramos o pagamento. Se o PIX expirou ou a compra não foi concluída, volte ao carrinho e tente de novo."
+
+const expectNotFound = () => {
+  expect(screen.getByText(NAO_ENCONTRADO)).toBeInTheDocument()
+  expect(
+    screen.getByRole("link", { name: "Voltar ao carrinho" })
+  ).toHaveAttribute("href", "/carrinho")
+  expect(screen.queryByText(CONFIRMANDO)).toBeNull()
+}
+
 const advance = (ms: number) =>
   act(async () => {
     await vi.advanceTimersByTimeAsync(ms)
@@ -101,7 +112,7 @@ describe("PaymentReturn", () => {
 
   it.each([
     ["received", RECEBIDO],
-    ["none", CONFIRMANDO],
+    ["no_cart", CONFIRMANDO],
   ])("%s: mostra o texto e para de consultar", async (state, copy) => {
     syncPaymentAction.mockResolvedValue({ state })
     await renderReturn("pendente")
@@ -110,6 +121,45 @@ describe("PaymentReturn", () => {
     expect(screen.queryByText(TEXTO)).toBeNull()
     await advance(60_000)
     expect(syncPaymentAction).toHaveBeenCalledTimes(1)
+  })
+
+  it("aprovado sem cookies: CONFIRMANDO na hora", async () => {
+    syncPaymentAction.mockResolvedValue({ state: "no_cart" })
+    await renderReturn("aprovado")
+
+    expect(screen.getByText(CONFIRMANDO)).toBeInTheDocument()
+  })
+
+  it("pendente + none: não diz que recebeu e oferece o carrinho", async () => {
+    syncPaymentAction.mockResolvedValue({ state: "none" })
+    await renderReturn("pendente")
+
+    expectNotFound()
+    await advance(60_000)
+    expect(syncPaymentAction).toHaveBeenCalledTimes(1)
+  })
+
+  it("aprovado + none: consulta até 60 s e então diz que não encontrou", async () => {
+    syncPaymentAction.mockResolvedValue({ state: "none" })
+    await renderReturn("aprovado")
+
+    await advance(59_999)
+    expect(screen.queryByText(NAO_ENCONTRADO)).toBeNull()
+    expect(screen.queryByText(CONFIRMANDO)).toBeNull()
+    expect(syncPaymentAction).toHaveBeenCalledTimes(12)
+    await advance(1)
+    expectNotFound()
+    await advance(60_000)
+    expect(syncPaymentAction).toHaveBeenCalledTimes(12)
+  })
+
+  it("aprovado: none e depois waiting termina em CONFIRMANDO", async () => {
+    syncPaymentAction.mockResolvedValueOnce({ state: "none" })
+    await renderReturn("aprovado")
+    await advance(60_000)
+
+    expect(screen.getByText(CONFIRMANDO)).toBeInTheDocument()
+    expect(screen.queryByText(NAO_ENCONTRADO)).toBeNull()
   })
 
   it("falha na rede não vira erro: tenta de novo", async () => {

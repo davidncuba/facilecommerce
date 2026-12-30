@@ -38,7 +38,7 @@ describe("/checkout/retorno", () => {
   })
 
   it("retorno without cart shows confirming copy", async () => {
-    syncPaymentAction.mockResolvedValue({ state: "none" })
+    syncPaymentAction.mockResolvedValue({ state: "no_cart" })
     render(await page("aprovado"))
 
     expect(

@@ -9,7 +9,7 @@ export const MERCADOPAGO_PROVIDER_ID = "pp_mercadopago_mercadopago"
 
 export type SyncState =
   | { state: "placed"; order_id: string }
-  | { state: "waiting" }
+  | { state: "waiting"; checkout_url?: string }
   | { state: "received" }
   | { state: "none" }
 

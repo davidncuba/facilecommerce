@@ -1,6 +1,8 @@
 "use client"
 
+import { Button } from "@facilecommerce/ui/components/button"
 import { Loader2 } from "lucide-react"
+import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useEffect, useState } from "react"
 
@@ -9,7 +11,9 @@ import {
   AGUARDANDO_TEXTO,
   AGUARDANDO_TITULO,
   CONFIRMANDO,
+  NAO_ENCONTRADO,
   RECEBIDO,
+  VOLTAR_AO_CARRINHO,
 } from "./payment-copy"
 
 // A rota de sync aceita 20 consultas por minuto por IP.
@@ -17,8 +21,8 @@ const APPROVED_INTERVAL = 5_000
 const APPROVED_TIMEOUT = 60_000
 const PENDING_INTERVAL = 10_000
 
-/** `final`: não há mais o que consultar. */
-type View = "waiting" | "received" | "final"
+/** `confirming` e `not_found` encerram a consulta, como `received`. */
+type View = "waiting" | "received" | "confirming" | "not_found"
 
 /**
  * A volta do Mercado Pago: consulta o backend até o carrinho virar pedido.
@@ -34,42 +38,62 @@ export default function PaymentReturn({
   const approved = result === "aprovado"
 
   useEffect(() => {
-    let stopped = false
+    let active = true
+    let done = false
+    let expired = false
+    // A última resposta foi `none`: não há pagamento para este carrinho.
+    let missing = false
     let next: ReturnType<typeof setTimeout> | undefined
+    let deadline: ReturnType<typeof setTimeout> | undefined
 
     const stop = () => {
-      stopped = true
+      done = true
       clearTimeout(next)
+      clearTimeout(deadline)
     }
 
-    const deadline = approved
-      ? setTimeout(() => {
-          stop()
-          setView("final")
-        }, APPROVED_TIMEOUT)
-      : undefined
+    const giveUp = () => setView(missing ? "not_found" : "confirming")
 
-    let active = true
+    if (approved) {
+      deadline = setTimeout(() => {
+        expired = true
+        clearTimeout(next)
+        giveUp()
+      }, APPROVED_TIMEOUT)
+    }
 
     const poll = async () => {
       // Falha de rede não é resposta: tenta de novo.
       const sync = await syncPaymentAction().catch(() => null)
 
-      if (!active) {
+      if (!active || done) {
         return
       }
 
       if (sync?.state === "placed") {
         stop()
-        clearTimeout(deadline)
         router.replace(
           `/pedido/${encodeURIComponent(sync.order_id)}/confirmado`
         )
-      } else if (sync?.state === "received" || sync?.state === "none") {
+        return
+      }
+      if (sync?.state === "received" || sync?.state === "no_cart") {
         stop()
-        clearTimeout(deadline)
-        setView(sync.state === "received" ? "received" : "final")
-      } else if (!stopped) {
+        setView(sync.state === "received" ? "received" : "confirming")
+        return
+      }
+
+      if (sync) {
+        missing = sync.state === "none"
+      }
+
+      // Aprovado pode ainda não ter chegado ao backend: só desiste no prazo.
+      if (missing && !approved) {
+        stop()
+        giveUp()
+      } else if (expired) {
+        giveUp()
+      } else {
         next = setTimeout(
           poll,
           approved ? APPROVED_INTERVAL : PENDING_INTERVAL
@@ -82,7 +106,6 @@ export default function PaymentReturn({
     return () => {
       active = false
       stop()
-      clearTimeout(deadline)
     }
   }, [approved, router])
 
@@ -93,8 +116,15 @@ export default function PaymentReturn({
     >
       {view === "received" ? (
         <p className="max-w-prose font-medium">{RECEBIDO}</p>
-      ) : view === "final" ? (
+      ) : view === "confirming" ? (
         <p className="max-w-prose font-medium">{CONFIRMANDO}</p>
+      ) : view === "not_found" ? (
+        <>
+          <p className="max-w-prose font-medium">{NAO_ENCONTRADO}</p>
+          <Button asChild>
+            <Link href="/carrinho">{VOLTAR_AO_CARRINHO}</Link>
+          </Button>
+        </>
       ) : (
         <>
           {!approved && (

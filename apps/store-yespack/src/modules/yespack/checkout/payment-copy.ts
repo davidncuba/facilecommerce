@@ -6,5 +6,8 @@ export const AGUARDANDO_TEXTO =
   "Seu pedido é confirmado assim que o PIX for pago. O código vale por 1 dia."
 export const CONFIRMANDO =
   "Pagamento recebido, estamos confirmando. Você pode fechar esta página: o pedido é confirmado assim que o Mercado Pago avisar."
+export const NAO_ENCONTRADO =
+  "Não encontramos o pagamento. Se o PIX expirou ou a compra não foi concluída, volte ao carrinho e tente de novo."
+export const VOLTAR_AO_CARRINHO = "Voltar ao carrinho"
 export const RECEBIDO =
   "Recebemos seu pagamento, vamos entrar em contato para confirmar o pedido."

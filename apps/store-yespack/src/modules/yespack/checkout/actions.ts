@@ -347,6 +347,15 @@ async function completedMeanwhile(cartId: string) {
 
 const cents = (value: unknown) => Math.round(Number(value) * 100)
 
+/** O carrinho virou pedido: grava o último pedido e apaga o cookie dele. */
+async function finishOrder(orderId: string) {
+  for (const tag of ["carts", "orders"]) {
+    revalidateTag(await getCacheTag(tag), { expire: 0 })
+  }
+  await setLastOrderId(orderId)
+  await removeCartId()
+}
+
 /** `checkout_url` de uma sessão viva do Mercado Pago com o total de agora. */
 function checkoutUrl(
   sessions: HttpTypes.StorePaymentSession[] | undefined,
@@ -368,8 +377,8 @@ function checkoutUrl(
 }
 
 /**
- * Leva o cliente ao Mercado Pago, com a sessão viva do mesmo total ou uma
- * nova. O pedido é criado pelo backend quando o pagamento é aprovado.
+ * Leva o cliente ao Mercado Pago, com a sessão viva do mesmo total (se o
+ * backend confirmar que a Order ainda aceita pagamento) ou uma nova. O pedido é criado pelo backend quando o pagamento é aprovado.
  *
  * Um segundo envio (o carrinho já virou pedido) vai para a página do pedido:
  * com o carrinho concluído, concluir de novo devolve o pedido existente; sem o
@@ -414,6 +423,23 @@ export async function payWithMercadoPagoAction(): Promise<CheckoutActionResult> 
       cart.total
     )
 
+    // A sessão segue `pending` no Medusa com a Order expirada ou recusada:
+    // quem sabe se ela ainda aceita pagamento é o sync.
+    if (url) {
+      const sync = await syncMercadoPagoCart(cart.id)
+
+      if (sync.state === "placed") {
+        await finishOrder(sync.order_id)
+        redirect(confirmedPath(sync.order_id))
+      }
+      if (sync.state === "received") {
+        return { ok: false, message: RECEBIDO }
+      }
+      if (sync.state !== "waiting" || !sync.checkout_url) {
+        url = undefined
+      }
+    }
+
     if (!url) {
       const { payment_collection } = await initiatePaymentSession(cart, {
         provider_id: MERCADOPAGO_PROVIDER_ID,
@@ -451,12 +477,15 @@ export async function payWithMercadoPagoAction(): Promise<CheckoutActionResult> 
   }
 }
 
+/** `no_cart`: este navegador não tem carrinho nem pedido para consultar. */
+export type ReturnState = SyncState | { state: "no_cart" }
+
 /**
  * A página de retorno pergunta pelo pedido. Com ele criado, grava o último
  * pedido e apaga o cookie do carrinho (só uma action pode mexer em cookies).
  * Nunca lança: sem resposta, o cliente continua esperando.
  */
-export async function syncPaymentAction(): Promise<SyncState> {
+export async function syncPaymentAction(): Promise<ReturnState> {
   try {
     const cartId = await getCartId()
 
@@ -466,17 +495,13 @@ export async function syncPaymentAction(): Promise<SyncState> {
 
       return orderId
         ? { state: "placed", order_id: orderId }
-        : { state: "none" }
+        : { state: "no_cart" }
     }
 
     const sync = await syncMercadoPagoCart(cartId)
 
     if (sync.state === "placed") {
-      for (const tag of ["carts", "orders"]) {
-        revalidateTag(await getCacheTag(tag), { expire: 0 })
-      }
-      await setLastOrderId(sync.order_id)
-      await removeCartId()
+      await finishOrder(sync.order_id)
 
       return { state: "placed", order_id: sync.order_id }
     }
