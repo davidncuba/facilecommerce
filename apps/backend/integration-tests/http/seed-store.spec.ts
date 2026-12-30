@@ -10,7 +10,7 @@ import { WHOLESALE_MODULE } from "../../src/modules/wholesale"
 import WholesaleModuleService from "../../src/modules/wholesale/service"
 import { upsertProductSpecsWorkflow } from "../../src/workflows/product-specs/upsert-product-specs"
 import { saveWholesaleTiersWorkflow } from "../../src/workflows/wholesale/save-tiers"
-import { updateProductsWorkflow, updateProductVariantsWorkflow, updateRegionsWorkflow } from "@medusajs/medusa/core-flows"
+import { createShippingOptionsWorkflow, updateProductsWorkflow, updateProductVariantsWorkflow, updateRegionsWorkflow } from "@medusajs/medusa/core-flows"
 import { TIERS, tierPrices } from "../helpers/wholesale"
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 
@@ -180,68 +180,209 @@ medusaIntegrationTestRunner({
       })
     })
 
-    describe("entrega de teste", () => {
+    describe("entrega pelo Melhor Envio", () => {
+      const PROVIDER = "melhorenvio_melhorenvio"
+      const NAMES = ["Correios PAC", "Correios SEDEX", "Jadlog .Com", "Jadlog .Package"]
+      const SET_NAME = `${profile.stockLocation.name} - envio`
+      const query = () => getContainer().resolve(ContainerRegistrationKeys.QUERY)
+      const fulfillment = () => getContainer().resolve(Modules.FULFILLMENT)
+
       const listEntities = async () => {
-        const query = getContainer().resolve(ContainerRegistrationKeys.QUERY)
         const [{ data: sets }, { data: options }, { data: shippingProfiles }] = await Promise.all([
-          query.graph({
+          query().graph({
             entity: "fulfillment_set",
-            fields: ["id", "type", "service_zones.id", "service_zones.geo_zones.country_code"],
+            fields: ["id", "name", "type", "service_zones.id", "service_zones.geo_zones.country_code"],
           }),
-          query.graph({
+          query().graph({
             entity: "shipping_option",
-            fields: ["id", "name", "price_type", "provider_id", "service_zone_id", "shipping_profile_id", "metadata", "prices.amount", "prices.currency_code"],
+            fields: ["id", "name", "price_type", "provider_id", "data", "service_zone_id", "shipping_profile_id", "type.label", "type.description", "type.code", "prices.id"],
           }),
-          query.graph({ entity: "shipping_profile", fields: ["id", "type"] }),
+          query().graph({ entity: "shipping_profile", fields: ["id", "type"] }),
         ])
-        return { sets, options, shippingProfiles } as any
+        const sorted = [...(options as any[])].sort((a, b) => a.name.localeCompare(b.name))
+        return { sets, options: sorted, shippingProfiles } as any
       }
 
-      it("cria a área br, o perfil padrão e a opção de preço fixo, sem duplicar", async () => {
-        const container = getContainer()
-        const { stockLocationId } = await seedStore(container, profile)
-        await seedStore(container, profile)
+      const address = async (id: string) => {
+        const { data: [location] } = await query().graph({ entity: "stock_location", fields: ["address.*"], filters: { id } })
+        return location.address as any
+      }
+
+      /** Local do perfil criado antes do seed, sem endereço completo. */
+      const createBareLocation = () =>
+        getContainer()
+          .resolve(Modules.STOCK_LOCATION)
+          .createStockLocations({
+            name: profile.stockLocation.name,
+            address: { city: "São Paulo", country_code: "BR", address_1: "" },
+          })
+
+      const linkSet = (stockLocationId: string, fulfillmentSetId: string) =>
+        getContainer().resolve(ContainerRegistrationKeys.LINK).create({
+          [Modules.STOCK_LOCATION]: { stock_location_id: stockLocationId },
+          [Modules.FULFILLMENT]: { fulfillment_set_id: fulfillmentSetId },
+        })
+
+      const expectedAddress = { ...profile.stockLocation.address, country_code: "BR" }
+
+      it("o local tem o endereço de origem do perfil", async () => {
+        const { stockLocationId } = await seedStore(getContainer(), profile)
+
+        expect(await address(stockLocationId)).toMatchObject(expectedAddress)
+      })
+
+      it("um local já existente sem CEP ganha o endereço do perfil", async () => {
+        const location = await createBareLocation()
+
+        const { stockLocationId } = await seedStore(getContainer(), profile)
+        await seedStore(getContainer(), profile)
+
+        expect(stockLocationId).toBe(location.id)
+        expect(await address(stockLocationId)).toMatchObject(expectedAddress)
+      })
+
+      it("cria a área br, o perfil padrão e uma opção calculada por serviço", async () => {
+        const { stockLocationId } = await seedStore(getContainer(), profile)
 
         const { sets, options, shippingProfiles } = await listEntities()
         expect(sets).toHaveLength(1)
-        expect(sets[0].type).toBe("shipping")
+        expect(sets[0]).toMatchObject({ name: SET_NAME, type: "shipping" })
         expect(sets[0].service_zones).toHaveLength(1)
         expect(sets[0].service_zones[0].geo_zones.map((z: any) => z.country_code)).toEqual(["br"])
         expect(await countRows("location_fulfillment_set", { stock_location_id: stockLocationId, fulfillment_set_id: sets[0].id })).toBe(1)
         expect(shippingProfiles.map((p: any) => p.type)).toEqual(["default"])
-        expect(options).toHaveLength(1)
+        expect(options.map((o: any) => o.name)).toEqual(NAMES)
         expect(options[0]).toMatchObject({
-          name: "Entrega de teste [FICTÍCIO]",
-          price_type: "flat",
-          provider_id: "manual_manual",
+          price_type: "calculated",
+          provider_id: PROVIDER,
+          data: { service_id: 1 },
           service_zone_id: sets[0].service_zones[0].id,
           shipping_profile_id: shippingProfiles[0].id,
-          metadata: { delivery_days: 5 },
+          type: { label: "PAC", description: "Correios PAC", code: "me-1" },
         })
-        expect(options[0].prices.map((p: any) => [p.currency_code, Number(p.amount)])).toEqual([["brl", 25]])
+        expect(options.map((o: any) => o.data.service_id)).toEqual([1, 2, 4, 3])
+        expect(options.flatMap((o: any) => o.prices ?? [])).toEqual([])
       })
 
-      it("um carrinho da região Brasil lista a opção com o prazo", async () => {
+      it("rodar de novo não duplica e atualiza a opção existente", async () => {
+        await seedStore(getContainer(), profile)
+        const before = (await listEntities()).options
+        await fulfillment().updateShippingOptions(before[1].id, { name: "Nome antigo" })
+        const services = profile.shipping!.melhorEnvio!.services.map((s) =>
+          s.id === 1 ? { ...s, name: "PAC Mini" } : s
+        )
+
+        await seedStore(getContainer(), { ...profile, shipping: { melhorEnvio: { services } } })
+
+        const after = (await listEntities()).options
+        expect(after.map((o: any) => [o.id, o.name, o.data.service_id])).toEqual(
+          before.map((o: any) => [o.id, o.data.service_id === 1 ? "Correios PAC Mini" : o.name, o.data.service_id])
+        )
+        expect(after.find((o: any) => o.data.service_id === 1).type).toMatchObject({
+          label: "PAC Mini",
+          description: "Correios PAC Mini",
+          code: "me-1",
+        })
+      })
+
+      it("corrige os dados de uma opção existente", async () => {
+        await seedStore(getContainer(), profile)
+        const [pac] = (await listEntities()).options
+        await fulfillment().updateShippingOptions(pac.id, { data: { service_id: "1" } })
+
+        await seedStore(getContainer(), profile)
+
+        const { options } = await listEntities()
+        expect(options).toHaveLength(4)
+        expect(options[0]).toMatchObject({ id: pac.id, data: { service_id: 1 } })
+      })
+
+      it("apaga a entrega de teste de um banco que já a tem", async () => {
+        await seedStore(getContainer(), profile)
+        const { sets, shippingProfiles } = await listEntities()
+        await createShippingOptionsWorkflow(getContainer()).run({
+          input: [
+            {
+              name: "Entrega de teste [FICTÍCIO]",
+              price_type: "flat",
+              provider_id: "manual_manual",
+              service_zone_id: sets[0].service_zones[0].id,
+              shipping_profile_id: shippingProfiles[0].id,
+              type: { label: "Padrão", description: "Entrega padrão", code: "standard" },
+              prices: [{ currency_code: "brl", amount: 25 }],
+            },
+          ],
+        })
+
+        await seedStore(getContainer(), profile)
+
+        expect((await listEntities()).options.map((o: any) => o.name)).toEqual(NAMES)
+      })
+
+      it("acha o fulfillment set pelo vínculo com o local, mesmo renomeado", async () => {
+        const location = await createBareLocation()
+        const set = await fulfillment().createFulfillmentSets({
+          name: "Envio renomeado no admin",
+          type: "shipping",
+          service_zones: [{ name: "Zona do admin", geo_zones: [{ type: "country", country_code: "br" }] }],
+        })
+        await linkSet(location.id, set.id)
+
+        await seedStore(getContainer(), profile)
+
+        const { sets, options } = await listEntities()
+        expect(sets.map((s: any) => s.id)).toEqual([set.id])
+        expect(new Set(options.map((o: any) => o.service_zone_id))).toEqual(new Set([set.service_zones[0].id]))
+      })
+
+      it("aproveita e vincula um set antigo que só tem o nome", async () => {
+        const set = await fulfillment().createFulfillmentSets({
+          name: SET_NAME,
+          type: "shipping",
+          service_zones: [{ name: "Zona antiga", geo_zones: [{ type: "country", country_code: "br" }] }],
+        })
+
+        const { stockLocationId } = await seedStore(getContainer(), profile)
+
+        expect((await listEntities()).sets.map((s: any) => s.id)).toEqual([set.id])
+        expect(await countRows("location_fulfillment_set", { stock_location_id: stockLocationId, fulfillment_set_id: set.id })).toBe(1)
+      })
+
+      it("local sem zona de atendimento dá erro que diz o que fazer", async () => {
+        const location = await createBareLocation()
+        const set = await fulfillment().createFulfillmentSets({ name: SET_NAME, type: "shipping" })
+        await linkSet(location.id, set.id)
+
+        await expect(seedStore(getContainer(), profile)).rejects.toThrow(
+          `O local "${profile.stockLocation.name}" não tem zona de atendimento no conjunto "${SET_NAME}".`
+        )
+      })
+
+      it("um carrinho da região Brasil lista as opções calculadas", async () => {
         const { regionId, publishableKey } = await seedStore(getContainer(), profile)
         const headers = { headers: { "x-publishable-api-key": publishableKey } }
         const { data: { cart } } = await api.post("/store/carts", { region_id: regionId }, headers)
 
-        // A listagem só devolve `metadata` quando pedido.
-        const { data } = await api.get(`/store/shipping-options?cart_id=${cart.id}&fields=%2Bmetadata`, headers)
+        const { data } = await api.get(`/store/shipping-options?cart_id=${cart.id}`, headers)
 
-        expect(data.shipping_options).toHaveLength(1)
-        expect(data.shipping_options[0]).toMatchObject({
-          name: "Entrega de teste [FICTÍCIO]",
-          amount: 25,
-          metadata: { delivery_days: 5 },
-        })
+        expect(data.shipping_options.map((o: any) => [o.name, o.price_type]).sort()).toEqual(
+          NAMES.map((name) => [name, "calculated"])
+        )
       })
 
-      it("sem testShipping no perfil, nada é criado", async () => {
-        await seedStore(getContainer(), { ...profile, testShipping: undefined })
+      it("sem MELHORENVIO_TOKEN não cria opções e avisa", async () => {
+        const warn = jest.spyOn(getContainer().resolve(ContainerRegistrationKeys.LOGGER), "warn")
+        const token = process.env.MELHORENVIO_TOKEN
+        delete process.env.MELHORENVIO_TOKEN
+        try {
+          await seedStore(getContainer(), profile)
+          expect(warn).toHaveBeenCalledWith(expect.stringContaining("MELHORENVIO_TOKEN"))
+        } finally {
+          process.env.MELHORENVIO_TOKEN = token
+          warn.mockRestore()
+        }
 
-        const { sets, options, shippingProfiles } = await listEntities()
-        expect([sets, options, shippingProfiles]).toEqual([[], [], []])
+        expect((await listEntities()).options).toEqual([])
       })
     })
 
@@ -500,6 +641,31 @@ medusaIntegrationTestRunner({
         ])
         expect(Number((await demoVariant("FICT-1512-04")).weight)).toBe(other.weight)
         expect(Number((await demoVariant("FICT-1915-06")).weight)).toBe(999)
+      })
+
+      const measures = async (sku: string) => {
+        const { weight, length, width, height } = await demoVariant(sku)
+        return [weight, length, width, height].map((v) => Math.round(Number(v) * 100) / 100)
+      }
+
+      it("grava a folha aberta, a espessura e o peso por unidade", async () => {
+        await seedDemo()
+
+        expect(await measures("FICT-0808-03")).toEqual([12, 20, 20, 0.04])
+        expect(await measures("FICT-1512-04")).toEqual([27, 32, 28, 0.04])
+        expect(await measures("FICT-1915-06")).toEqual([53, 42, 36, 0.05])
+      })
+
+      it("troca as medidas antigas, de caixa montada, por folha e espessura", async () => {
+        await seedDemo()
+        const old = await demoVariant("FICT-0808-03")
+        await updateProductVariantsWorkflow(getContainer()).run({
+          input: { product_variants: [{ id: old.id, weight: 20, length: 9, width: 9, height: 4 }] },
+        })
+
+        await seedDemo()
+
+        expect(await measures("FICT-0808-03")).toEqual([12, 20, 20, 0.04])
       })
 
       it("continua recusando NODE_ENV=production", async () => {

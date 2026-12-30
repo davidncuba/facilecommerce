@@ -152,6 +152,14 @@ it("arquivos no S3: ausentes sem o bucket, completos com os três", () => {
   }
 })
 
+/** Os do perfil da yespack. */
+const SERVICES = [
+  { id: 1, name: "PAC", carrier: "Correios" },
+  { id: 2, name: "SEDEX", carrier: "Correios" },
+  { id: 3, name: ".Package", carrier: "Jadlog" },
+  { id: 4, name: ".Com", carrier: "Jadlog" },
+]
+
 const withMelhorEnvio = { ...base, ...melhorenvio, STORE_PROFILE_PATH: profilePath }
 
 it("sem o token do Melhor Envio, o desenvolvimento segue sem o provider", () =>
@@ -159,7 +167,7 @@ it("sem o token do Melhor Envio, o desenvolvimento segue sem o provider", () =>
 
 it("com o token, monta a configuração do Melhor Envio com os serviços do perfil", () =>
   expect(validateEnv(withMelhorEnvio).melhorenvio).toEqual({
-    token: "token-me", environment: "sandbox", userAgent: "Loja (contato@loja.example)", services: [],
+    token: "token-me", environment: "sandbox", userAgent: "Loja (contato@loja.example)", services: SERVICES,
   }))
 
 it("token sem ambiente ou sem User-Agent é recusado", () => {

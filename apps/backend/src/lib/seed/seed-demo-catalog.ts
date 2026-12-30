@@ -33,6 +33,13 @@ const DEMO_ATTRIBUTES = {
   noWindow: { kind: "window_type", label: "Sem visor [FICTÍCIO]" },
 } as const
 
+type ShippingMeasures = {
+  weight: number
+  length: number
+  width: number
+  height: number
+}
+
 type DemoProduct = {
   handle: string
   title: string
@@ -42,8 +49,13 @@ type DemoProduct = {
   material: "cardboard" | "kraft"
   /** Caixa montada, em cm: comprimento, largura e altura. */
   assembled: [number, number, number]
-  /** Medidas nativas de expedição: peso em g e dimensões em cm. */
-  shipping: { weight: number; length: number; width: number; height: number }
+  /**
+   * Medidas nativas de expedição, da caixa desmontada: peso por unidade em g,
+   * folha aberta (comprimento × largura) e espessura (`height`) em cm.
+   */
+  shipping: ShippingMeasures
+  /** Medidas que o seed gravava antes (caixa montada); são trocadas. */
+  legacyShipping: ShippingMeasures
   /** Handles em `DEMO_CATEGORIES`. */
   categories: string[]
   /** Gramatura que a variante sobrescreve sobre a do produto. */
@@ -59,7 +71,8 @@ export const DEMO_PRODUCTS: readonly DemoProduct[] = [
     price: 1.2,
     material: "cardboard",
     assembled: [8, 8, 3],
-    shipping: { weight: 20, length: 9, width: 9, height: 4 },
+    shipping: { weight: 12, length: 20, width: 20, height: 0.04 },
+    legacyShipping: { weight: 20, length: 9, width: 9, height: 4 },
     categories: ["docinhos"],
   },
   {
@@ -69,7 +82,8 @@ export const DEMO_PRODUCTS: readonly DemoProduct[] = [
     price: 2.5,
     material: "cardboard",
     assembled: [15, 12, 4],
-    shipping: { weight: 45, length: 16, width: 13, height: 5 },
+    shipping: { weight: 27, length: 32, width: 28, height: 0.04 },
+    legacyShipping: { weight: 45, length: 16, width: 13, height: 5 },
     categories: ["ovo-de-colher", "caixas-para-presente"],
   },
   {
@@ -79,7 +93,8 @@ export const DEMO_PRODUCTS: readonly DemoProduct[] = [
     price: 3.9,
     material: "kraft",
     assembled: [19, 15, 6],
-    shipping: { weight: 80, length: 20, width: 16, height: 7 },
+    shipping: { weight: 53, length: 42, width: 36, height: 0.05 },
+    legacyShipping: { weight: 80, length: 20, width: 16, height: 7 },
     categories: ["caixas-para-presente", "com-visor"],
     variantGrammage: 350,
   },
@@ -143,8 +158,9 @@ async function ensureDemoAttributes(
 
 /**
  * Completa especificações e medidas de expedição dos produtos de demonstração,
- * inclusive dos criados antes delas existirem. Só grava o que falta: o que foi
- * editado no admin fica como está.
+ * inclusive dos criados antes delas existirem. Só grava o que falta ou o que
+ * ainda está como o seed antigo deixou: o que foi editado no admin fica como
+ * está.
  */
 async function ensureDemoSpecs(
   container: MedusaContainer,
@@ -202,7 +218,10 @@ async function ensureDemoSpecs(
       variant.width,
       variant.height,
     ].every((value) => value === null || value === undefined)
-    if (unmeasured) {
+    const legacy = Object.entries(demo.legacyShipping).every(
+      ([key, value]) => Number(variant[key]) === value
+    )
+    if (unmeasured || legacy) {
       await updateProductVariantsWorkflow(container).run({
         input: {
           product_variants: [{ id: variant.id, ...demo.shipping }],

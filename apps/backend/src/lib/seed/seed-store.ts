@@ -1,8 +1,9 @@
-import type {
-  FulfillmentWorkflow,
-  MedusaContainer,
-} from "@medusajs/framework/types"
-import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
+import type { MedusaContainer } from "@medusajs/framework/types"
+import {
+  ContainerRegistrationKeys,
+  MedusaError,
+  Modules,
+} from "@medusajs/framework/utils"
 import {
   createApiKeysWorkflow,
   createRegionsWorkflow,
@@ -10,13 +11,17 @@ import {
   createShippingOptionsWorkflow,
   createShippingProfilesWorkflow,
   createStockLocationsWorkflow,
+  deleteShippingOptionsWorkflow,
   createStoresWorkflow,
   createTaxRegionsWorkflow,
   linkSalesChannelsToApiKeyWorkflow,
   linkSalesChannelsToStockLocationWorkflow,
   updateRegionsWorkflow,
+  updateShippingOptionsWorkflow,
+  updateStockLocationsWorkflow,
   updateStoresWorkflow,
 } from "@medusajs/medusa/core-flows"
+import { MELHORENVIO_PROVIDER_ID } from "../../modules/melhorenvio-fulfillment"
 import { validateEnv } from "../config/env"
 import { DEFAULT_REGION_STORE_POLICIES } from "../region-store-policies"
 import type { StoreProfile } from "../store-profile"
@@ -34,6 +39,8 @@ export type SeedStoreResult = {
 
 const MANUAL_FULFILLMENT_PROVIDER = "manual_manual"
 const SYSTEM_TAX_PROVIDER = "tp_system"
+/** Opção de preço fixo que o seed criava antes do frete calculado. */
+const LEGACY_TEST_OPTION = "Entrega de teste [FICTÍCIO]"
 
 const ids = (items: ({ id: string } | null | undefined)[] | null | undefined) =>
   (items ?? []).flatMap((item) => (item ? [item.id] : []))
@@ -42,8 +49,8 @@ const ids = (items: ({ id: string } | null | undefined)[] | null | undefined) =>
  * Configura loja, canal de venda, chave publicável, região, regiões fiscais e
  * local de estoque a partir do perfil. Idempotente: cada entidade é procurada
  * pelo nome (ou país, nas regiões fiscais) antes de ser criada, e os vínculos
- * só são criados quando faltam. A única opção de frete criada é a de teste,
- * e só quando o perfil declara `testShipping`.
+ * só são criados quando faltam. O endereço do local e as opções de entrega do
+ * Melhor Envio seguem o perfil: são atualizados quando diferem dele.
  */
 export async function seedStore(
   container: MedusaContainer,
@@ -217,9 +224,13 @@ export async function seedStore(
     data: [existingLocation],
   } = await query.graph({
     entity: "stock_location",
-    fields: ["id", "sales_channels.id", "fulfillment_providers.id"],
+    fields: ["id", "address.*", "sales_channels.id", "fulfillment_providers.id"],
     filters: { name: profile.stockLocation.name },
   })
+  const address = {
+    ...profile.stockLocation.address,
+    country_code: profile.stockLocation.address.country_code.toUpperCase(),
+  }
   let stockLocationId: string
   let locationChannelIds: string[]
   let locationProviderIds: string[]
@@ -227,20 +238,20 @@ export async function seedStore(
     stockLocationId = existingLocation.id
     locationChannelIds = ids(existingLocation.sales_channels)
     locationProviderIds = ids(existingLocation.fulfillment_providers)
+    const current: Record<string, unknown> = existingLocation.address ?? {}
+    if (Object.entries(address).some(([key, value]) => current[key] !== value)) {
+      await updateStockLocationsWorkflow(container).run({
+        input: { selector: { id: stockLocationId }, update: { address } },
+      })
+      logger.info(`Endereço atualizado: ${profile.stockLocation.name}`)
+    }
   } else {
     const {
       result: [location],
     } = await createStockLocationsWorkflow(container).run({
       input: {
         locations: [
-          {
-            name: profile.stockLocation.name,
-            address: {
-              city: profile.stockLocation.address.city,
-              country_code: profile.stockLocation.address.countryCode.toUpperCase(),
-              address_1: "",
-            },
-          },
+          { name: profile.stockLocation.name, address },
         ],
       },
     })
@@ -249,11 +260,17 @@ export async function seedStore(
     locationProviderIds = []
     logger.info(`Local de estoque criado: ${profile.stockLocation.name}`)
   }
-  if (!locationProviderIds.includes(MANUAL_FULFILLMENT_PROVIDER)) {
-    await link.create({
-      [Modules.STOCK_LOCATION]: { stock_location_id: stockLocationId },
-      [Modules.FULFILLMENT]: { fulfillment_provider_id: MANUAL_FULFILLMENT_PROVIDER },
-    })
+  // O provider do Melhor Envio só existe com o token configurado.
+  const providerIds = env.melhorenvio
+    ? [MANUAL_FULFILLMENT_PROVIDER, MELHORENVIO_PROVIDER_ID]
+    : [MANUAL_FULFILLMENT_PROVIDER]
+  for (const providerId of providerIds) {
+    if (!locationProviderIds.includes(providerId)) {
+      await link.create({
+        [Modules.STOCK_LOCATION]: { stock_location_id: stockLocationId },
+        [Modules.FULFILLMENT]: { fulfillment_provider_id: providerId },
+      })
+    }
   }
   if (!locationChannelIds.includes(salesChannelId)) {
     await linkSalesChannelsToStockLocationWorkflow(container).run({
@@ -261,118 +278,220 @@ export async function seedStore(
     })
   }
 
-  await seedTestShipping(container, profile, stockLocationId)
+  // ---- Entrega ---------------------------------------------------------------
+  const shippingProfileId = await ensureShippingProfile(container)
+  const serviceZoneId = await ensureServiceZone(container, profile, stockLocationId)
+  await removeLegacyTestOption(container)
+  if (env.melhorenvio) {
+    await ensureShippingOptions(container, profile, serviceZoneId, shippingProfileId)
+  } else {
+    logger.warn("Sem MELHORENVIO_TOKEN: opções de entrega não criadas.")
+  }
 
   logger.info(`Loja "${profile.storeName}" pronta. Chave publicável: ${publishableKey}`)
 
   return { regionId, salesChannelId, publishableKey, stockLocationId }
 }
 
-/**
- * Entrega manual de preço fixo para os países da região: perfil de envio
- * padrão, conjunto de atendimento ligado ao local de estoque e a opção. Cada
- * um é procurado antes de ser criado (a opção, pelo nome). O prazo vai em
- * `metadata.delivery_days`, que a listagem da Store API só devolve quando pedido
- * com `fields=+metadata` (na URL, `fields=%2Bmetadata`).
- */
-async function seedTestShipping(
-  container: MedusaContainer,
-  profile: StoreProfile,
-  stockLocationId: string
-): Promise<void> {
-  const { testShipping } = profile
-  if (!testShipping) {
-    return
-  }
-
-  const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
+/** Em bancos migrados, o perfil padrão já vem de uma migration-script do core. */
+async function ensureShippingProfile(
+  container: MedusaContainer
+): Promise<string> {
   const query = container.resolve(ContainerRegistrationKeys.QUERY)
-  const link = container.resolve(ContainerRegistrationKeys.LINK)
-  const fulfillment = container.resolve(Modules.FULFILLMENT)
-
-  // Em bancos migrados, o perfil padrão já vem de uma migration-script do core.
   const {
-    data: [existingShippingProfile],
+    data: [existing],
   } = await query.graph({
     entity: "shipping_profile",
     fields: ["id"],
     filters: { type: "default" },
   })
-  let shippingProfileId: string
-  if (existingShippingProfile) {
-    shippingProfileId = existingShippingProfile.id
-  } else {
-    const {
-      result: [shippingProfile],
-    } = await createShippingProfilesWorkflow(container).run({
-      input: { data: [{ name: "Default Shipping Profile", type: "default" }] },
-    })
-    shippingProfileId = shippingProfile.id
+  if (existing) {
+    return existing.id
   }
+  const {
+    result: [shippingProfile],
+  } = await createShippingProfilesWorkflow(container).run({
+    input: { data: [{ name: "Default Shipping Profile", type: "default" }] },
+  })
+  return shippingProfile.id
+}
 
+/**
+ * A zona de atendimento do local. O conjunto é o de envio já vinculado ao local,
+ * qualquer que seja o nome dele; sem vínculo, um antigo com o nome
+ * `<local> - envio`; sem nenhum, é criado com uma zona nos países da região.
+ */
+async function ensureServiceZone(
+  container: MedusaContainer,
+  profile: StoreProfile,
+  stockLocationId: string
+): Promise<string> {
+  const query = container.resolve(ContainerRegistrationKeys.QUERY)
+  const link = container.resolve(ContainerRegistrationKeys.LINK)
+  const fulfillment = container.resolve(Modules.FULFILLMENT)
   const setName = `${profile.stockLocation.name} - envio`
-  const [existingSet] = await fulfillment.listFulfillmentSets(
-    { name: setName },
-    { relations: ["service_zones"] }
-  )
-  const set =
-    existingSet ??
-    (await fulfillment.createFulfillmentSets({
-      name: setName,
-      type: "shipping",
-      service_zones: [
-        {
-          name: `${profile.region.name} - envio`,
-          geo_zones: profile.region.countries.map((country_code) => ({
-            type: "country" as const,
-            country_code,
-          })),
-        },
-      ],
-    }))
 
   const {
     data: [location],
   } = await query.graph({
     entity: "stock_location",
-    fields: ["fulfillment_sets.id"],
+    fields: [
+      "fulfillment_sets.id",
+      "fulfillment_sets.name",
+      "fulfillment_sets.type",
+      "fulfillment_sets.service_zones.id",
+    ],
     filters: { id: stockLocationId },
   })
-  if (!ids(location.fulfillment_sets).includes(set.id)) {
+  type LinkedSet = {
+    name: string
+    type: string
+    service_zones?: ({ id: string } | null)[] | null
+  }
+  const linked = ((location.fulfillment_sets ?? []) as (LinkedSet | null)[])
+    .filter((set): set is LinkedSet => set?.type === "shipping")
+  let set: LinkedSet | undefined =
+    linked.find((s) => s.name === setName) ?? linked[0]
+
+  if (!set) {
+    const [legacy] = await fulfillment.listFulfillmentSets(
+      { name: setName },
+      { relations: ["service_zones"] }
+    )
+    const found =
+      legacy ??
+      (await fulfillment.createFulfillmentSets({
+        name: setName,
+        type: "shipping",
+        service_zones: [
+          {
+            name: `${profile.region.name} - envio`,
+            geo_zones: profile.region.countries.map((country_code) => ({
+              type: "country" as const,
+              country_code,
+            })),
+          },
+        ],
+      }))
     await link.create({
       [Modules.STOCK_LOCATION]: { stock_location_id: stockLocationId },
-      [Modules.FULFILLMENT]: { fulfillment_set_id: set.id },
+      [Modules.FULFILLMENT]: { fulfillment_set_id: found.id },
     })
+    set = found
   }
 
-  const {
-    data: [existingOption],
-  } = await query.graph({
+  const [zoneId] = ids(set.service_zones)
+  if (!zoneId) {
+    throw new MedusaError(
+      MedusaError.Types.NOT_ALLOWED,
+      `O local "${profile.stockLocation.name}" não tem zona de atendimento no conjunto "${set.name}". Crie a zona no admin, nas configurações de locais e envio, e rode o seed de novo.`
+    )
+  }
+  return zoneId
+}
+
+async function removeLegacyTestOption(
+  container: MedusaContainer
+): Promise<void> {
+  const query = container.resolve(ContainerRegistrationKeys.QUERY)
+  const { data } = await query.graph({
     entity: "shipping_option",
     fields: ["id"],
-    filters: { name: testShipping.name },
+    filters: {
+      name: LEGACY_TEST_OPTION,
+      provider_id: MANUAL_FULFILLMENT_PROVIDER,
+    },
   })
-  if (existingOption) {
-    return
+  if (data.length) {
+    await deleteShippingOptionsWorkflow(container).run({
+      input: { ids: data.map((option) => option.id) },
+    })
+    container
+      .resolve(ContainerRegistrationKeys.LOGGER)
+      .info(`Opção de entrega apagada: ${LEGACY_TEST_OPTION}`)
   }
-  // O workflow repassa `metadata` ao módulo, mas o tipo de entrada do 2.25 não
-  // o declara.
-  const option: FulfillmentWorkflow.CreateShippingOptionsWorkflowInput & {
-    metadata: Record<string, unknown>
-  } = {
-    name: testShipping.name,
-    price_type: "flat",
-    provider_id: MANUAL_FULFILLMENT_PROVIDER,
-    service_zone_id: set.service_zones[0].id,
-    shipping_profile_id: shippingProfileId,
-    type: { label: "Padrão", description: "Entrega padrão", code: "standard" },
-    prices: [{ currency_code: profile.currency, amount: testShipping.amount }],
-    rules: [
-      { attribute: "enabled_in_store", operator: "eq", value: "true" },
-      { attribute: "is_return", operator: "eq", value: "false" },
+}
+
+/**
+ * Uma opção de preço calculado por serviço do perfil, procurada pelo id do
+ * serviço. A existente é atualizada quando nome, dados ou rótulos mudam.
+ */
+async function ensureShippingOptions(
+  container: MedusaContainer,
+  profile: StoreProfile,
+  serviceZoneId: string,
+  shippingProfileId: string
+): Promise<void> {
+  const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
+  const query = container.resolve(ContainerRegistrationKeys.QUERY)
+  const { data: existing } = await query.graph({
+    entity: "shipping_option",
+    fields: [
+      "id",
+      "name",
+      "data",
+      "type.id",
+      "type.label",
+      "type.description",
+      "type.code",
     ],
-    metadata: { delivery_days: testShipping.deliveryDays },
+    filters: { provider_id: MELHORENVIO_PROVIDER_ID },
+  })
+
+  for (const service of profile.shipping?.melhorEnvio?.services ?? []) {
+    const name = `${service.carrier} ${service.name}`
+    const data = { service_id: service.id }
+    const type = {
+      label: service.name,
+      description: name,
+      code: `me-${service.id}`,
+    }
+    const option = existing.find(
+      (o) => Number(o.data?.service_id) === service.id
+    )
+
+    if (!option) {
+      await createShippingOptionsWorkflow(container).run({
+        input: [
+          {
+            name,
+            data,
+            type,
+            price_type: "calculated",
+            provider_id: MELHORENVIO_PROVIDER_ID,
+            service_zone_id: serviceZoneId,
+            shipping_profile_id: shippingProfileId,
+            rules: [
+              { attribute: "enabled_in_store", operator: "eq", value: "true" },
+              { attribute: "is_return", operator: "eq", value: "false" },
+            ],
+          },
+        ],
+      })
+      logger.info(`Opção de entrega criada: ${name}`)
+      continue
+    }
+
+    // O id do serviço é o único dado que a loja grava; o Medusa mescla `data`.
+    const sameData = option.data?.service_id === service.id
+    const sameType =
+      option.type.label === type.label &&
+      option.type.description === type.description &&
+      option.type.code === type.code
+    if (option.name === name && sameData && sameType) {
+      continue
+    }
+    if (option.name !== name || !sameData) {
+      await updateShippingOptionsWorkflow(container).run({
+        input: [{ id: option.id, name, data }],
+      })
+    }
+    // A atualização da opção ignora `type`: os rótulos são gravados no tipo.
+    if (!sameType) {
+      await container
+        .resolve(Modules.FULFILLMENT)
+        .updateShippingOptionTypes(option.type.id, type)
+    }
+    logger.info(`Opção de entrega atualizada: ${name}`)
   }
-  await createShippingOptionsWorkflow(container).run({ input: [option] })
-  logger.info(`Opção de entrega criada: ${testShipping.name}`)
 }

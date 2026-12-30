@@ -92,6 +92,14 @@ it("com S3, registra o módulo de arquivos com a credencial da instância", () =
 it("sem S3, não mexe no módulo de arquivos", () =>
   expect(buildModules(env()).map((m) => m.resolve)).not.toContain("@medusajs/medusa/file"))
 
+/** Os do perfil da yespack. */
+const SERVICES = [
+  { id: 1, name: "PAC", carrier: "Correios" },
+  { id: 2, name: "SEDEX", carrier: "Correios" },
+  { id: 3, name: ".Package", carrier: "Jadlog" },
+  { id: 4, name: ".Com", carrier: "Jadlog" },
+]
+
 it("com o Melhor Envio, declara o fulfillment com o manual e o melhorenvio", () => {
   const extra = {
     MELHORENVIO_TOKEN: "token-me", MELHORENVIO_ENVIRONMENT: "sandbox", MELHORENVIO_USER_AGENT: "Loja",
@@ -104,7 +112,7 @@ it("com o Melhor Envio, declara o fulfillment com o manual e o melhorenvio", () 
         {
           resolve: "./src/modules/melhorenvio-fulfillment",
           id: "melhorenvio",
-          options: { token: "token-me", environment: "sandbox", userAgent: "Loja", services: [] },
+          options: { token: "token-me", environment: "sandbox", userAgent: "Loja", services: SERVICES },
         },
       ],
     },

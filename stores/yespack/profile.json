@@ -11,14 +11,25 @@
   "salesChannel": { "name": "Loja Yespack" },
   "stockLocation": {
     "name": "Fábrica (FICTÍCIO)",
-    "address": { "city": "São Paulo", "countryCode": "br" }
+    "address": {
+      "address_1": "[FICTÍCIO] Rua da Fábrica, 100",
+      "city": "São Paulo",
+      "province": "SP",
+      "postal_code": "03001000",
+      "country_code": "br"
+    }
   },
   "publishableKeyTitle": "store-yespack",
   "features": { "wholesale": true },
   "attributeOptions": { "color": "Cor", "window_type": "Visor" },
-  "testShipping": {
-    "name": "Entrega de teste [FICTÍCIO]",
-    "amount": 25,
-    "deliveryDays": 5
+  "shipping": {
+    "melhorEnvio": {
+      "services": [
+        { "id": 1, "name": "PAC", "carrier": "Correios" },
+        { "id": 2, "name": "SEDEX", "carrier": "Correios" },
+        { "id": 3, "name": ".Package", "carrier": "Jadlog" },
+        { "id": 4, "name": ".Com", "carrier": "Jadlog" }
+      ]
+    }
   }
 }

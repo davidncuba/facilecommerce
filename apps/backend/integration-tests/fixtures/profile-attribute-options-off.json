@@ -16,8 +16,11 @@
   "stockLocation": {
     "name": "Fábrica (FICTÍCIO)",
     "address": {
+      "address_1": "[FICTÍCIO] Rua da Fábrica, 100",
       "city": "São Paulo",
-      "countryCode": "br"
+      "province": "SP",
+      "postal_code": "03001000",
+      "country_code": "br"
     }
   },
   "publishableKeyTitle": "store-yespack",
