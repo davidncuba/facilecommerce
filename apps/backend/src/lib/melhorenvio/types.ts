@@ -40,6 +40,12 @@ export type FreightQuote = {
   quoted_at: string
 }
 
+/** Por que o pedido saiu com um frete que a cotação atual não confirma. */
+export type HonoredReason =
+  | "rule_ended"
+  | "price_changed"
+  | "melhorenvio_unavailable"
+
 /** `shipping_method.data.freight`: o frete registrado no carrinho e no pedido. */
 export type FreightRecord = {
   service_id: number
@@ -53,4 +59,13 @@ export type FreightRecord = {
   total_days: number
   volumes: Volume[]
   quoted_at: string
+  /** O valor pago foi mantido apesar da cotação atual. */
+  honored?: true
+  honored_reason?: HonoredReason
+  /** A cotação atual na conclusão, quando houve. */
+  current_quote?: {
+    real_price: number
+    carrier_days: number
+    total_days: number
+  }
 }

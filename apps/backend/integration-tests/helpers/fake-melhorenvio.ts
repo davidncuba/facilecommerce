@@ -16,12 +16,14 @@ type Request = {
 /**
  * Simula o Melhor Envio: o `fetch` para a API responde as cotações acima, mais
  * R$ 1,00 por quilo além do primeiro (o resto segue para o `fetch` de verdade).
- * `down` derruba o serviço, `failing` devolve erro para os ids dados e
+ * `down` derruba o serviço, `increase` muda os preços, `failing` devolve erro para os ids dados e
  * `requests` guarda o que foi pedido. Desfaça com `jest.restoreAllMocks()`.
  */
 export function simulateMelhorEnvio() {
   const fake = {
     down: false,
+    /** Reais somados a todas as cotações. */
+    increase: 0,
     failing: (_request: Request): number[] => [],
     requests: [] as Request[],
   }
@@ -43,7 +45,7 @@ export function simulateMelhorEnvio() {
         SERVICES.map(({ price, ...service }) =>
           failing.includes(service.id)
             ? { id: service.id, error: "Serviço indisponível para o trecho." }
-            : { ...service, price: (price + extra).toFixed(2) }
+            : { ...service, price: (price + extra + fake.increase).toFixed(2) }
         )
       ),
       { status: 200 }

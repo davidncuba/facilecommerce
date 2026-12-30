@@ -43,6 +43,7 @@ import type { IProductModuleService } from '@medusajs/framework/types'
 import { MERCADOPAGO_PROVIDER_ID } from '../modules/mercadopago-payment'
 import { RECEBIDO, stripReservedMetadata } from '../lib/mercadopago/flags'
 import { recordCollectionOrderRefs } from '../lib/mercadopago/order-refs'
+import { freezeFreightRecords } from '../workflows/freight/sync-freight-record'
 
 // Responde direto: o tratador de erros do Medusa troca a mensagem dos erros
 // CONFLICT (409) por um texto padrão.
@@ -217,6 +218,29 @@ function recordMercadoPagoOrderRefs(
     return res
   }) as typeof res.json
   next()
+}
+
+/** A sessão fixa o valor a pagar: o registro do frete acompanha esse valor. */
+async function freezeFreight(
+  req: MedusaRequest,
+  _res: MedusaResponse,
+  next: MedusaNextFunction
+) {
+  try {
+    const {
+      data: [link],
+    } = await req.scope.resolve(ContainerRegistrationKeys.QUERY).graph({
+      entity: 'cart_payment_collection',
+      fields: ['cart_id'],
+      filters: { payment_collection_id: req.params.id },
+    })
+    if (link?.cart_id) {
+      await freezeFreightRecords(req.scope, link.cart_id)
+    }
+    next()
+  } catch (error) {
+    next(error)
+  }
 }
 
 /**
@@ -588,6 +612,7 @@ export default defineMiddlewares({
       matcher: '/store/payment-collections/:id/payment-sessions',
       middlewares: [
         refuseReceivedCart,
+        freezeFreight,
         protectMercadoPagoSession,
         recordMercadoPagoOrderRefs,
       ],

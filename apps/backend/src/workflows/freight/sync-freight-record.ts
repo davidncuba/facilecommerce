@@ -9,12 +9,19 @@ import {
   freightRecord,
   latestQuoteForCart,
 } from "../../lib/melhorenvio/quote-cache"
-import type { FreightRecord } from "../../lib/melhorenvio/types"
+import type {
+  FreightContext,
+  FreightRecord,
+  HonoredReason,
+} from "../../lib/melhorenvio/types"
+import { freightKey } from "../../lib/shipping/freight-context"
 import { loadFreightContext } from "../../lib/shipping/load-freight-context"
 import { MELHORENVIO_PROVIDER_ID } from "../../modules/melhorenvio-fulfillment"
 
-const CHANGED =
-  "O frete mudou ou não pôde ser conferido. Escolha a entrega de novo."
+const NO_RECORD =
+  "Não encontramos o frete deste pedido. Escolha a entrega de novo."
+
+type StoredData = { freight: FreightRecord; freight_key: string }
 
 /** Os métodos de entrega do carrinho que são do Melhor Envio. */
 async function melhorEnvioMethods(container: MedusaContainer, cartId: string) {
@@ -49,71 +56,207 @@ async function melhorEnvioMethods(container: MedusaContainer, cartId: string) {
   })
 }
 
+type Method = Awaited<ReturnType<typeof melhorEnvioMethods>>[number]
+
+const logger = (container: MedusaContainer) =>
+  container.resolve(ContainerRegistrationKeys.LOGGER)
+
+const reasonOf = (error: unknown) =>
+  error instanceof Error ? error.message : String(error)
+
+/** O registro gravado por `validateFulfillmentData`, se houver. */
+const storedData = (method: Method): StoredData | null =>
+  method.data.freight && method.data.freight_key
+    ? (method.data as StoredData)
+    : null
+
 /**
- * Antes de concluir o carrinho, deixa o `data` de cada método do Melhor Envio
- * descrevendo a cotação em vigor. O recálculo do Medusa muda o valor do método
- * mas não o `data`. Sem cotação com o mesmo valor do método, recusa.
+ * O registro do serviço pela cotação do carrinho como está agora: a do cache
+ * ou uma nova. `undefined` se não há como cotar.
+ */
+async function currentRecord(
+  container: MedusaContainer,
+  cartId: string,
+  method: Method,
+  context: FreightContext
+): Promise<FreightRecord | undefined> {
+  const cached = () => {
+    const quote = latestQuoteForCart(cartId)
+    return quote?.key === context.cache_key && quote.result.ok
+      ? quote
+      : undefined
+  }
+  let quote = cached()
+  if (!quote) {
+    await calculateShippingOptionsPricesWorkflow(container).run({
+      input: {
+        cart_id: cartId,
+        shipping_options: [{ id: method.option_id, data: {} }],
+      },
+    })
+    quote = cached()
+  }
+  if (!quote) {
+    return undefined
+  }
+  const { production_days } = context
+  return (
+    freightRecord({ ...quote, production_days }, method.service_id) ?? undefined
+  )
+}
+
+const saveData = (
+  container: MedusaContainer,
+  method: Method,
+  data: StoredData
+) =>
+  container
+    .resolve(Modules.CART)
+    .updateShippingMethods([{ id: method.id, data }])
+
+/**
+ * Antes de criar a sessão de pagamento, que fixa o valor: o recálculo do Medusa
+ * muda o valor do método, mas não o `data`, e aqui o registro passa a descrever
+ * o carrinho e o valor que serão pagos. Falha não impede o pagamento.
+ */
+export async function freezeFreightRecords(
+  container: MedusaContainer,
+  cartId: string
+) {
+  try {
+    const methods = await melhorEnvioMethods(container, cartId)
+    if (!methods.length) {
+      return
+    }
+    const context = (await loadFreightContext(container, cartId))?.context
+    if (!context?.request) {
+      return
+    }
+    for (const method of methods) {
+      const stored = storedData(method)
+      if (
+        !stored ||
+        (stored.freight_key === context.cache_key &&
+          stored.freight.charged_price === method.amount)
+      ) {
+        continue
+      }
+      const current = await currentRecord(container, cartId, method, context)
+      if (current) {
+        await saveData(container, method, {
+          freight: {
+            ...current,
+            charged_price: method.amount,
+            free_shipping: method.amount === 0,
+          },
+          freight_key: context.cache_key,
+        })
+      }
+    }
+  } catch (error) {
+    logger(container).warn(
+      `Frete: registro do carrinho ${cartId} não atualizado antes do pagamento: ${reasonOf(error)}`
+    )
+  }
+}
+
+/**
+ * O registro que vai para o pedido. Se a cotação atual confirma o valor do
+ * método, é o dela. Se não, o valor pago é mantido e o motivo fica anotado.
+ */
+async function completionData(
+  container: MedusaContainer,
+  cartId: string,
+  method: Method,
+  stored: StoredData
+): Promise<StoredData> {
+  let context: FreightContext | undefined
+  let current: FreightRecord | undefined
+  try {
+    context = (await loadFreightContext(container, cartId))?.context
+    if (context?.request) {
+      current = await currentRecord(container, cartId, method, context)
+    }
+  } catch (error) {
+    logger(container).warn(
+      `Frete: carrinho ${cartId} concluído sem cotação atual: ${reasonOf(error)}`
+    )
+  }
+  if (current?.charged_price === method.amount) {
+    return { freight: current, freight_key: context!.cache_key }
+  }
+
+  let reason: HonoredReason = "price_changed"
+  if (!current) {
+    reason = "melhorenvio_unavailable"
+  } else if (method.amount === 0 && !context!.free_shipping) {
+    reason = "rule_ended"
+  }
+
+  // O registro gravado descreve o envio se origem, destino e volumes são os
+  // mesmos, com ou sem frete grátis.
+  const request = context?.request
+  const sameShipment =
+    !!request &&
+    [true, false].some(
+      (free) => freightKey(request, free) === stored.freight_key
+    )
+  const fallback = {
+    ...stored.freight,
+    volumes: request?.volumes ?? stored.freight.volumes,
+  }
+  const base = sameShipment ? stored.freight : (current ?? fallback)
+  const {
+    honored: _honored,
+    honored_reason: _reason,
+    current_quote: _quote,
+    ...record
+  } = base
+
+  return {
+    freight: {
+      ...record,
+      charged_price: method.amount,
+      free_shipping: method.amount === 0,
+      honored: true,
+      honored_reason: reason,
+      ...(current && {
+        current_quote: {
+          real_price: current.real_price,
+          carrier_days: current.carrier_days,
+          total_days: current.total_days,
+        },
+      }),
+    },
+    freight_key:
+      base === current ? context!.cache_key : stored.freight_key,
+  }
+}
+
+/**
+ * Na conclusão, que vem depois do pagamento: mudança de frete nunca recusa o
+ * pedido, o valor pago é honrado. Só recusa o método sem registro do servidor.
  */
 export async function syncFreightRecords(
   container: MedusaContainer,
   cartId: string
 ) {
-  const methods = await melhorEnvioMethods(container, cartId)
-  if (!methods.length) {
-    return
-  }
-  const context = (await loadFreightContext(container, cartId))?.context
-  if (!context?.request) {
-    throw new MedusaError(MedusaError.Types.NOT_ALLOWED, CHANGED)
-  }
-  const { cache_key, production_days } = context
-
-  for (const method of methods) {
-    const fromCache = () => {
-      const quote = latestQuoteForCart(cartId)
-      if (quote?.key !== cache_key) {
-        return undefined
-      }
-      const record = freightRecord(
-        { ...quote, production_days },
-        method.service_id
+  for (const method of await melhorEnvioMethods(container, cartId)) {
+    const stored = storedData(method)
+    if (!stored) {
+      throw new MedusaError(MedusaError.Types.NOT_ALLOWED, NO_RECORD)
+    }
+    try {
+      await saveData(
+        container,
+        method,
+        await completionData(container, cartId, method, stored)
       )
-      return record?.charged_price === method.amount ? record : null
+    } catch (error) {
+      logger(container).error(
+        `Frete: registro do carrinho ${cartId} não atualizado na conclusão: ${reasonOf(error)}`
+      )
     }
-    let record = fromCache()
-
-    // O registro gravado vale se é da mesma cotação e do mesmo valor. Cobre o
-    // pagamento que volta depois de o cache vencer, sem chamar de novo.
-    const stored = method.data.freight
-    if (
-      !record &&
-      stored &&
-      method.data.freight_key === cache_key &&
-      stored.charged_price === method.amount
-    ) {
-      record = {
-        ...stored,
-        production_days,
-        total_days: production_days + stored.carrier_days,
-      }
-    }
-
-    // Sem cotação guardada para o carrinho atual, cota de novo.
-    if (record === undefined) {
-      await calculateShippingOptionsPricesWorkflow(container).run({
-        input: {
-          cart_id: cartId,
-          shipping_options: [{ id: method.option_id, data: {} }],
-        },
-      })
-      record = fromCache()
-    }
-    if (!record) {
-      throw new MedusaError(MedusaError.Types.NOT_ALLOWED, CHANGED)
-    }
-    await container.resolve(Modules.CART).updateShippingMethods([
-      { id: method.id, data: { freight: record, freight_key: cache_key } },
-    ])
   }
 }
 
@@ -125,6 +268,17 @@ export async function copyFreightRecordsToOrder(
   container: MedusaContainer,
   cartId: string
 ) {
+  try {
+    await copyRecords(container, cartId)
+  } catch (error) {
+    // Já pago: o pedido sai com o registro anterior.
+    logger(container).error(
+      `Frete: registro não copiado para o pedido do carrinho ${cartId}: ${reasonOf(error)}`
+    )
+  }
+}
+
+async function copyRecords(container: MedusaContainer, cartId: string) {
   const methods = await melhorEnvioMethods(container, cartId)
   if (!methods.length) {
     return

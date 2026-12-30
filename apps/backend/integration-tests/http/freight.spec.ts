@@ -3,7 +3,6 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
-import { forgetQuoteForCart } from "../../src/lib/melhorenvio/quote-cache"
 import { MAX_FREIGHT_UNITS } from "../../src/lib/shipping/freight-context"
 import { buildVolumes } from "../../src/lib/shipping/volumes"
 import { loadStoreProfile } from "../../src/lib/store-profile"
@@ -163,6 +162,27 @@ medusaIntegrationTestRunner({
         },
       ])
       return built.ok ? built.volumes : []
+    }
+
+    /** Passa da validade do cache de cotações. */
+    const expireQuoteCache = () => {
+      const now = Date.now.bind(Date)
+      jest.spyOn(Date, "now").mockImplementation(() => now() + 11 * 60_000)
+    }
+
+    /** O registro gravado no método de entrega do carrinho. */
+    const cartFreight = async (cartId: string) => {
+      const [method] = await getContainer()
+        .resolve(Modules.CART)
+        .listShippingMethods({ cart_id: cartId })
+      return method.data!.freight
+    }
+
+    /** Conclui um carrinho já com a sessão de pagamento. */
+    const finish = async (cartId: string) => {
+      const res = await post(`/store/carts/${cartId}/complete`, {})
+      expect(res.data.type).toBe("order")
+      return orderShipping(res.data.order.id)
     }
 
     const saveRule = (rule: typeof SOUTHEAST) =>
@@ -401,47 +421,114 @@ medusaIntegrationTestRunner({
         })
       })
 
-      it("com o cache vencido, conclui com o registro atual sem cotar de novo", async () => {
+      it("cotação igual na conclusão: sem marca de valor honrado", async () => {
         const cartId = await newCart()
         await choose(cartId)
         await pay(cartId)
-        forgetQuoteForCart(cartId)
-        melhorEnvio.down = true
-        melhorEnvio.requests.length = 0
+        expireQuoteCache()
 
-        const completed = await post(`/store/carts/${cartId}/complete`, {})
+        const shipping = await finish(cartId)
 
-        expect(completed.data.type).toBe("order")
-        expect(melhorEnvio.requests).toEqual([])
-        const shipping = await orderShipping(completed.data.order.id)
-        expect(shipping.data.freight.charged_price).toBe(25)
+        expect(shipping.amount).toBe(25)
+        expect(shipping.data.freight).toMatchObject({ charged_price: 25 })
+        expect(shipping.data.freight).not.toHaveProperty("honored")
+        expect(shipping.data.freight).not.toHaveProperty("current_quote")
       })
 
-      it("com o cache vencido e o registro antigo, cota de novo ao concluir", async () => {
+      it("o pagamento fixa o registro no carrinho como ele está", async () => {
         const cartId = await newCart()
         await choose(cartId)
         await setQuantity(cartId, 200)
+        expireQuoteCache()
+
         await pay(cartId)
-        forgetQuoteForCart(cartId)
 
-        const completed = await post(`/store/carts/${cartId}/complete`, {})
-
-        expect(completed.data.type).toBe("order")
-        const shipping = await orderShipping(completed.data.order.id)
-        expect(shipping.data.freight.volumes).toEqual(volumesOf(200))
+        expect(await cartFreight(cartId)).toMatchObject({
+          real_price: 27,
+          charged_price: 27,
+          volumes: volumesOf(200),
+        })
       })
 
-      it("não conclui com frete grátis de uma regra que deixou de valer", async () => {
+      it("regra desligada depois de escolher: honra o frete grátis", async () => {
         await saveRule(SOUTHEAST)
         const cartId = await newCart()
         await choose(cartId)
         await pay(cartId)
         await saveRule({ ...SOUTHEAST, enabled: false })
 
+        const shipping = await finish(cartId)
+
+        expect(shipping.amount).toBe(0)
+        expect(shipping.data.freight).toMatchObject({
+          real_price: 25,
+          charged_price: 0,
+          free_shipping: true,
+          honored: true,
+          honored_reason: "rule_ended",
+          current_quote: { real_price: 25, carrier_days: 5, total_days: 8 },
+        })
+      })
+
+      it("preço do Melhor Envio mudou depois do pagamento: honra o valor pago", async () => {
+        const cartId = await newCart()
+        await choose(cartId)
+        await setQuantity(cartId, 200)
+        await pay(cartId)
+        expireQuoteCache()
+        melhorEnvio.increase = 0.4
+
+        const shipping = await finish(cartId)
+
+        expect(shipping.amount).toBe(27)
+        expect(shipping.data.freight).toMatchObject({
+          real_price: 27,
+          charged_price: 27,
+          volumes: volumesOf(200),
+          honored: true,
+          honored_reason: "price_changed",
+          current_quote: { real_price: 27.4 },
+        })
+      })
+
+      it("Melhor Envio fora na conclusão: honra o valor pago", async () => {
+        const cartId = await newCart()
+        await choose(cartId)
+        await pay(cartId)
+        expireQuoteCache()
+        melhorEnvio.down = true
+
+        const shipping = await finish(cartId)
+
+        expect(shipping.amount).toBe(25)
+        expect(shipping.data.freight).toMatchObject({
+          real_price: 25,
+          charged_price: 25,
+          volumes: volumesOf(1),
+          honored: true,
+          honored_reason: "melhorenvio_unavailable",
+        })
+        expect(shipping.data.freight).not.toHaveProperty("current_quote")
+      })
+
+      it("método sem o registro do servidor não conclui", async () => {
+        const cartId = await newCart()
+        await choose(cartId)
+        await pay(cartId)
+        const [method] = (await getCart(cartId)).shipping_methods
+        // Só o registro some, como em um método gravado sem passar pela cotação.
+        await getContainer()
+          .resolve(Modules.CART)
+          .updateShippingMethods([
+            { id: method.id, data: { freight: null, freight_key: null } },
+          ])
+        melhorEnvio.down = true
+        expireQuoteCache()
+
         const res = await post(`/store/carts/${cartId}/complete`, {})
 
         expect(res.status).toBe(400)
-        expect(res.data.message).toContain("O frete mudou")
+        expect(res.data.message).toContain("Escolha a entrega de novo")
       })
 
       it("recálculo sem preço para o serviço remove o método e impede concluir", async () => {

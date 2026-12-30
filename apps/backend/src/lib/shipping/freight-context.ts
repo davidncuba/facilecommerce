@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto"
-import type { FreightContext } from "../melhorenvio/types"
+import type { FreightContext, QuoteRequest } from "../melhorenvio/types"
 import { type FreeShippingRule, isFreeShippingActive } from "./free-shipping"
 import { BR_STATES } from "./regions-br"
 import { buildVolumes, type ShippingUnit, unitWeightGrams } from "./volumes"
@@ -31,6 +31,12 @@ const overLimit = (units: ShippingUnit[]) =>
   units.reduce((sum, u) => sum + u.quantity, 0) > MAX_FREIGHT_UNITS ||
   units.reduce((sum, u) => sum + u.quantity * (unitWeightGrams(u) ?? 0), 0) >
     MAX_FREIGHT_KG * 1000
+
+/** A chave de uma cotação: a requisição e se o frete grátis vale. */
+export const freightKey = (request: QuoteRequest, freeShipping: boolean) =>
+  createHash("sha256")
+    .update(JSON.stringify([request, freeShipping]))
+    .digest("hex")
 
 /**
  * O que o provider precisa para cotar o carrinho. Sem CEP, UF, origem, serviço
@@ -92,8 +98,6 @@ export function buildFreightContext(input: {
     missing_variant_ids: [],
     production_days,
     free_shipping,
-    cache_key: createHash("sha256")
-      .update(JSON.stringify([request, free_shipping]))
-      .digest("hex"),
+    cache_key: freightKey(request, free_shipping),
   }
 }
