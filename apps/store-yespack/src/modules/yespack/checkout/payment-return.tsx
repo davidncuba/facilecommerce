@@ -11,6 +11,7 @@ import {
   AGUARDANDO_TEXTO,
   AGUARDANDO_TITULO,
   CONFIRMANDO,
+  CONFIRMANDO_CURTO,
   NAO_ENCONTRADO,
   RECEBIDO,
   VOLTAR_AO_CARRINHO,
@@ -139,6 +140,7 @@ export default function PaymentReturn({
             aria-hidden="true"
             className="size-8 animate-spin text-muted-foreground"
           />
+          {approved && <span className="sr-only">{CONFIRMANDO_CURTO}</span>}
         </>
       )}
     </div>

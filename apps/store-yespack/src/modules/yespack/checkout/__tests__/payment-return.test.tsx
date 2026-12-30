@@ -54,6 +54,17 @@ afterEach(() => {
 })
 
 describe("PaymentReturn", () => {
+  it("aprovado: o indicador de carregamento fala com o leitor de tela", async () => {
+    await renderReturn("aprovado")
+    expect(screen.getByRole("status")).toHaveTextContent("Confirmando o pagamento…")
+    expect(screen.getByText("Confirmando o pagamento…")).toHaveClass("sr-only")
+  })
+
+  it("pendente: o texto do PIX basta, sem o aviso de confirmação", async () => {
+    await renderReturn("pendente")
+    expect(screen.queryByText("Confirmando o pagamento…")).toBeNull()
+  })
+
   it("aprovado: a cada 5 s, até 60 s, e depois CONFIRMANDO", async () => {
     await renderReturn("aprovado")
     expect(syncPaymentAction).toHaveBeenCalledTimes(1)
