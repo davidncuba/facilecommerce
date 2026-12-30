@@ -274,18 +274,42 @@ jobs:
             exit 1
           }
 
+      # Dois pushes seguidos podem terminar fora de ordem: só o commit que
+      # ainda é a ponta do main é publicado. O workflow_dispatch passa direto,
+      # porque a volta de versão publica um commit antigo de propósito.
+      - name: Conferir se o commit ainda é a ponta do main
+        id: head
+        run: |
+          set -euo pipefail
+          skip=false
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            head="$(git ls-remote "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" refs/heads/main | cut -f1)"
+            [[ "$head" =~ ^[0-9a-f]{40}$ ]] || {
+              echo "::error::não consegui ler a ponta do main"
+              exit 1
+            }
+            if [ "$head" != "$SHA" ]; then
+              skip=true
+              echo "::notice::deploy pulado: o main já está em $head"
+            fi
+          fi
+          echo "skip=$skip" >> "$GITHUB_OUTPUT"
+
       - name: Credenciais da AWS
+        if: steps.head.outputs.skip != 'true'
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: arn:aws:iam::887970540108:role/facilecommerce-github-deploy
           aws-region: us-east-1
 
       - name: Conferir a imagem no ECR
+        if: steps.head.outputs.skip != 'true'
         run: |
           aws ecr describe-images --repository-name facilecommerce/backend \
             --image-ids imageTag="$SHA" > /dev/null
 
       - name: Publicar no servidor
+        if: steps.head.outputs.skip != 'true'
         run: |
           set -euo pipefail
           instance="$(aws ec2 describe-instances \

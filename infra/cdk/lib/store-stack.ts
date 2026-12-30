@@ -4,7 +4,7 @@ import * as s3 from "aws-cdk-lib/aws-s3"
 import * as ssm from "aws-cdk-lib/aws-ssm"
 import { Construct } from "constructs"
 
-import { SharedStack } from "./shared-stack"
+import { INSTANCE_ROLE_NAME, SharedStack } from "./shared-stack"
 
 export interface StoreStackProps extends StackProps {
   shared: SharedStack
@@ -81,10 +81,14 @@ export class StoreStack extends Stack {
     }
 
     // A política fica nesta stack: um grant no papel criaria dependência
-    // circular com a stack compartilhada.
+    // circular com a stack compartilhada. O papel é citado pelo nome, para não
+    // haver referência entre stacks; a dependência só mantém a ordem.
+    this.addStackDependency(shared)
     new iam.Policy(this, "FilesAccess", {
       policyName: `facilecommerce-${slug}-files`,
-      roles: [shared.instanceRole],
+      roles: [
+        iam.Role.fromRoleName(this, "InstanceRole", INSTANCE_ROLE_NAME),
+      ],
       statements: [
         new iam.PolicyStatement({
           actions: ["s3:PutObject", "s3:GetObject", "s3:DeleteObject"],

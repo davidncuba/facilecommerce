@@ -4,8 +4,8 @@ import { CloudFormationClient, DescribeStacksCommand } from "@aws-sdk/client-clo
 import { SSMClient } from "@aws-sdk/client-ssm"
 import { fromIni } from "@aws-sdk/credential-providers"
 import { createApi, entrypoint, findZone, PERMISSIONS, readCurrent, verifyToken, type Api, type Zone } from "./api"
-import { desiredState, type AccessPolicy } from "./desired"
-import { describe, plan, type Action } from "./plan"
+import { desiredState, type AccessPolicy, type Desired } from "./desired"
+import { describe, isBypass, plan, type Action } from "./plan"
 import { createCsr, PARAMETERS, ssmSecrets, type Secrets } from "./secrets"
 
 export interface Deps {
@@ -23,15 +23,17 @@ interface Context {
   secrets: Secrets
   originSecret: string
   createCsr: typeof createCsr
+  desired: Desired
   // Preenchidos pelas ações de criação, usados pelos aplicativos.
   otpId: string | null
-  policyId: string | undefined
+  policyIds: Map<string, string>
 }
 
 const policyBody = (policy: AccessPolicy) => ({
   name: policy.name,
   decision: policy.decision,
-  include: policy.emails.map((email) => ({ email: { email } })),
+  include:
+    policy.decision === "bypass" ? [{ everyone: {} }] : policy.emails.map((email) => ({ email: { email } })),
   exclude: [],
   require: [],
 })
@@ -96,7 +98,7 @@ async function applyAction(action: Action, ctx: Context) {
     }
     case "policy-create": {
       const result = await api.send("POST", `${access}/policies`, PERMISSIONS.apps, policyBody(action.policy))
-      ctx.policyId = result.id
+      ctx.policyIds.set(action.policy.name, result.id)
       return
     }
     case "policy-update":
@@ -109,8 +111,8 @@ async function applyAction(action: Action, ctx: Context) {
         domain: action.app.domain,
         type: "self_hosted",
         session_duration: action.app.sessionDuration,
-        allowed_idps: [ctx.otpId],
-        policies: [{ id: ctx.policyId, precedence: 1 }],
+        ...(isBypass(ctx.desired, action.app) ? {} : { allowed_idps: [ctx.otpId] }),
+        policies: [{ id: ctx.policyIds.get(action.app.policy), precedence: 1 }],
       }
       if (action.kind === "app-create") await api.send("POST", `${access}/apps`, PERMISSIONS.apps, body)
       else await api.send("PUT", `${access}/apps/${action.id}`, PERMISSIONS.apps, body)
@@ -162,8 +164,9 @@ export async function run({ apply, secrets, appIp, fetch, createCsr, log }: Deps
     secrets,
     originSecret: originSecret ?? "",
     createCsr,
+    desired,
     otpId: current.access.otpId,
-    policyId: current.access.policies.find((p) => p.name === desired.policy.name)?.id,
+    policyIds: new Map(current.access.policies.map((p) => [p.name, p.id])),
   }
   for (const action of actions) {
     log(`- ${describe(action)}`)

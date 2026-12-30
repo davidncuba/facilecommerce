@@ -229,7 +229,6 @@ Legenda: 🛑 = ponto que exige aprovação/insumo do responsável antes de segu
 - `MERCADOPAGO_API_URL` com barra no fim passa na validação e gera `//` no caminho.
 - O `seed:store` renomeia uma loja sem marca qualquer quando há várias: limitar ao caso de uma só.
 - O teste do `seed:store` deixa uma linha de pagamento na saída.
-- A loja apara espaços do `STORE_SERVER_SECRET` e o backend não.
 - O middleware da loja não confere `/api`, `/.well-known`, `/images` e `/assets`: rotas `/api` futuras ficam sem a checagem de origem.
 - O backend valida o ambiente a cada requisição com limite de envios.
 - O teste do middleware imita o `matcher` do Next com uma regex.

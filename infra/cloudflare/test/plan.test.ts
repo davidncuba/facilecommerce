@@ -5,6 +5,8 @@ import { describe, plan, type Action, type Current } from "../src/plan"
 const IP = "203.0.113.10"
 const EMAILS = ["dono@example.com", "socio@example.com"]
 const desired = desiredState({ appIp: IP, accessEmails: EMAILS })
+const [emailPolicy, bypassPolicy] = desired.policies
+const ACME = "homolog.yespack.com.br/.well-known/acme-challenge"
 const HOSTS = ["api.yespack.com.br", "admin.yespack.com.br", "homolog.yespack.com.br"]
 
 const empty = (): Current => ({
@@ -52,9 +54,18 @@ const configured = (): Current => ({
     policies: [
       {
         id: "pol",
-        name: desired.policy.name,
+        name: emailPolicy.name,
         decision: "allow",
         emails: EMAILS,
+        everyone: false,
+        hasOtherRules: false,
+      },
+      {
+        id: "pol-bypass",
+        name: bypassPolicy.name,
+        decision: "bypass",
+        emails: [],
+        everyone: true,
         hasOtherRules: false,
       },
     ],
@@ -64,8 +75,9 @@ const configured = (): Current => ({
       domain: app.domain,
       type: "self_hosted",
       sessionDuration: "24h",
-      allowedIdps: ["otp"],
-      policyIds: ["pol"],
+      // Um aplicativo de bypass não tem login.
+      allowedIdps: app.policy === bypassPolicy.name ? [] : ["otp"],
+      policyIds: [app.policy === bypassPolicy.name ? "pol-bypass" : "pol"],
     })),
   },
 })
@@ -94,6 +106,8 @@ suite("zona vazia", () => {
       "ruleset-create",
       "otp-create",
       "policy-create",
+      "policy-create",
+      "app-create",
       "app-create",
       "app-create",
     ])
@@ -219,23 +233,83 @@ suite("certificado de origem", () => {
 })
 
 suite("Access", () => {
-  it("cria os dois aplicativos, sessão de 24 h, e a política com os e-mails", () => {
+  it("cria os três aplicativos, sessão de 24 h, e as duas políticas", () => {
     expect(desired.apps).toEqual([
-      { name: "facilecommerce-admin", domain: "admin.yespack.com.br", sessionDuration: "24h" },
-      { name: "facilecommerce-homolog", domain: "homolog.yespack.com.br", sessionDuration: "24h" },
+      {
+        name: "facilecommerce-admin",
+        domain: "admin.yespack.com.br",
+        sessionDuration: "24h",
+        policy: "facilecommerce-emails",
+      },
+      {
+        name: "facilecommerce-homolog",
+        domain: "homolog.yespack.com.br",
+        sessionDuration: "24h",
+        policy: "facilecommerce-emails",
+      },
+      {
+        name: "facilecommerce-homolog-acme",
+        domain: ACME,
+        sessionDuration: "24h",
+        policy: "facilecommerce-acme-bypass",
+      },
     ])
-    expect(desired.policy).toMatchObject({ decision: "allow", emails: EMAILS })
+    expect(desired.policies).toEqual([
+      { name: "facilecommerce-emails", decision: "allow", emails: EMAILS },
+      { name: "facilecommerce-acme-bypass", decision: "bypass", emails: [] },
+    ])
   })
 
   it("atualiza a política quando a lista de e-mails muda", () => {
     const next = desiredState({ appIp: IP, accessEmails: ["novo@example.com"] })
-    expect(plan(next, configured())).toEqual([{ kind: "policy-update", id: "pol", policy: next.policy }])
+    expect(plan(next, configured())).toEqual([{ kind: "policy-update", id: "pol", policy: next.policies[0] }])
   })
 
   it("atualiza a política que ganhou outra regra de entrada", () => {
     const current = configured()
     current.access.policies[0].hasOtherRules = true
     expect(kinds(plan(desired, current))).toEqual(["policy-update"])
+  })
+
+  // O desafio HTTP-01 da Vercel precisa passar sem o login do Access.
+  it("cria só o bypass do ACME numa conta que ainda não o tem", () => {
+    const current = configured()
+    current.access.policies.pop()
+    current.access.apps.pop()
+    expect(plan(desired, current)).toEqual([
+      { kind: "policy-create", policy: bypassPolicy },
+      { kind: "app-create", app: desired.apps[2] },
+    ])
+  })
+
+  it("corrige a política de bypass alterada", () => {
+    for (const change of [{ decision: "allow" }, { everyone: false }, { hasOtherRules: true }]) {
+      const current = configured()
+      Object.assign(current.access.policies[1], change)
+      expect(plan(desired, current)).toEqual([{ kind: "policy-update", id: "pol-bypass", policy: bypassPolicy }])
+    }
+  })
+
+  it("tira o 'todos' que alguém pôs na política de e-mails", () => {
+    const current = configured()
+    current.access.policies[0].everyone = true
+    expect(kinds(plan(desired, current))).toEqual(["policy-update"])
+  })
+
+  it("corrige o aplicativo do ACME com outro caminho ou outra política", () => {
+    for (const change of [{ domain: "homolog.yespack.com.br/.well-known" }, { policyIds: ["pol"] }]) {
+      const current = configured()
+      Object.assign(current.access.apps[2], change)
+      expect(plan(desired, current)).toEqual([{ kind: "app-update", id: "app2", app: desired.apps[2] }])
+    }
+  })
+
+  it("avisa que um aplicativo achado só pelo domínio será substituído", () => {
+    const current = configured()
+    current.access.apps[0].name = "painel antigo"
+    const actions = plan(desired, current)
+    expect(actions).toEqual([{ kind: "app-update", id: "app0", app: desired.apps[0], replaces: "painel antigo" }])
+    expect(describe(actions[0])).toContain("substituir o aplicativo existente painel antigo por facilecommerce-admin")
   })
 
   it("corrige aplicativo com outra sessão, outro login ou outra política", () => {

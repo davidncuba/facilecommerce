@@ -190,4 +190,10 @@ fi
   fail "o ambiente anterior não foi restaurado"
 no_leak
 
+# Boot frio do Medusa numa t4g.small: a espera padrão é de 300 s.
+# As aspas simples são de propósito: procura o texto, sem expandir.
+# shellcheck disable=SC2016
+grep -qF 'health_timeout="${HEALTH_TIMEOUT:-300}"' "$host_dir/deploy.sh" ||
+  fail "a espera padrão do /health não é de 300 s"
+
 echo "OK: deploy.sh"

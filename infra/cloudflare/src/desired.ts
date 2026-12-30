@@ -30,9 +30,10 @@ export interface HeaderRule {
   header: string
 }
 
+// "allow" entra pelos e-mails; "bypass" libera todos, sem login.
 export interface AccessPolicy {
   name: string
-  decision: "allow"
+  decision: "allow" | "bypass"
   emails: string[]
 }
 
@@ -40,6 +41,8 @@ export interface AccessApp {
   name: string
   domain: string
   sessionDuration: string
+  // Nome de uma das políticas.
+  policy: string
 }
 
 export interface Desired {
@@ -47,9 +50,13 @@ export interface Desired {
   sslRule: SslRule
   headerRule: HeaderRule
   originCert: { hostnames: string[]; validityDays: number; requestType: "origin-ecc" }
-  policy: AccessPolicy
+  policies: AccessPolicy[]
   apps: AccessApp[]
 }
+
+const EMAILS_POLICY = "facilecommerce-emails"
+const BYPASS_POLICY = "facilecommerce-acme-bypass"
+const SESSION = "24h"
 
 export function desiredState({ appIp, accessEmails }: { appIp: string; accessEmails: string[] }): Desired {
   return {
@@ -72,10 +79,21 @@ export function desiredState({ appIp, accessEmails }: { appIp: string; accessEma
     },
     // homolog fica de fora: quem responde por ele é a Vercel.
     originCert: { hostnames: [API, ADMIN], validityDays: 5475, requestType: "origin-ecc" },
-    policy: { name: "facilecommerce-emails", decision: "allow", emails: accessEmails },
+    policies: [
+      { name: EMAILS_POLICY, decision: "allow", emails: accessEmails },
+      { name: BYPASS_POLICY, decision: "bypass", emails: [] },
+    ],
     apps: [
-      { name: "facilecommerce-admin", domain: ADMIN, sessionDuration: "24h" },
-      { name: "facilecommerce-homolog", domain: HOMOLOG, sessionDuration: "24h" },
+      { name: "facilecommerce-admin", domain: ADMIN, sessionDuration: SESSION, policy: EMAILS_POLICY },
+      { name: "facilecommerce-homolog", domain: HOMOLOG, sessionDuration: SESSION, policy: EMAILS_POLICY },
+      // A Vercel renova o certificado da loja por HTTP-01, que o login barraria.
+      // O caminho mais específico vale no lugar do aplicativo do host.
+      {
+        name: "facilecommerce-homolog-acme",
+        domain: `${HOMOLOG}/.well-known/acme-challenge`,
+        sessionDuration: SESSION,
+        policy: BYPASS_POLICY,
+      },
     ],
   }
 }

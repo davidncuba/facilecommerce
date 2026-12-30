@@ -16,7 +16,7 @@ export AWS_REGION
 # FACILE_ROOT, FACILE_ETC e HEALTH_TIMEOUT só mudam nos testes.
 root="${FACILE_ROOT:-/opt/facilecommerce}"
 export FACILE_ETC="${FACILE_ETC:-/etc/facilecommerce}"
-health_timeout="${HEALTH_TIMEOUT:-120}"
+health_timeout="${HEALTH_TIMEOUT:-300}"
 release="$root/releases/$sha"
 database=fc_yespack
 managed=(yespack.env caddy.env edge/origin.pem edge/origin-key.pem)

@@ -185,8 +185,11 @@ export async function readCurrent(
         name: p.name,
         decision: p.decision,
         emails: (p.include ?? []).flatMap((rule: any) => (rule.email ? [rule.email.email] : [])),
+        everyone: (p.include ?? []).some((rule: any) => !!rule.everyone),
         hasOtherRules:
-          (p.include ?? []).some((rule: any) => !rule.email) || !!p.exclude?.length || !!p.require?.length,
+          (p.include ?? []).some((rule: any) => !rule.email && !rule.everyone) ||
+          !!p.exclude?.length ||
+          !!p.require?.length,
       })),
       apps: apps.map((a: any) => ({
         id: a.id,

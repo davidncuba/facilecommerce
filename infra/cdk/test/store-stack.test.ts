@@ -166,6 +166,14 @@ describe("permissão do servidor", () => {
     ])
   })
 
+  // O papel tem nome fixo: a stack da loja o cita pelo nome, sem exportação
+  // nem referência fraca entre as stacks.
+  it("cita o papel do servidor pelo nome, sem referência entre stacks", () => {
+    expect(only("AWS::IAM::Policy").Properties.Roles).toEqual(["facilecommerce-app-instance"])
+    expect(JSON.stringify(json)).not.toMatch(/Fn::GetStackOutput|Fn::ImportValue/)
+    expect(store.dependencies).toContain(shared)
+  })
+
   it("não cria Lambda nem recurso customizado", () => {
     const types = Object.values(json.Resources as Record<string, Resource>).map(
       (resource) => resource.Type

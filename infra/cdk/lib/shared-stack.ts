@@ -26,6 +26,9 @@ import { CLOUDFLARE_IPV4, CLOUDFLARE_IPV6 } from "./cloudflare-ips"
 const GITHUB_ISSUER = "token.actions.githubusercontent.com"
 const GITHUB_SUBJECT = "repo:davidncuba/facilecommerce:ref:refs/heads/main"
 
+// Fixo: a stack de cada loja cita o papel pelo nome.
+export const INSTANCE_ROLE_NAME = "facilecommerce-app-instance"
+
 // Precisa ser 2.30 ou mais novo (env_file com format: raw).
 const COMPOSE_VERSION = "v2.40.3"
 const COMPOSE_SHA256 =
@@ -149,7 +152,7 @@ export class SharedStack extends Stack {
 
   private createInstanceRole() {
     const role = new iam.Role(this, "InstanceRole", {
-      roleName: "facilecommerce-app-instance",
+      roleName: INSTANCE_ROLE_NAME,
       assumedBy: new iam.ServicePrincipal("ec2.amazonaws.com"),
       managedPolicies: [
         iam.ManagedPolicy.fromAwsManagedPolicyName(

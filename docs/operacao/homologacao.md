@@ -7,6 +7,7 @@ Como criar e operar o ambiente de homologação. Decisões: [spec da 5a](../supe
 | `api.yespack.com.br` | backend: Store API, webhooks e `/health` | aberto |
 | `admin.yespack.com.br` | admin do Medusa (`/app`) | Cloudflare Access |
 | `homolog.yespack.com.br` | loja, na Vercel | Cloudflare Access |
+| `homolog.yespack.com.br/.well-known/acme-challenge` | validação do certificado pela Vercel | aberto |
 
 Conta AWS `887970540108` (`facilecommerce`), região `us-east-1`. **Nunca** use os perfis `default` ou `admin` desta máquina, nem a conta do FacilWork. `yespack.com.br` e `www` não são tocados.
 
@@ -36,7 +37,7 @@ Cada passo que cria ou muda um recurso real é anunciado antes de rodar.
 
 ### 2. E-mails e segredos gerados
 
-E-mail que recebe os alarmes e e-mails que podem entrar pelo Access (separados por vírgula). Cole cada um e aperte Enter:
+E-mail que recebe os alarmes e e-mails que podem entrar pelo Access (separados por vírgula). **Cole e rode um comando por vez**: cada linha espera o valor ser colado, seguido de Enter. Se colar as duas juntas, a segunda pode ser lida como o valor da primeira.
 
 ```bash
 read -rs V && printf '%s' "$V" | aws ssm put-parameter --profile facilecommerce --name /facilecommerce/config/alarm-email --type String --value file:///dev/stdin --overwrite; unset V
@@ -57,7 +58,7 @@ Antes, confira que a conta não tem um provedor OIDC do GitHub (a stack cria um;
 aws iam list-open-id-connect-providers
 ```
 
-Leia o `diff` antes do `deploy`. A stack da loja usa uma referência entre stacks (`Fn::GetStackOutput`) que ainda não foi testada na AWS: se o CloudFormation a recusar, pare e reporte.
+Leia o `diff` antes do `deploy`. A stack da loja cita o papel do servidor pelo nome (`facilecommerce-app-instance`), sem referência entre stacks.
 
 Comandos:
 
@@ -92,13 +93,13 @@ docker compose version            # 2.30 ou mais novo
    | Conta | Access: Organizations, Identity Providers, and Groups: Edit |
 
    Em **Zone Resources**, só a zona `yespack.com.br`. Em **Account Resources**, só a sua conta.
-3. Grave o token:
+3. Grave o token (rode a linha, cole o valor e aperte Enter):
 
 ```bash
 read -rs V && printf '%s' "$V" | aws ssm put-parameter --profile facilecommerce --name /facilecommerce/cloudflare/api-token --type SecureString --value file:///dev/stdin --overwrite; unset V
 ```
 
-4. Simule. Nada é alterado. **Leia a lista inteira:** um aplicativo do Access que já exista com o mesmo domínio será substituído.
+4. Simule. Nada é alterado. **Leia a lista inteira:** um aplicativo do Access que já exista com o mesmo domínio aparece como `substituir o aplicativo existente <nome>`. Além do admin e da loja, o script cria o `facilecommerce-homolog-acme`, que libera sem login (bypass) só `homolog.yespack.com.br/.well-known/acme-challenge`: sem ele, a Vercel não renova o certificado e a loja passa a responder `526`.
 
 ```bash
 pnpm --filter @facilecommerce/infra-cloudflare plan
@@ -120,7 +121,7 @@ O segredo do webhook só existe depois de cadastrar o webhook. Então, no painel
 - evento: **Order (Mercado Pago)**
 - salve e copie a chave secreta.
 
-Grave o token do vendedor de teste (`APP_USR-...`) e o segredo do webhook:
+Grave o token do vendedor de teste (`APP_USR-...`) e o segredo do webhook, **um comando por vez** (cole a linha, rode, cole o valor e aperte Enter; só então passe à próxima):
 
 ```bash
 read -rs V && printf '%s' "$V" | aws ssm put-parameter --profile facilecommerce --name /facilecommerce/yespack/MERCADOPAGO_ACCESS_TOKEN --type SecureString --value file:///dev/stdin --overwrite; unset V
@@ -185,7 +186,7 @@ docker compose run --rm -T --no-deps backend-yespack npx medusa exec ./src/scrip
 
 ### 7. Loja na Vercel
 
-Crie o projeto a partir do repositório, com **Root Directory** `apps/store-yespack`. **Cadastre todas as variáveis antes do primeiro build**, no ambiente Production:
+Crie o projeto a partir do repositório, com **Root Directory** `apps/store-yespack`. **Cadastre todas as variáveis antes do primeiro build**, nos ambientes **Production e Preview** (sem elas em Preview, o build dos previews de branch e de PR falha):
 
 | Variável | Valor |
 |---|---|
@@ -207,7 +208,7 @@ Depois:
 
 1. **Settings > Deployment Protection:** ligue a **Vercel Authentication** nas URLs `*.vercel.app`, sem bloquear o domínio próprio (Standard Protection). Sem isso, a URL da Vercel contorna o Access.
 2. **Settings > Domains:** adicione `homolog.yespack.com.br` à produção.
-   - Se a Vercel não conseguir verificar o domínio ou emitir o certificado (o proxy e o Access podem atrapalhar), desligue o proxy desse registro na Cloudflare (nuvem cinza) até ficar válido, e rode o `apply` do passo 4 de novo para religar.
+   - Se a Vercel não conseguir verificar o domínio ou emitir o certificado (o proxy pode atrapalhar), desligue o proxy desse registro na Cloudflare (nuvem cinza) até ficar válido, e rode o `apply` do passo 4 de novo para religar.
    - Se a Vercel pedir um destino diferente de `cname.vercel-dns.com`, avise antes de mudar: o valor está em `infra/cloudflare/src/desired.ts`.
 3. Confira que a URL da Vercel não entrega a loja (`401` ou `403`, nunca `200`), tanto a da implantação quanto a `<projeto>.vercel.app`:
 
@@ -240,6 +241,7 @@ curl -sS -o /dev/null -w '%{http_code}\n' https://api.yespack.com.br/app        
 curl -sS -o /dev/null -w '%{http_code}\n' https://api.yespack.com.br/admin/products  # 404
 curl -sS -o /dev/null -w '%{http_code}\n' https://admin.yespack.com.br/app           # 302 (login do Access)
 curl -sS -o /dev/null -w '%{http_code}\n' https://homolog.yespack.com.br/            # 302 (login do Access)
+curl -sS -o /dev/null -w '%{http_code}\n' https://homolog.yespack.com.br/.well-known/acme-challenge/teste  # 404, nunca 302
 
 # Direto no servidor, fora da Cloudflare: os dois têm que estourar o tempo.
 IP=$(aws cloudformation describe-stacks --stack-name FacileShared \
@@ -272,9 +274,17 @@ Com o webhook do passo 5, faça os oito itens da [spec da 3b](../superpowers/spe
 gh workflow run ci.yml --ref main -f sha=<sha-de-40-caracteres> --repo davidncuba/facilecommerce
 ```
 
-O banco **não volta**: as migrações já aplicadas ficam. Dois pushes seguidos podem terminar fora de ordem; espere um deploy acabar antes do próximo.
+O banco **não volta**: as migrações já aplicadas ficam. O deploy de um push só publica se o commit ainda for a ponta do `main`; senão o job termina verde, com o aviso `deploy pulado`, e quem publica é o commit mais novo (se o CI dele falhar, nada é publicado até o próximo). O `workflow_dispatch` publica sempre.
 
-Depois de mudar um segredo ou parâmetro no SSM, é preciso um deploy (o mesmo comando, com o SHA atual) para o servidor ler o valor novo. `STORE_SERVER_SECRET` e o segredo de origem também precisam ser trocados na Vercel e, o de origem, na Cloudflare (`apply`).
+Depois de mudar um segredo ou parâmetro no SSM, é preciso um deploy (o mesmo comando, com o SHA atual) para o servidor ler o valor novo.
+
+`STORE_SERVER_SECRET` e o segredo de origem também existem fora do servidor. Troque nesta ordem, sem intervalo:
+
+1. Grave o valor novo no SSM e faça o deploy no servidor (o comando acima).
+2. Se for o segredo de origem, rode o `apply` da Cloudflare (passo 4).
+3. Atualize a variável na Vercel (Production e Preview) e **faça um novo deploy na Vercel**: mudar a variável não altera o que já está no ar.
+
+**A loja falha entre o primeiro e o último passo** (o servidor já espera o valor novo e a Vercel ainda manda o antigo). Faça a troca fora do horário de uso.
 
 ### Logs
 

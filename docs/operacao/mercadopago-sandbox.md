@@ -4,7 +4,7 @@ Como ligar o pagamento pelo Mercado Pago (Checkout Pro, API de Orders) para test
 
 **Na homologação** não há túnel: o webhook é `https://api.yespack.com.br/hooks/payment/mercadopago_mercadopago`, e o token e o segredo ficam no SSM, não num `.env` (passo 5 do [`homologacao.md`](homologacao.md)). Os usuários de teste (1), o que o checkout cobra (4), os cartões (5) e "O que esperar" valem nos dois ambientes. O túnel e o `.env` (2 e 3) são a alternativa para testar na máquina local.
 
- Decisões: [spec da 3b](../superpowers/specs/2026-12-29-fase-3b-mercadopago-design.md).
+Decisões: [spec da 3b](../superpowers/specs/2026-12-29-fase-3b-mercadopago-design.md).
 
 ## Depois de atualizar o código (banco que já existe)
 

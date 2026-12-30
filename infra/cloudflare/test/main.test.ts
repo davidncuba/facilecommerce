@@ -122,10 +122,12 @@ suite("aplicação", () => {
       "PUT /zones/z/rulesets/phases/http_request_late_transform/entrypoint",
       "POST /accounts/acc/access/identity_providers",
       "POST /accounts/acc/access/policies",
+      "POST /accounts/acc/access/policies",
+      "POST /accounts/acc/access/apps",
       "POST /accounts/acc/access/apps",
       "POST /accounts/acc/access/apps",
     ])
-    const [certificate, , , , ssl, header, otp, policy, admin] = result.writes.map((call) => call.body)
+    const [certificate, , , , ssl, header, otp, policy, bypass, admin, , acme] = result.writes.map((call) => call.body)
     expect(certificate).toEqual({
       csr: "CSR",
       hostnames: ["api.yespack.com.br", "admin.yespack.com.br"],
@@ -146,6 +148,20 @@ suite("aplicação", () => {
       // ids devolvidos pelas criações do provedor (6º) e da política (7º)
       allowed_idps: ["novo-6"],
       policies: [{ id: "novo-7", precedence: 1 }],
+    })
+    expect(bypass).toEqual({
+      name: "facilecommerce-acme-bypass",
+      decision: "bypass",
+      include: [{ everyone: {} }],
+      exclude: [],
+      require: [],
+    })
+    expect(acme).toEqual({
+      name: "facilecommerce-homolog-acme",
+      domain: "homolog.yespack.com.br/.well-known/acme-challenge",
+      type: "self_hosted",
+      session_duration: "24h",
+      policies: [{ id: "novo-8", precedence: 1 }],
     })
   })
 

@@ -38,7 +38,8 @@ export interface CurrentPolicy {
   name: string
   decision: string
   emails: string[]
-  // Qualquer include que não seja e-mail, exclude ou require.
+  everyone: boolean
+  // Qualquer include que não seja e-mail ou "todos", exclude ou require.
   hasOtherRules: boolean
 }
 
@@ -77,7 +78,8 @@ export type Action =
   | { kind: "policy-create"; policy: AccessPolicy }
   | { kind: "policy-update"; id: string; policy: AccessPolicy }
   | { kind: "app-create"; app: AccessApp }
-  | { kind: "app-update"; id: string; app: AccessApp }
+  // replaces: nome do aplicativo alheio, achado só pelo domínio.
+  | { kind: "app-update"; id: string; app: AccessApp; replaces?: string }
 
 const ADDRESS_TYPES = ["A", "AAAA", "CNAME"]
 
@@ -114,24 +116,34 @@ function planRule(
 
 const sorted = (values: string[]) => JSON.stringify([...values].map((v) => v.toLowerCase()).sort())
 
+export const isBypass = (desired: Desired, app: AccessApp) =>
+  desired.policies.some((p) => p.name === app.policy && p.decision === "bypass")
+
 function planAccess(desired: Desired, current: Current["access"]): Action[] {
   const actions: Action[] = []
   if (!current.otpId) actions.push({ kind: "otp-create" })
 
-  const policy = current.policies.find((p) => p.name === desired.policy.name)
-  if (!policy) {
-    actions.push({ kind: "policy-create", policy: desired.policy })
-  } else if (
-    policy.decision !== desired.policy.decision ||
-    policy.hasOtherRules ||
-    sorted(policy.emails) !== sorted(desired.policy.emails)
-  ) {
-    actions.push({ kind: "policy-update", id: policy.id, policy: desired.policy })
+  // Ids das políticas que já existem.
+  const policyIds = new Map<string, string>()
+  for (const wanted of desired.policies) {
+    const found = current.policies.find((p) => p.name === wanted.name)
+    if (!found) {
+      actions.push({ kind: "policy-create", policy: wanted })
+      continue
+    }
+    policyIds.set(wanted.name, found.id)
+    if (
+      found.decision !== wanted.decision ||
+      found.hasOtherRules ||
+      found.everyone !== (wanted.decision === "bypass") ||
+      sorted(found.emails) !== sorted(wanted.emails)
+    ) {
+      actions.push({ kind: "policy-update", id: found.id, policy: wanted })
+    }
   }
 
   // Sem provedor ou política ainda não há id: o aplicativo precisa ser gravado.
   const idps = current.otpId ? [current.otpId] : null
-  const policies = policy ? [policy.id] : null
   for (const app of desired.apps) {
     const found =
       current.apps.find((a) => a.name === app.name) ?? current.apps.find((a) => a.domain === app.domain)
@@ -139,16 +151,23 @@ function planAccess(desired: Desired, current: Current["access"]): Action[] {
       actions.push({ kind: "app-create", app })
       continue
     }
+    const policyId = policyIds.get(app.policy)
     const same =
       found.name === app.name &&
       found.domain === app.domain &&
       found.type === "self_hosted" &&
       found.sessionDuration === app.sessionDuration &&
-      idps !== null &&
-      sorted(found.allowedIdps) === sorted(idps) &&
-      policies !== null &&
-      sorted(found.policyIds) === sorted(policies)
-    if (!same) actions.push({ kind: "app-update", id: found.id, app })
+      // Um aplicativo de bypass não tem login.
+      (isBypass(desired, app) || (idps !== null && sorted(found.allowedIdps) === sorted(idps))) &&
+      policyId !== undefined &&
+      sorted(found.policyIds) === sorted([policyId])
+    if (same) continue
+    actions.push({
+      kind: "app-update",
+      id: found.id,
+      app,
+      ...(found.name === app.name ? {} : { replaces: found.name }),
+    })
   }
   return actions
 }
@@ -181,6 +200,15 @@ function describeRule(action: RuleAction): string {
     : `regra de cabeçalho ${action.rule.header} (valor do SSM, omitido) em ${action.rule.expression}`
 }
 
+function describePolicy({ name, decision, emails }: AccessPolicy): string {
+  const who = decision === "bypass" ? "todos, sem login" : `${emails.length} e-mail(s) do SSM`
+  return `${name} (${decision}, ${who})`
+}
+
+function describeApp(app: AccessApp): string {
+  return `${app.name} (${app.domain}, sessão de ${app.sessionDuration})`
+}
+
 function describeRecord(record: DnsRecord): string {
   return `${record.type} ${record.name} -> ${record.content}${record.proxied ? " (proxied)" : ""}`
 }
@@ -201,12 +229,14 @@ export function describe(action: Action): string {
     case "otp-create":
       return "ativar o login por código de uso único (OTP) no Access"
     case "policy-create":
-      return `criar a política ${action.policy.name} (allow, ${action.policy.emails.length} e-mail(s) do SSM)`
+      return `criar a política ${describePolicy(action.policy)}`
     case "policy-update":
-      return `atualizar a política ${action.policy.name} (allow, ${action.policy.emails.length} e-mail(s) do SSM)`
+      return `atualizar a política ${describePolicy(action.policy)}`
     case "app-create":
-      return `criar o aplicativo ${action.app.name} (${action.app.domain}, sessão de ${action.app.sessionDuration})`
+      return `criar o aplicativo ${describeApp(action.app)}`
     case "app-update":
-      return `atualizar o aplicativo ${action.app.name} (${action.app.domain}, sessão de ${action.app.sessionDuration})`
+      return action.replaces === undefined
+        ? `atualizar o aplicativo ${describeApp(action.app)}`
+        : `substituir o aplicativo existente ${action.replaces} por ${describeApp(action.app)}`
   }
 }
