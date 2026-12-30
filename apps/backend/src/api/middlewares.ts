@@ -27,6 +27,7 @@ import {
   customQuoteQuerySchema,
   customQuoteStatusSchema,
 } from '../modules/custom-quote/validation'
+import { freeShippingRuleSchema } from '../modules/free-shipping/validation'
 import { loadCurrentStoreProfile } from '../lib/store-profile'
 import { clientIp, hitRateLimit } from '../lib/rate-limit'
 import {
@@ -527,6 +528,11 @@ export default defineMiddlewares({
         requireWholesale,
         validateAndTransformBody(applyToAllBodySchema),
       ],
+    },
+    {
+      method: ['POST'],
+      matcher: '/admin/free-shipping',
+      middlewares: [validateAndTransformBody(freeShippingRuleSchema)],
     },
     {
       method: ['GET'],
