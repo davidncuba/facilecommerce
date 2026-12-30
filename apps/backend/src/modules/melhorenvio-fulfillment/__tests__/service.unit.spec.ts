@@ -1,4 +1,3 @@
-import { MedusaError } from "@medusajs/framework/utils"
 import { latestQuoteForCart } from "../../../lib/melhorenvio/quote-cache"
 import type { FreightContext } from "../../../lib/melhorenvio/types"
 import MelhorEnvioFulfillmentProviderService from "../service"
@@ -52,7 +51,11 @@ const price = (serviceId: number, melhorenvio?: FreightContext, cartId = "cart_1
     melhorenvio,
   } as never)
 
-const notAllowed = { type: MedusaError.Types.NOT_ALLOWED }
+// Sem preço, e sem lançar: um erro derrubaria o cálculo de todas as opções.
+const noPrice = {
+  calculated_amount: undefined,
+  is_calculated_price_tax_inclusive: false,
+}
 
 it("calcula o preço de todas as opções", async () => {
   await expect(provider().canCalculate({} as never)).resolves.toBe(true)
@@ -101,7 +104,7 @@ it.each([
   await price(1, freight(), "cart_3")
   fetchSpy.mockClear()
 
-  await expect(price(1, context(), "cart_3")).rejects.toMatchObject(notAllowed)
+  await expect(price(1, context(), "cart_3")).resolves.toStrictEqual(noPrice)
   expect(fetchSpy).not.toHaveBeenCalled()
   // a cotação anterior não vale mais para o carrinho
   expect(latestQuoteForCart("cart_3")).toBeUndefined()
@@ -110,13 +113,32 @@ it.each([
 it("não oferece a opção sem cotação e tenta de novo na vez seguinte", async () => {
   fetchSpy.mockImplementationOnce(async () => new Response("", { status: 503 }))
   const context = freight()
-  await expect(price(1, context)).rejects.toMatchObject(notAllowed)
+  await expect(price(1, context)).resolves.toStrictEqual(noPrice)
   expect(latestQuoteForCart("cart_1")?.result).toEqual({ ok: false, reason: "unavailable" })
   await expect(price(1, context)).resolves.toMatchObject({ calculated_amount: 25 })
 })
 
-it("não oferece o serviço que ficou fora da cotação", async () => {
-  await expect(price(3, freight())).rejects.toMatchObject(notAllowed)
+it("não dá preço ao serviço fora da cotação sem atrapalhar os outros", async () => {
+  const context = freight()
+  await expect(
+    Promise.all([price(1, context), price(3, context)])
+  ).resolves.toStrictEqual([
+    { calculated_amount: 25, is_calculated_price_tax_inclusive: true },
+    noPrice,
+  ])
+  expect(latestQuoteForCart("cart_1")?.key).toBe(context.cache_key)
+})
+
+it("não dá preço sem serviços configurados", async () => {
+  fetchSpy.mockImplementation(async () => new Response("[]"))
+  const request = { ...freight().request!, services: [] }
+  const sut = new MelhorEnvioFulfillmentProviderService(
+    { logger: { warn: jest.fn() } as never },
+    { token: "token", environment: "sandbox", userAgent: "Loja", services: [] }
+  )
+  await expect(
+    sut.calculatePrice({}, {}, { id: "cart_1", melhorenvio: freight({ request }) } as never)
+  ).resolves.toStrictEqual(noPrice)
 })
 
 it("repassa os dados do método de entrega e não chama o Melhor Envio no atendimento", async () => {

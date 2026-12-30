@@ -7,10 +7,7 @@ import type {
   Logger,
   ValidateFulfillmentDataContext,
 } from "@medusajs/framework/types"
-import {
-  AbstractFulfillmentProviderService,
-  MedusaError,
-} from "@medusajs/framework/utils"
+import { AbstractFulfillmentProviderService } from "@medusajs/framework/utils"
 import { MelhorEnvioClient } from "../../lib/melhorenvio/client"
 import {
   chargedPrice,
@@ -31,9 +28,15 @@ export type MelhorEnvioProviderOptions = {
   services: MelhorEnvioService[]
 }
 
-/** O Medusa esconde a opção cujo cálculo lança este erro. */
-function notAllowed(message: string): MedusaError {
-  return new MedusaError(MedusaError.Types.NOT_ALLOWED, message)
+/**
+ * Sem cotação, a opção fica sem preço em vez de lançar erro: o Medusa calcula
+ * todas as opções juntas, e um erro derrubaria as outras e a atualização do
+ * carrinho. Sem `calculated_amount`, o recálculo remove o método de entrega e a
+ * inclusão dele é recusada. O tipo do Medusa diz `number`, daí o cast.
+ */
+const NO_PRICE: CalculatedShippingOptionPrice = {
+  calculated_amount: undefined as unknown as number,
+  is_calculated_price_tax_inclusive: false,
 }
 
 class MelhorEnvioFulfillmentProviderService extends AbstractFulfillmentProviderService {
@@ -93,7 +96,7 @@ class MelhorEnvioFulfillmentProviderService extends AbstractFulfillmentProviderS
     if (!freight || !request || freight.missing_variant_ids.length) {
       // A cotação anterior do carrinho já não descreve o que está nele.
       forgetQuoteForCart(cartId)
-      throw notAllowed("Este carrinho não pode ser cotado.")
+      return { ...NO_PRICE }
     }
 
     const cached = await getOrQuote(freight.cache_key, async () => {
@@ -117,7 +120,7 @@ class MelhorEnvioFulfillmentProviderService extends AbstractFulfillmentProviderS
 
     const amount = chargedPrice(quote, Number(optionData.service_id))
     if (amount === null) {
-      throw notAllowed("Sem cotação para este serviço.")
+      return { ...NO_PRICE }
     }
     return {
       calculated_amount: amount,
