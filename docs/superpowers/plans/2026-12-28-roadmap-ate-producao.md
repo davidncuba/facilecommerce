@@ -130,7 +130,7 @@ Legenda: 🛑 = ponto que exige aprovação/insumo do responsável antes de segu
 
 **Partes (decisão do responsável, 2026-12-29):** 3a checkout de visitante e telas, sem serviço externo; 3b Mercado Pago; 3c Melhor Envio; 3d e-mails no SES.
 
-**3e — Checkout Transparente do Mercado Pago (decisão do responsável, 2026-12-30):** pagamento com cartão e PIX dentro da loja (Bricks), no lugar do redirecionamento do Checkout Pro da 3b. Reaproveita o provider, o webhook, o estorno e as marcas da 3b. Vem depois da 3c e antes do lançamento; a loja lança com o pagamento dentro do site.
+**3e — Checkout Transparente do Mercado Pago (decisão do responsável, 2026-12-30):** pagamento com cartão e PIX dentro da loja (Bricks), no lugar do redirecionamento do Checkout Pro da 3b. Reaproveita o provider, o webhook, o estorno e as marcas da 3b. ~~Vem depois da 3c e antes do lançamento.~~ **Adiada para depois do lançamento (decisão do responsável, 2026-12-31):** a loja lança com o Checkout Pro da 3b, que já funciona e é conhecido do comprador. A 3e volta se os números mostrarem desistência na página do Mercado Pago ou se a marca no caminho todo passar a pesar. No lugar dela, antes da 3d, faz-se o aceite completo da 3b no sandbox.
 
 **Ordem (decisão do responsável, 2026-12-29):** a Fase 5 (homologação na AWS e na Vercel) vem logo depois da 3b, antes da 3c e da 3d. Na 3b, o webhook do Mercado Pago chega por um túnel temporário (`cloudflared`, só durante os testes). Spec da 3b: [`2026-12-29-fase-3b-mercadopago-design.md`](../specs/2026-12-29-fase-3b-mercadopago-design.md).
 
@@ -153,7 +153,7 @@ Legenda: 🛑 = ponto que exige aprovação/insumo do responsável antes de segu
 - Marcas gravadas por leitura e escrita de `order.metadata`.
 - A marca "acima do estoque" também aparece em variante com encomenda ligada de propósito.
 
-**Feito:** parte 3c no código (frete do Melhor Envio no carrinho e no checkout, volumes de até 30 kg, frete grátis no admin, quadro "Frete" no pedido, contrato [`frete.md`](../../contratos/frete.md)), com testes contra uma API simulada. O aceite no sandbox (spec da 3c) ainda não foi feito. Ver `2026-12-30-fase-3c-melhor-envio.md`. A compra da etiqueta e a NF-e são do FacilWork (Fase 4).
+**Feito:** parte 3c no código (frete do Melhor Envio no carrinho e no checkout, volumes de até 30 kg, frete grátis no admin, quadro "Frete" no pedido, contrato [`frete.md`](../../contratos/frete.md)), com testes contra uma API simulada. Aceite no sandbox feito com o responsável em 2026-12-31 (frete por CEP e quantidade, frete grátis, pedido `APRO` e quadro "Frete" no admin; o Melhor Envio fora do ar fica com os testes automáticos). No aceite saíram três ajustes do carrinho, já em `main`: pausa de 1 s na quantidade, spinner no frete e opções do mais barato ao mais caro ([design](../specs/2026-12-31-carrinho-pausa-quantidade-design.md)). Ver `2026-12-30-fase-3c-melhor-envio.md`. A compra da etiqueta e a NF-e são do FacilWork (Fase 4).
 
 **Antes do lançamento, herdado da 3c:**
 - `MELHORENVIO_ENVIRONMENT=production`, com um token de produção (parâmetros no SSM, ver [`homologacao.md`](../../operacao/homologacao.md)).
