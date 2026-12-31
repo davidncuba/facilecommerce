@@ -135,8 +135,55 @@ describe("balde de arquivos", () => {
   })
 })
 
+describe("e-mail pelo SES", () => {
+  const identity = () => only("AWS::SES::EmailIdentity")
+
+  it("verifica o domínio com DKIM e MAIL FROM próprio", () => {
+    expect(identity().Properties.EmailIdentity).toBe("yespack.com.br")
+    // Sem DkimAttributes o padrão do SES é assinar; o CDK não pode desligar.
+    expect(identity().Properties.DkimAttributes?.SigningEnabled).not.toBe(false)
+    expect(identity().Properties.MailFromAttributes).toEqual({
+      MailFromDomain: "envio.yespack.com.br",
+      BehaviorOnMxFailure: "USE_DEFAULT_VALUE",
+    })
+  })
+
+  it("suprime bounces e reclamações no conjunto padrão da identidade", () => {
+    const set = only("AWS::SES::ConfigurationSet")
+    expect(set.Properties.Name).toBe("facilecommerce-yespack")
+    expect(set.Properties.SuppressionOptions).toEqual({
+      SuppressedReasons: ["BOUNCE", "COMPLAINT"],
+    })
+    const [setId] = Object.keys(
+      template.findResources("AWS::SES::ConfigurationSet")
+    )
+    expect(identity().Properties.ConfigurationSetAttributes).toEqual({
+      ConfigurationSetName: { Ref: setId },
+    })
+  })
+
+  it("publica os registros de DNS nas saídas", () => {
+    const [identityId] = Object.keys(
+      template.findResources("AWS::SES::EmailIdentity")
+    )
+    const token = (attribute: string) => ({
+      Value: { "Fn::GetAtt": [identityId, attribute] },
+    })
+    expect(json.Outputs).toEqual({
+      SesDkim1Name: token("DkimDNSTokenName1"),
+      SesDkim1Value: token("DkimDNSTokenValue1"),
+      SesDkim2Name: token("DkimDNSTokenName2"),
+      SesDkim2Value: token("DkimDNSTokenValue2"),
+      SesDkim3Name: token("DkimDNSTokenName3"),
+      SesDkim3Value: token("DkimDNSTokenValue3"),
+      SesMailFromDomain: { Value: "envio.yespack.com.br" },
+      SesMailFromMx: { Value: "feedback-smtp.us-east-1.amazonses.com" },
+    })
+  })
+})
+
 describe("configuração no SSM", () => {
-  it("publica o nome e o endereço do balde", () => {
+  it("publica o balde e a configuração de e-mail", () => {
     const parameters = Object.fromEntries(
       ofType(store, "AWS::SSM::Parameter").map(({ Properties }) => {
         expect(Properties.Type).toBe("String")
@@ -146,13 +193,54 @@ describe("configuração no SSM", () => {
     expect(parameters).toEqual({
       "/facilecommerce/yespack/S3_FILE_BUCKET": BUCKET,
       "/facilecommerce/yespack/S3_FILE_URL": `https://${BUCKET}.s3.us-east-1.amazonaws.com`,
+      "/facilecommerce/yespack/EMAIL_FROM": "pedidos@yespack.com.br",
+      "/facilecommerce/yespack/EMAIL_OWNER_TO": "contato@yespack.com.br",
+      "/facilecommerce/yespack/SES_REGION": REGION,
+      "/facilecommerce/yespack/SES_CONFIGURATION_SET": JSON.stringify({
+        Ref: Object.keys(
+          template.findResources("AWS::SES::ConfigurationSet")
+        )[0],
+      }),
+      "/facilecommerce/yespack/ADMIN_PUBLIC_URL": "https://admin.yespack.com.br",
+      "/facilecommerce/yespack/BACKEND_PUBLIC_URL": "https://api.yespack.com.br",
     })
   })
 })
 
 describe("permissão do servidor", () => {
+  const policyNamed = (name: string) => {
+    const found = ofType(store, "AWS::IAM::Policy").filter(
+      (policy) => policy.Properties.PolicyName === name
+    )
+    expect(found, name).toHaveLength(1)
+    return found[0]
+  }
+
+  it("envia só pela identidade, pelo conjunto e com o remetente da loja", () => {
+    const policy = policyNamed("facilecommerce-yespack-email")
+    const statements = policy.Properties.PolicyDocument.Statement
+    expect(statements).toHaveLength(1)
+    const [statement] = statements
+    expect(statement.Effect).toBe("Allow")
+    expect(list(statement.Action).sort()).toEqual([
+      "ses:SendEmail",
+      "ses:SendRawEmail",
+    ])
+    const [setId] = Object.keys(
+      template.findResources("AWS::SES::ConfigurationSet")
+    )
+    const arn = `arn:aws:ses:${REGION}:${ACCOUNT}`
+    expect(statement.Resource).toEqual([
+      `${arn}:identity/yespack.com.br`,
+      { "Fn::Join": ["", [`${arn}:configuration-set/`, { Ref: setId }]] },
+    ])
+    expect(statement.Condition).toEqual({
+      StringEquals: { "ses:FromAddress": "pedidos@yespack.com.br" },
+    })
+  })
+
   it("lê, grava e apaga objetos só nesse balde", () => {
-    const policy = only("AWS::IAM::Policy")
+    const policy = policyNamed("facilecommerce-yespack-files")
     expect(policy.Properties.Roles).toHaveLength(1)
     const statements = policy.Properties.PolicyDocument.Statement
     expect(statements).toHaveLength(1)
@@ -169,7 +257,11 @@ describe("permissão do servidor", () => {
   // O papel tem nome fixo: a stack da loja o cita pelo nome, sem exportação
   // nem referência fraca entre as stacks.
   it("cita o papel do servidor pelo nome, sem referência entre stacks", () => {
-    expect(only("AWS::IAM::Policy").Properties.Roles).toEqual(["facilecommerce-app-instance"])
+    const policies = ofType(store, "AWS::IAM::Policy")
+    expect(policies).toHaveLength(2)
+    for (const policy of policies) {
+      expect(policy.Properties.Roles).toEqual(["facilecommerce-app-instance"])
+    }
     expect(JSON.stringify(json)).not.toMatch(/Fn::GetStackOutput|Fn::ImportValue/)
     expect(store.dependencies).toContain(shared)
   })
