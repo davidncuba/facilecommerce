@@ -25,6 +25,7 @@
     "test:unit": "TEST_TYPE=unit NODE_OPTIONS=--experimental-vm-modules jest --silent --runInBand --forceExit"
   },
   "dependencies": {
+    "@aws-sdk/client-sesv2": "^3.1200.0",
     "@medusajs/admin-sdk": "2.25.5",
     "@medusajs/admin-shared": "2.25.5",
     "@medusajs/caching": "2.25.5",

@@ -115,6 +115,36 @@ const fileModules = ({ files }: AppEnv): ModuleConfig[] => {
 }
 
 /**
+ * Declarado, o módulo substitui o padrão do `defineConfig`: o provider local
+ * continua no canal "feed" (avisos de importação e exportação no admin) e, sem
+ * o SES, atende também o "email", só escrevendo no log. Cada canal aceita um
+ * provider só.
+ */
+const notificationModule = ({ email }: AppEnv): ModuleConfig => {
+  const local = {
+    resolve: "@medusajs/medusa/notification-local",
+    id: "local",
+    options: { channels: email ? ["feed"] : ["feed", "email"] },
+  }
+  const providers: ModuleConfig["options"][] = [local]
+  if (email) {
+    const { from, region, configurationSet, endpoint } = email
+    providers.push({
+      resolve: "./src/modules/ses-notification",
+      id: "ses",
+      options: {
+        channels: ["email"],
+        from,
+        region,
+        configurationSet,
+        endpoint,
+      },
+    })
+  }
+  return { resolve: "@medusajs/medusa/notification", options: { providers } }
+}
+
+/**
  * Sem Redis, `defineConfig` já registra as versões em memória. Com Redis, cada
  * entrada de infraestrutura abaixo substitui o módulo padrão de mesma chave.
  */
@@ -126,6 +156,7 @@ export function buildModules(env: AppEnv): ModuleConfig[] {
     ...paymentModules(env),
     ...fulfillmentModules(env),
     ...fileModules(env),
+    notificationModule(env),
   ]
   if (!redisUrl) {
     return modules

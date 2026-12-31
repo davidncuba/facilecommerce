@@ -213,6 +213,12 @@ jobs:
             -e S3_FILE_BUCKET=ci-smoke-bucket \
             -e S3_FILE_URL=https://ci-smoke-bucket.s3.us-east-1.amazonaws.com \
             -e S3_REGION=us-east-1 \
+            -e EMAIL_FROM=pedidos@homolog.example \
+            -e EMAIL_OWNER_TO=contato@homolog.example \
+            -e SES_REGION=us-east-1 \
+            -e SES_CONFIGURATION_SET=ci-smoke \
+            -e ADMIN_PUBLIC_URL=https://admin.homolog.example \
+            -e BACKEND_PUBLIC_URL=https://api.homolog.example \
             facile-backend:${{ github.sha }} \
             sh -c 'npx medusa db:migrate && npx medusa exec ./src/scripts/seed-store.js && exec npx medusa start'
 

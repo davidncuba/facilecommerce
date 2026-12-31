@@ -18,6 +18,17 @@ const searchModule = {
   },
 }
 
+const notificationModule = (providers: unknown[]) => ({
+  resolve: "@medusajs/medusa/notification",
+  options: { providers },
+})
+/** O canal "feed" é o dos avisos do admin (importação e exportação). */
+const localProvider = (channels: string[]) => ({
+  resolve: "@medusajs/medusa/notification-local",
+  id: "local",
+  options: { channels },
+})
+
 it("sem redis registra os módulos próprios e a busca em português", () =>
   expect(buildModules(env())).toEqual([
     { resolve: "./src/modules/product-specs" },
@@ -26,6 +37,7 @@ it("sem redis registra os módulos próprios e a busca em português", () =>
     { resolve: "./src/modules/payment-incidents" },
     { resolve: "./src/modules/free-shipping" },
     searchModule,
+    notificationModule([localProvider(["feed", "email"])]),
   ]))
 it("com redis registra a busca em português", () =>
   expect(buildModules(env({ REDIS_URL: "redis://r:6379/0" }))).toContainEqual(searchModule))
@@ -121,3 +133,32 @@ it("com o Melhor Envio, declara o fulfillment com o manual e o melhorenvio", () 
 
 it("sem o Melhor Envio, não declara o módulo de fulfillment", () =>
   expect(buildModules(env()).map((m) => m.resolve)).not.toContain("@medusajs/medusa/fulfillment"))
+
+const email = {
+  EMAIL_FROM: "pedidos@yespack.com.br", EMAIL_OWNER_TO: "contato@yespack.com.br",
+  SES_REGION: "us-east-1", SES_CONFIGURATION_SET: "yespack",
+  ADMIN_PUBLIC_URL: "https://admin.yespack.com.br", BACKEND_PUBLIC_URL: "https://api.yespack.com.br",
+}
+
+it("com email, registra o provider ses no canal email e mantém o local no feed", () =>
+  expect(buildModules(env({ ...email, SES_ENDPOINT: "http://127.0.0.1:9878" }))).toContainEqual(
+    notificationModule([
+      localProvider(["feed"]),
+      {
+        resolve: "./src/modules/ses-notification",
+        id: "ses",
+        options: {
+          channels: ["email"],
+          from: "pedidos@yespack.com.br",
+          region: "us-east-1",
+          configurationSet: "yespack",
+          endpoint: "http://127.0.0.1:9878",
+        },
+      },
+    ])
+  ))
+
+it("sem email, o provider local atende o canal email", () =>
+  expect(buildModules(env())).toContainEqual(
+    notificationModule([localProvider(["feed", "email"])])
+  ))

@@ -38,6 +38,17 @@ export type AppEnv = {
     /** Do perfil da loja (`shipping.melhorEnvio.services`). */
     services: MelhorEnvioService[]
   } | null
+  /** `null` sem `EMAIL_FROM`: os e-mails só vão para o log. */
+  email: {
+    from: string
+    ownerTo: string
+    region: string
+    configurationSet: string
+    /** Só em testes: um SES falso. */
+    endpoint?: string
+    adminUrl: string
+    backendUrl: string
+  } | null
 }
 
 export class EnvError extends Error {
@@ -100,6 +111,13 @@ const EnvSchema = z.object({
       .optional()
   ),
   MELHORENVIO_USER_AGENT: optional(z.string().optional()),
+  EMAIL_FROM: optional(z.string().optional()),
+  EMAIL_OWNER_TO: optional(z.string().optional()),
+  SES_REGION: optional(z.string().optional()),
+  SES_CONFIGURATION_SET: optional(z.string().optional()),
+  SES_ENDPOINT: optional(z.string().optional()),
+  ADMIN_PUBLIC_URL: optional(z.string().optional()),
+  BACKEND_PUBLIC_URL: optional(z.string().optional()),
   S3_FILE_BUCKET: optional(z.string().optional()),
   S3_FILE_URL: optional(z.string().optional()),
   S3_REGION: optional(z.string().optional()),
@@ -131,6 +149,16 @@ const MELHORENVIO_KEYS = [
   "MELHORENVIO_ENVIRONMENT",
   "MELHORENVIO_USER_AGENT",
 ] as const
+/** Com o remetente presente, ou em produção, todas andam juntas. */
+const EMAIL_KEYS = [
+  "EMAIL_FROM",
+  "EMAIL_OWNER_TO",
+  "SES_REGION",
+  "SES_CONFIGURATION_SET",
+  "ADMIN_PUBLIC_URL",
+  "BACKEND_PUBLIC_URL",
+] as const
+const EMAIL_URL_KEYS = ["ADMIN_PUBLIC_URL", "BACKEND_PUBLIC_URL"] as const
 /** Marcas dos segredos versionados no Git (`.env.example` e testes). */
 const PUBLIC_SECRET_MARKERS = ["change-me", "dev-only", "test-only"]
 
@@ -175,6 +203,14 @@ function productionIssues(data: z.infer<typeof EnvSchema>): string[] {
   if (data.STORE_PUBLIC_URL && !data.STORE_PUBLIC_URL.startsWith("https://")) {
     issues.push("STORE_PUBLIC_URL: precisa ser https em produção")
   }
+  for (const key of EMAIL_URL_KEYS) {
+    if (data[key] && !data[key].startsWith("https://")) {
+      issues.push(`${key}: precisa ser https em produção`)
+    }
+  }
+  if (data.SES_ENDPOINT) {
+    issues.push("SES_ENDPOINT: em produção deve ficar vazia")
+  }
   for (const key of S3_KEYS) {
     if (!data[key]) {
       issues.push(`${key}: é obrigatória em produção`)
@@ -205,6 +241,20 @@ function melhorEnvioIssues(
   }
   const when = production ? "em produção" : "com MELHORENVIO_TOKEN"
   return MELHORENVIO_KEYS.filter((key) => !data[key]).map(
+    (key) => `${key}: é obrigatória ${when}`
+  )
+}
+
+/** No build da imagem (`FACILE_BUILD`) a produção não exige o e-mail. */
+function emailIssues(
+  data: z.infer<typeof EnvSchema>,
+  production: boolean
+): string[] {
+  if (!production && !data.EMAIL_FROM) {
+    return []
+  }
+  const when = production ? "em produção" : "com EMAIL_FROM"
+  return EMAIL_KEYS.filter((key) => !data[key]).map(
     (key) => `${key}: é obrigatória ${when}`
   )
 }
@@ -271,6 +321,37 @@ function melhorEnvioConfig(
   }
 }
 
+function emailConfig(data: z.infer<typeof EnvSchema>): AppEnv["email"] {
+  const {
+    EMAIL_FROM: from,
+    EMAIL_OWNER_TO: ownerTo,
+    SES_REGION: region,
+    SES_CONFIGURATION_SET: configurationSet,
+    ADMIN_PUBLIC_URL: adminUrl,
+    BACKEND_PUBLIC_URL: backendUrl,
+  } = data
+  if (
+    !from ||
+    !ownerTo ||
+    !region ||
+    !configurationSet ||
+    !adminUrl ||
+    !backendUrl
+  ) {
+    return null
+  }
+  return {
+    from,
+    ownerTo,
+    region,
+    configurationSet,
+    endpoint: data.SES_ENDPOINT,
+    // Os caminhos são concatenados a elas.
+    adminUrl: adminUrl.replace(/\/+$/, ""),
+    backendUrl: backendUrl.replace(/\/+$/, ""),
+  }
+}
+
 const envError = (issues: string[]) =>
   new EnvError(
     `Variáveis de ambiente inválidas:\n${issues.map((i) => `- ${i}`).join("\n")}`
@@ -294,6 +375,7 @@ export function validateEnv(env: Record<string, string | undefined>): AppEnv {
     ...s3Issues(data),
     ...mercadoPagoIssues(data),
     ...melhorEnvioIssues(data, checkProduction),
+    ...emailIssues(data, checkProduction),
   ]
   if (issues.length) {
     throw envError(issues)
@@ -316,5 +398,6 @@ export function validateEnv(env: Record<string, string | undefined>): AppEnv {
     storeServerSecret: data.STORE_SERVER_SECRET,
     mercadopago: mercadoPagoConfig(data),
     melhorenvio: melhorEnvioConfig(data),
+    email: emailConfig(data),
   }
 }
