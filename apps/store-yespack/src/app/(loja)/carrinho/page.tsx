@@ -9,6 +9,7 @@ import { listProducts } from "@lib/data/products"
 import { STORE_COUNTRY } from "@lib/yespack/region-constants"
 import { loadLineRules } from "@lib/yespack/line-rules"
 import { getVariantTiers } from "@lib/yespack/wholesale"
+import CartFreight from "@modules/yespack/cart/cart-freight"
 import CartLine, { type CartLineItem } from "@modules/yespack/cart/cart-line"
 import CartTotals from "@modules/yespack/cart/cart-totals"
 import CouponForm from "@modules/yespack/cart/coupon-form"
@@ -160,6 +161,11 @@ export default async function Carrinho(props: Props) {
       .map((promotion) => promotion.code)
   )
 
+  const method = cart.shipping_methods?.at(-1)
+  const chosen = method?.shipping_option_id
+    ? { id: method.shipping_option_id, amount: method.amount }
+    : undefined
+
   return (
     <div className="content-container flex flex-col gap-6 py-6 lg:py-10">
       <h1 className="font-heading text-2xl font-bold">Carrinho</h1>
@@ -179,9 +185,20 @@ export default async function Carrinho(props: Props) {
             key={items.map((item) => `${item.id}:${item.quantity}`).join()}
             codes={codes}
           />
+          {/* Linhas ou cupom mudaram: a cotação é outra. */}
+          <CartFreight
+            key={[
+              ...items.map((item) => `${item.id}:${item.quantity}`),
+              ...codes,
+            ].join()}
+            cartId={cart.id}
+            initialCep={cart.shipping_address?.postal_code ?? ""}
+            selected={chosen}
+          />
           <CartTotals
             subtotal={cart.item_subtotal ?? 0}
             discount={cart.discount_total ?? 0}
+            shipping={method ? cart.shipping_total ?? 0 : null}
             blocked={blocked}
           />
         </aside>

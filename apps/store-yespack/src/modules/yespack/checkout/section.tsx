@@ -194,9 +194,16 @@ export function SectionError({ message }: { message: string | null }) {
 }
 
 /** Botão que salva a seção e libera a próxima. */
-export function ContinueButton({ pending }: { pending: boolean }) {
+export function ContinueButton({
+  pending,
+  disabled,
+}: {
+  pending: boolean
+  /** Ainda não há o que salvar. */
+  disabled?: boolean
+}) {
   return (
-    <Button type="submit" disabled={pending} className="self-start">
+    <Button type="submit" disabled={pending || disabled} className="self-start">
       {pending ? "Salvando…" : "Continuar"}
     </Button>
   )

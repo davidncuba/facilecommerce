@@ -17,6 +17,10 @@ vi.mock("@lib/yespack/wholesale", () => ({
   getVariantTiers: async () => new Map(),
 }))
 vi.mock("@modules/yespack/cart/actions", () => ({}))
+vi.mock("@modules/yespack/checkout/actions", () => ({}))
+vi.mock("@lib/data/freight", () => ({
+  retrieveFreight: async () => ({ status: "no_address", options: [] }),
+}))
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: () => {} }),
 }))
@@ -81,6 +85,22 @@ describe("página do carrinho", () => {
 
     expect(screen.getByRole("alert")).toHaveTextContent(ORDER_FAILED)
     expect(screen.getByText("Seu carrinho está vazio.")).toBeInTheDocument()
+  })
+
+  it("o total só leva frete com uma entrega escolhida", async () => {
+    retrieveCart.mockResolvedValue({
+      ...cartWithItem,
+      shipping_address: { postal_code: "01310100" },
+      shipping_methods: [{ shipping_option_id: "so_1", amount: 25 }],
+      shipping_total: 25,
+    })
+
+    await renderCart()
+
+    const amount = (label: string) =>
+      screen.getByText(label).nextElementSibling?.textContent?.replace(/\s/g, " ")
+    expect(amount("Total")).toBe("R$ 225,00")
+    expect(screen.getByRole("textbox", { name: "CEP" })).toHaveValue("01310100")
   })
 
   it.each([undefined, "outro", "<b>x</b>", ["payment_failed", "x"]])(

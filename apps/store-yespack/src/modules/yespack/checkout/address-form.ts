@@ -42,6 +42,11 @@ export type CepLookupResult =
   | { status: "not_found" }
   | { status: "unavailable" }
 
+export const CEP_LENGTH_MESSAGE = "Informe o CEP com 8 dígitos."
+
+export const CEP_NOT_FOUND =
+  "CEP não encontrado. Confira o número ou preencha o endereço."
+
 export function receiverOf(buyer: Buyer): Receiver {
   return buyer.type === "pj" && buyer.company_name
     ? { name: buyer.name, company: buyer.company_name }
@@ -59,7 +64,7 @@ export function addressErrors(form: AddressFormValues): Record<string, string> {
   ]
 
   if (onlyDigits(form.postal_code).length !== 8) {
-    errors.postal_code = "Informe o CEP com 8 dígitos."
+    errors.postal_code = CEP_LENGTH_MESSAGE
   }
   for (const [field, message] of required) {
     if (!form[field].trim()) {

@@ -92,13 +92,21 @@ async function brasilApi(cep: string, fetcher: typeof fetch) {
   )
 }
 
-async function query(cep: string, fetcher: typeof fetch): Promise<Lookup> {
+type Answer = { result: Lookup; keep: boolean }
+
+async function query(cep: string, fetcher: typeof fetch): Promise<Answer> {
   for (const [name, service] of [
     ["ViaCEP", viaCep],
     ["BrasilAPI", brasilApi],
   ] as const) {
     try {
-      return await service(cep, fetcher)
+      const result = await service(cep, fetcher)
+      // A BrasilAPI só é consultada com o ViaCEP fora, e o 404 dela não basta
+      // para dar o CEP como inexistente por 24 h.
+      return {
+        result,
+        keep: !(service === brasilApi && result === "not_found"),
+      }
     } catch (error) {
       // Sem o CEP no log.
       logger.warn(
@@ -106,12 +114,12 @@ async function query(cep: string, fetcher: typeof fetch): Promise<Lookup> {
       )
     }
   }
-  return "unavailable"
+  return { result: "unavailable", keep: false }
 }
 
 /**
  * Endereço de um CEP (8 dígitos) pelo ViaCEP e, se ele falhar, pela BrasilAPI.
- * O endereço e o `not_found` ficam 24 h na memória do processo.
+ * O endereço e o `not_found` do ViaCEP ficam 24 h na memória do processo.
  */
 export async function lookupCep(cep: string, deps: Deps = {}): Promise<Lookup> {
   const now = deps.now ?? Date.now
@@ -119,8 +127,8 @@ export async function lookupCep(cep: string, deps: Deps = {}): Promise<Lookup> {
   if (cached && cached.expiresAt > now()) {
     return cached.result
   }
-  const result = await query(cep, deps.fetch ?? fetch)
-  if (result !== "unavailable") {
+  const { result, keep } = await query(cep, deps.fetch ?? fetch)
+  if (keep && result !== "unavailable") {
     // Reinsere no fim: a primeira chave do Map é sempre a mais antiga.
     cache.delete(cep)
     cache.set(cep, { result, expiresAt: now() + CACHE_TTL_MS })

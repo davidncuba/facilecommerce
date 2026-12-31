@@ -5,6 +5,7 @@ import { useId, useRef, useState } from "react"
 
 import { lookupCepAction, saveAddressAction } from "./actions"
 import {
+  CEP_NOT_FOUND,
   UFS,
   fromMedusaAddress,
   type AddressFormValues,
@@ -21,9 +22,6 @@ import {
   useSectionSave,
   type SectionState,
 } from "./section"
-
-export const CEP_NOT_FOUND =
-  "CEP não encontrado. Confira o número ou preencha o endereço."
 
 /** Campos que a consulta de CEP preenche. */
 const LOOKUP_FIELDS = ["street", "neighborhood", "city", "province"] as const

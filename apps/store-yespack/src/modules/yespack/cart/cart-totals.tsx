@@ -13,21 +13,23 @@ const money = (amount: number) =>
 
 /**
  * Resumo do carrinho com os valores que o Medusa calculou. O total é o dos
- * itens com os descontos: frete (e o que vier com ele) entra só no checkout,
- * mesmo que o carrinho já tenha um frete escolhido antes.
+ * itens com os descontos, mais o frete só depois de um escolhido.
  */
 export default function CartTotals({
   subtotal,
   discount,
+  shipping = null,
   blocked,
 }: {
   /** Itens antes dos descontos. */
   subtotal: number
   discount: number
+  /** Valor da entrega escolhida, ou `null` sem nenhuma. */
+  shipping?: number | null
   /** Alguma linha acima do estoque ou esgotada: o checkout fica fechado. */
   blocked: boolean
 }) {
-  const total = Math.max(0, subtotal - discount)
+  const total = Math.max(0, subtotal - discount) + (shipping ?? 0)
 
   return (
     <div className="flex flex-col gap-4">
@@ -44,8 +46,10 @@ export default function CartTotals({
         )}
         <div className="flex justify-between gap-4">
           <dt className="text-muted-foreground">Frete</dt>
-          <dd className="text-muted-foreground">
-            frete calculado na próxima etapa
+          <dd className={shipping === null ? "text-muted-foreground" : undefined}>
+            {shipping === null
+              ? "frete calculado na próxima etapa"
+              : money(shipping)}
           </dd>
         </div>
         <div className="flex justify-between gap-4 border-t border-border pt-2 text-base">

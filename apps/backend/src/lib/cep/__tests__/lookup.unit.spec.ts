@@ -142,6 +142,17 @@ describe("lookupCep", () => {
     expect(await lookupCep(newCep(), { fetch })).toBe("not_found")
   })
 
+  it("não guarda o 404 da BrasilAPI: o ViaCEP estava fora", async () => {
+    const cep = newCep()
+
+    expect(
+      await lookupCep(cep, { fetch: fakeFetch({ status: 503 }, { status: 404 }) })
+    ).toBe("not_found")
+    expect(
+      await lookupCep(cep, { fetch: fakeFetch({ body: viaCepBody }) })
+    ).toMatchObject({ city: "São Paulo" })
+  })
+
   it("devolve unavailable quando os dois falham e não guarda", async () => {
     const cep = newCep()
     const fetch = fakeFetch({ status: 500 }, { status: 500 })
