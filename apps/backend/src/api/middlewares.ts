@@ -80,16 +80,16 @@ async function limitCepLookups(
   next()
 }
 
-// Cada cotação nova vira uma chamada ao Melhor Envio. Um balde por rota: a loja
-// calcula várias opções para montar uma tela.
-const FREIGHT_RATE_LIMIT = { limit: 30, windowSeconds: 10 * 60 }
+// Cada cotação nova vira uma chamada ao Melhor Envio. Um balde por rota. A
+// leitura da loja conta também o que vem do cache, e uma compra normal a repete
+// a cada mudança do carrinho: o limite dela é maior que o do cálculo avulso.
+const FREIGHT_READ_LIMIT = { limit: 120, windowSeconds: 10 * 60 }
+const FREIGHT_CALC_LIMIT = { limit: 30, windowSeconds: 10 * 60 }
 
 const limitFreight =
-  (bucket: string) =>
+  (bucket: string, rule: typeof FREIGHT_READ_LIMIT) =>
   async (req: MedusaRequest, res: MedusaResponse, next: MedusaNextFunction) => {
-    if (
-      await hitRateLimit(`rl:${bucket}:${clientIp(req)}`, FREIGHT_RATE_LIMIT)
-    ) {
+    if (await hitRateLimit(`rl:${bucket}:${clientIp(req)}`, rule)) {
       res.status(429).json({
         message:
           'Muitas consultas em pouco tempo. Tente de novo em alguns minutos.',
@@ -590,12 +590,12 @@ export default defineMiddlewares({
     {
       method: ['GET'],
       matcher: '/store/carts/:id/freight',
-      middlewares: [limitFreight('freight')],
+      middlewares: [limitFreight('freight', FREIGHT_READ_LIMIT)],
     },
     {
       method: ['POST'],
       matcher: '/store/shipping-options/:id/calculate',
-      middlewares: [limitFreight('freight-calc')],
+      middlewares: [limitFreight('freight-calc', FREIGHT_CALC_LIMIT)],
     },
     {
       method: ['POST'],

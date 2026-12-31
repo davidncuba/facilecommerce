@@ -60,12 +60,12 @@ export type FreightRecord = {
   volumes: Volume[]
   quoted_at: string
   /** O valor pago foi mantido apesar da cotação atual. */
-  honored?: true
-  honored_reason?: HonoredReason
+  honored?: true | null
+  honored_reason?: HonoredReason | null
   /** A cotação atual na conclusão, quando houve. */
   current_quote?: {
     real_price: number
     carrier_days: number
     total_days: number
-  }
+  } | null
 }

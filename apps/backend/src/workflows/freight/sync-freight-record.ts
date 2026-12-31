@@ -23,6 +23,16 @@ const NO_RECORD =
 
 type StoredData = { freight: FreightRecord; freight_key: string }
 
+/**
+ * O Medusa mescla o `data` do método na gravação: uma chave omitida fica com o
+ * valor antigo. Sem valor honrado, as três vão como `null`.
+ */
+const NOT_HONORED = {
+  honored: null,
+  honored_reason: null,
+  current_quote: null,
+} as const
+
 /** Os métodos de entrega do carrinho que são do Melhor Envio. */
 async function melhorEnvioMethods(container: MedusaContainer, cartId: string) {
   const query = container.resolve(ContainerRegistrationKeys.QUERY)
@@ -148,6 +158,7 @@ export async function freezeFreightRecords(
             ...current,
             charged_price: method.amount,
             free_shipping: method.amount === 0,
+            ...NOT_HONORED,
           },
           freight_key: context.cache_key,
         })
@@ -183,7 +194,10 @@ async function completionData(
     )
   }
   if (current?.charged_price === method.amount) {
-    return { freight: current, freight_key: context!.cache_key }
+    return {
+      freight: { ...current, ...NOT_HONORED },
+      freight_key: context!.cache_key,
+    }
   }
 
   let reason: HonoredReason = "price_changed"
@@ -206,27 +220,20 @@ async function completionData(
     volumes: request?.volumes ?? stored.freight.volumes,
   }
   const base = sameShipment ? stored.freight : (current ?? fallback)
-  const {
-    honored: _honored,
-    honored_reason: _reason,
-    current_quote: _quote,
-    ...record
-  } = base
-
   return {
     freight: {
-      ...record,
+      ...base,
       charged_price: method.amount,
       free_shipping: method.amount === 0,
       honored: true,
       honored_reason: reason,
-      ...(current && {
-        current_quote: {
-          real_price: current.real_price,
-          carrier_days: current.carrier_days,
-          total_days: current.total_days,
-        },
-      }),
+      current_quote: current
+        ? {
+            real_price: current.real_price,
+            carrier_days: current.carrier_days,
+            total_days: current.total_days,
+          }
+        : null,
     },
     freight_key:
       base === current ? context!.cache_key : stored.freight_key,

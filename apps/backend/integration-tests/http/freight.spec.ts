@@ -42,6 +42,13 @@ let nextPostalCode = 1000000
 const postalCode = () => String(++nextPostalCode).padStart(8, "0")
 let nextIp = 0
 
+/** As chaves do valor honrado quando a cotação confirma o valor pago. */
+const NOT_HONORED = {
+  honored: null,
+  honored_reason: null,
+  current_quote: null,
+}
+
 medusaIntegrationTestRunner({
   testSuite: ({ api, getContainer }) => {
     let fixture: Awaited<ReturnType<typeof setupWholesaleFixture>>
@@ -164,10 +171,14 @@ medusaIntegrationTestRunner({
       return built.ok ? built.volumes : []
     }
 
-    /** Passa da validade do cache de cotações. */
+    const realNow = Date.now.bind(Date)
+    let elapsed = 0
+    afterEach(() => (elapsed = 0))
+
+    /** Passa da validade do cache de cotações; cada chamada soma à anterior. */
     const expireQuoteCache = () => {
-      const now = Date.now.bind(Date)
-      jest.spyOn(Date, "now").mockImplementation(() => now() + 11 * 60_000)
+      elapsed += 11 * 60_000
+      jest.spyOn(Date, "now").mockImplementation(() => realNow() + elapsed)
     }
 
     /** O registro gravado no método de entrega do carrinho. */
@@ -384,6 +395,7 @@ medusaIntegrationTestRunner({
           total_days: 8,
           volumes: volumesOf(1),
           quoted_at: expect.any(String),
+          ...NOT_HONORED,
         })
         expect(shipping.data.freight_key).not.toBe("forjada")
       })
@@ -431,8 +443,7 @@ medusaIntegrationTestRunner({
 
         expect(shipping.amount).toBe(25)
         expect(shipping.data.freight).toMatchObject({ charged_price: 25 })
-        expect(shipping.data.freight).not.toHaveProperty("honored")
-        expect(shipping.data.freight).not.toHaveProperty("current_quote")
+        expect(shipping.data.freight).toMatchObject(NOT_HONORED)
       })
 
       it("o pagamento fixa o registro no carrinho como ele está", async () => {
@@ -508,7 +519,68 @@ medusaIntegrationTestRunner({
           honored: true,
           honored_reason: "melhorenvio_unavailable",
         })
-        expect(shipping.data.freight).not.toHaveProperty("current_quote")
+        expect(shipping.data.freight.current_quote).toBeNull()
+      })
+
+      /**
+       * Conclusão que falha depois da conferência do frete (a autorização do
+       * pagamento cai uma vez): o registro da primeira tentativa fica no carrinho.
+       */
+      const failedCompletion = async (cartId: string) => {
+        const authorize = jest
+          .spyOn(
+            getContainer().resolve(Modules.PAYMENT),
+            "authorizePaymentSession"
+          )
+          .mockRejectedValueOnce(new Error("autorização fora do ar"))
+        const res = await post(`/store/carts/${cartId}/complete`, {})
+        expect(authorize).toHaveBeenCalledTimes(1)
+        expect(res.data.type).not.toBe("order")
+        authorize.mockRestore()
+      }
+
+      it("nova tentativa confirmada apaga a marca de honrado da anterior", async () => {
+        const cartId = await newCart()
+        await choose(cartId)
+        await pay(cartId)
+        expireQuoteCache()
+        melhorEnvio.down = true
+        await failedCompletion(cartId)
+        expect(await cartFreight(cartId)).toMatchObject({
+          honored: true,
+          honored_reason: "melhorenvio_unavailable",
+        })
+
+        melhorEnvio.down = false
+        const shipping = await finish(cartId)
+
+        expect(shipping.data.freight).toMatchObject(NOT_HONORED)
+        expect(await cartFreight(cartId)).toMatchObject(NOT_HONORED)
+      })
+
+      it("nova tentativa sem cotação não guarda a cotação da anterior", async () => {
+        const cartId = await newCart()
+        await choose(cartId)
+        await pay(cartId)
+        expireQuoteCache()
+        melhorEnvio.increase = 0.4
+        await failedCompletion(cartId)
+        expect(await cartFreight(cartId)).toMatchObject({
+          honored_reason: "price_changed",
+          current_quote: { real_price: 25.4 },
+        })
+
+        expireQuoteCache()
+        melhorEnvio.down = true
+        const shipping = await finish(cartId)
+
+        const honored = {
+          honored: true,
+          honored_reason: "melhorenvio_unavailable",
+          current_quote: null,
+        }
+        expect(shipping.data.freight).toMatchObject(honored)
+        expect(await cartFreight(cartId)).toMatchObject(honored)
       })
 
       it("método sem o registro do servidor não conclui", async () => {
@@ -574,9 +646,14 @@ medusaIntegrationTestRunner({
 
     describe("limite por IP", () => {
       it.each([
-        ["a rota de frete", (id: string) => api.get(`/store/carts/${id}/freight`, { headers })],
+        [
+          "a rota de frete",
+          120,
+          (id: string) => api.get(`/store/carts/${id}/freight`, { headers }),
+        ],
         [
           "o cálculo de uma opção",
+          30,
           (id: string) =>
             api.post(
               `/store/shipping-options/${optionIds["Correios PAC"]}/calculate`,
@@ -584,9 +661,9 @@ medusaIntegrationTestRunner({
               { headers }
             ),
         ],
-      ])("limita %s a 30 em 10 minutos", async (_case, call) => {
+      ])("limita %s a %i em 10 minutos", async (_case, limit, call) => {
         const { cart } = await ok("/store/carts", { region_id: fixture.regionId })
-        for (let i = 0; i < 30; i++) {
+        for (let i = 0; i < limit; i++) {
           expect((await call(cart.id)).status).toBe(200)
         }
         const res = await call(cart.id).catch((e: any) => e.response)
