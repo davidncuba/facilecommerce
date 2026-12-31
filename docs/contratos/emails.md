@@ -35,10 +35,10 @@ Cada e-mail é uma notificação do Notification Module (canal `email`, `templat
 | Reenvio pelo admin | a chave do e-mail + `:resend:{timestamp em ms}` |
 
 - O envio corre sob a trava `email:{chave}`: o mesmo evento entregue duas vezes manda um e-mail só.
-- Chave com notificação `success` é pulada. Chave com notificação `pending` (um envio que caiu no meio) também, com aviso no log; o reenvio resolve.
+- O e-mail que já saiu é pulado: basta uma notificação `success` do mesmo pedido e tipo (no envio, do mesmo fulfillment), inclusive a de um reenvio pelo admin. Chave com notificação `pending` (um envio que caiu no meio) também, com aviso no log; o reenvio resolve.
 - Uma falha de e-mail nunca desfaz nem bloqueia pedido, envio ou cancelamento.
-- **Não há nova tentativa automática.** A falha transitória (limite do SES, rede) sobe ao event bus, mas os eventos do core são emitidos com uma tentativa só. O e-mail fica como falho e o dono reenvia pelo admin.
-- Os logs levam só o id do pedido, o tipo do e-mail e a razão fixa, sem endereço nem nome.
+- A falha transitória do SES (limite de envio, tempo esgotado, erro 5xx) é tentada de novo dentro do próprio envio pelo SDK da AWS, até 3 tentativas. Se ainda falhar, fica em `email_errors`, aparece como "Falhou" no admin e o dono usa **Reenviar**. Não há outra nova tentativa automática.
+- Os logs levam só o id do pedido, o id do fulfillment, o tipo do e-mail, a razão fixa e o nome do erro, sem endereço nem nome.
 
 Sem a configuração de e-mail (desenvolvimento), o provider `local` do Medusa atende o canal: nada é enviado, mas a notificação fica como sucesso e o quadro do admin mostra "Enviado".
 

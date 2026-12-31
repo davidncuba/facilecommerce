@@ -180,7 +180,8 @@ Os e-mails do pedido (confirmação, envio, cancelamento e o aviso de pedido nov
 | `SES_CONFIGURATION_SET` | o *configuration set* (`facilecommerce-yespack`) |
 | `ADMIN_PUBLIC_URL` | endereço do admin, usado no link do aviso ao dono (https em produção) |
 | `BACKEND_PUBLIC_URL` | endereço público do backend, de onde sai o logo (https em produção) |
-| `SES_ENDPOINT` | só para testes (um SES falso); em produção é recusada |
+
+`SES_ENDPOINT` é opcional e existe só para os testes (um SES falso); em produção é recusada.
 
 Não há chave de acesso: na AWS o SDK usa o papel da instância. Na homologação os valores vêm do `cdk deploy`. Regras e rotas: [`docs/contratos/emails.md`](docs/contratos/emails.md); DNS, Google Workspace e sandbox do SES: [`docs/operacao/homologacao.md`](docs/operacao/homologacao.md#e-mails-amazon-ses-e-google-workspace).
 

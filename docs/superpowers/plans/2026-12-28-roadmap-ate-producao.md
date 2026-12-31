@@ -159,8 +159,7 @@ Legenda: 🛑 = ponto que exige aprovação/insumo do responsável antes de segu
 
 **Pendências menores da 3d** (nenhuma impede o lançamento):
 - Migrar `@react-email/components` (descontinuado) para o sucessor `react-email`.
-- Sem nova tentativa automática de e-mail: a spec previa que o próprio evento tentasse de novo a falha transitória, mas os eventos do core saem com uma tentativa só. Hoje o dono reenvia pelo admin.
-- Um reenvio manual pode duplicar uma nova tentativa automática, se ela passar a existir.
+- A falha transitória do SES é tentada de novo dentro do envio pelo SDK da AWS (até 3 tentativas); se ainda falhar, o e-mail fica como "Falhou" em `email_errors` e o dono usa "Reenviar". O evento não tenta de novo, porque os eventos do core saem com uma tentativa só.
 - Variável `id` sombreada na stack da loja do CDK (`infra/cdk/lib/store-stack.ts`).
 - Desestruturação frágil num teste de `main` do `infra/cloudflare`.
 

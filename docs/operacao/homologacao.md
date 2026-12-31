@@ -298,7 +298,7 @@ O aceite do frete são os oito itens da [spec da 3c](../superpowers/specs/2026-1
 
 Os e-mails do pedido saem pelo SES, de `pedidos@yespack.com.br`, e as respostas chegam à caixa `contato@` no Google Workspace. O que cada e-mail faz: [contrato](../contratos/emails.md).
 
-Em produção (`NODE_ENV=production`, como na homologação) o backend **não sobe sem a configuração de e-mail**. Ela vem da stack da loja, então faça o `cdk deploy` (passo 2) **antes** do push no `main` que leva a Fase 3d; senão o deploy falha e volta à release anterior.
+Em produção (`NODE_ENV=production`, como na homologação) o backend **não sobe sem a configuração de e-mail**. Ela vem da stack da loja, então faça o `cdk deploy` (passo 2) **antes** do push no `main` que leva a Fase 3d; senão o deploy falha e volta à release anterior. Rode o `cdk deploy` de um checkout que já contenha a Fase 3d (o branch da fase, ou o `main` local depois do merge, antes do push): a stack do `main` antigo não cria os parâmetros `EMAIL_*`, e o deploy da homologação falha e volta atrás.
 
 ### 1. Google Workspace
 
@@ -361,6 +361,8 @@ No console da AWS, em **SES > Identities > yespack.com.br**, espere o DKIM e o M
 
 A conta começa no **sandbox** do SES: só envia a endereços verificados, com limite baixo. Em **SES > Identities > Create identity > Email address** (região `us-east-1`, tag `project=facilecommerce`), cadastre cada endereço que vai comprar na homologação e clique no link que a AWS manda. Os endereços `@yespack.com.br`, como `contato@`, já valem pela identidade do domínio.
 
+**Verifique o destinatário antes de testar.** No sandbox, o envio a um endereço não verificado volta como `MessageRejected`, e o quadro **E-mails** mostra "O SES recusou o e-mail: endereço inválido ou bloqueado.". Antes de concluir que o endereço está errado, confira se ele está verificado em **SES > Identities**; depois, use **Reenviar**.
+
 Depois do deploy do backend, abra `https://api.yespack.com.br/email/logo` (o logo dos e-mails, público).
 
 ### 5. Conferir SPF, DKIM e DMARC
@@ -374,7 +376,7 @@ Faça um pedido de teste, abra o e-mail no Gmail e, em **⋮ > Mostrar original*
 
 Responda o e-mail: a resposta tem que chegar a `contato@`. Mande também um e-mail de `contato@` para um endereço seu e confira os mesmos três (ali o SPF é o do Google, no raiz).
 
-O aceite completo são os itens da [spec da 3d](../superpowers/specs/2026-12-31-fase-3d-emails-ses-design.md#aceite). Um e-mail que falhou aparece no quadro **E-mails** do pedido, com a razão e o botão **Reenviar**; não há nova tentativa automática.
+O aceite completo são os itens da [spec da 3d](../superpowers/specs/2026-12-31-fase-3d-emails-ses-design.md#aceite). Um e-mail que falhou aparece no quadro **E-mails** do pedido, com a razão e o botão **Reenviar**. A falha transitória do SES é tentada de novo dentro do envio pelo SDK da AWS (até 3 tentativas); se ainda falhar, só o **Reenviar** manda de novo.
 
 ### 6. Acesso de produção do SES (antes do lançamento)
 
