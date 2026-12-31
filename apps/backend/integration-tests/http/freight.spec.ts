@@ -217,7 +217,7 @@ medusaIntegrationTestRunner({
         // Uma chamada só para as quatro opções, com a origem da loja.
         expect(melhorEnvio.requests).toEqual([
           expect.objectContaining({
-            from: { postal_code: "03001000" },
+            from: { postal_code: profile.stockLocation.address.postal_code },
             to: { postal_code: cep },
           }),
         ])
