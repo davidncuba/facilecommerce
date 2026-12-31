@@ -1,7 +1,7 @@
 "use client"
 
 import { Input } from "@facilecommerce/ui/components/input"
-import { useId, useRef, useState } from "react"
+import { useEffect, useId, useRef, useState } from "react"
 
 import { lookupCepAction, saveAddressAction } from "./actions"
 import {
@@ -120,6 +120,18 @@ function AddressFields({
     // Fora do ar: o cliente digita, sem mensagem.
     setLookup(result.status === "not_found" ? "not_found" : "idle")
   }
+
+  // O CEP digitado no carrinho chega sem rua: consulta ao abrir. Como na
+  // digitação, o que já está preenchido fica.
+  useEffect(() => {
+    const digits = onlyDigits(values.postal_code)
+
+    if (digits.length === 8 && !values.street && digits !== latest.current) {
+      void runLookup(digits)
+    }
+    // Só na abertura: depois disso, quem consulta é a mudança do CEP.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   const changeCep = (event: React.ChangeEvent<HTMLInputElement>) => {
     const value = event.target.value

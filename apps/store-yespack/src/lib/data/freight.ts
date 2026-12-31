@@ -28,7 +28,14 @@ export type FreightOption = {
 }
 
 export type FreightView = {
-  status: "ok" | "unavailable" | "no_service" | "missing_data" | "no_address"
+  status:
+    | "ok"
+    | "unavailable"
+    /** O limite de consultas do backend (429), não o Melhor Envio. */
+    | "rate_limited"
+    | "no_service"
+    | "missing_data"
+    | "no_address"
   options: FreightOption[]
 }
 
@@ -90,7 +97,9 @@ export async function retrieveFreight(cartId: string): Promise<FreightView> {
       : { status, options: priced }
   } catch (error) {
     console.error("[frete] cotação indisponível:", error)
-    return UNAVAILABLE
+    return (error as { status?: number }).status === 429
+      ? { status: "rate_limited", options: [] }
+      : UNAVAILABLE
   }
 }
 

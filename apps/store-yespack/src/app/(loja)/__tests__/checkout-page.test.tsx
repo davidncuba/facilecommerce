@@ -22,7 +22,10 @@ vi.mock("@lib/yespack/variant-stock", () => ({
 vi.mock("@lib/yespack/specs", () => ({
   getProductSpecs: (id: string) => getProductSpecs(id),
 }))
-vi.mock("@modules/yespack/checkout/actions", () => ({}))
+vi.mock("@modules/yespack/checkout/actions", () => ({
+  // A seção de entrega consulta o CEP ao abrir, se ainda não há rua.
+  lookupCepAction: async () => ({ status: "unavailable" }),
+}))
 vi.mock("next/navigation", () => ({
   redirect: (to: string) => redirect(to),
   useRouter: () => ({ refresh: () => {} }),

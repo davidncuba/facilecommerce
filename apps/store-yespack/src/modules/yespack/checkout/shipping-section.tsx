@@ -3,6 +3,7 @@
 import { Button } from "@facilecommerce/ui/components/button"
 import type { FreightView } from "@lib/data/freight"
 import FreightOptionLabel, {
+  canRetryFreight,
   FREIGHT_MESSAGES,
   FREIGHT_RETRY,
 } from "@modules/yespack/freight/freight-option"
@@ -99,7 +100,7 @@ export default function ShippingSection({
               : FREIGHT_MESSAGES[freight.status]}
           </p>
         )}
-        {freight.status === "unavailable" && (
+        {canRetryFreight(freight.status) && (
           <Button
             type="button"
             variant="outline"

@@ -279,6 +279,42 @@ describe("CheckoutForm", () => {
       },
     })
 
+    /** O endereço que o CEP digitado no carrinho deixa: só CEP e UF. */
+    const fromCart = { ...emptyAddress, postal_code: "01310100", province: "SP" }
+
+    it("CEP que veio do carrinho, sem rua, é consultado ao abrir", async () => {
+      lookupCepAction.mockResolvedValue(found())
+      renderForm({ ...atAddress, shipping: fromCart })
+
+      await waitFor(() =>
+        expect(screen.getByLabelText("Rua")).toHaveValue("Avenida Paulista")
+      )
+      expect(screen.getByLabelText("Bairro")).toHaveValue("Bela Vista")
+      expect(screen.getByLabelText("Cidade")).toHaveValue("São Paulo")
+      expect(lookupCepAction).toHaveBeenCalledWith("01310100")
+      expect(lookupCepAction).toHaveBeenCalledTimes(1)
+    })
+
+    it("consulta ao abrir não sobrescreve o que o cliente já preencheu", async () => {
+      lookupCepAction.mockResolvedValue(found())
+      renderForm({
+        ...atAddress,
+        shipping: { ...fromCart, neighborhood: "Meu bairro", city: "Outra" },
+      })
+
+      await waitFor(() =>
+        expect(screen.getByLabelText("Rua")).toHaveValue("Avenida Paulista")
+      )
+      expect(screen.getByLabelText("Bairro")).toHaveValue("Meu bairro")
+      expect(screen.getByLabelText("Cidade")).toHaveValue("Outra")
+    })
+
+    it("com a rua já preenchida, abrir não consulta", () => {
+      renderForm({ ...atAddress, shipping: filledAddress })
+
+      expect(lookupCepAction).not.toHaveBeenCalled()
+    })
+
     it("com 8 dígitos consulta e preenche rua, bairro, cidade e UF", async () => {
       lookupCepAction.mockResolvedValue(found())
       renderForm(atAddress)
@@ -485,6 +521,16 @@ describe("CheckoutForm", () => {
       expect(text(section("Frete"))).toContain(
         "Não conseguimos calcular o frete agora. Tente de novo em alguns minutos."
       )
+      expect(next()).toBeDisabled()
+      fireEvent.click(frete().getByRole("button", { name: "Tentar de novo" }))
+      expect(refresh).toHaveBeenCalled()
+    })
+
+    it("limite de consultas: mensagem própria e Tentar de novo", () => {
+      renderForm(atShipping, { status: "rate_limited", options: [] })
+
+      expect(text(section("Frete"))).toContain("Muitas consultas de frete. Aguarde alguns minutos e tente de novo.")
+      expect(text(section("Frete"))).not.toContain("Não conseguimos calcular")
       expect(next()).toBeDisabled()
       fireEvent.click(frete().getByRole("button", { name: "Tentar de novo" }))
       expect(refresh).toHaveBeenCalled()

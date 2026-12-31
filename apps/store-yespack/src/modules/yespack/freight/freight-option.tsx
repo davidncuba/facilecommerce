@@ -10,6 +10,8 @@ export const FREIGHT_MESSAGES: Record<
 > = {
   unavailable:
     "Não conseguimos calcular o frete agora. Tente de novo em alguns minutos.",
+  rate_limited:
+    "Muitas consultas de frete. Aguarde alguns minutos e tente de novo.",
   no_service:
     "Não encontramos opção de entrega para este pedido. Fale conosco para combinar o frete.",
   missing_data:
@@ -17,6 +19,10 @@ export const FREIGHT_MESSAGES: Record<
 }
 
 export const FREIGHT_RETRY = "Tentar de novo"
+
+/** Os status em que uma nova consulta pode dar certo. */
+export const canRetryFreight = (status: FreightView["status"]) =>
+  status === "unavailable" || status === "rate_limited"
 
 /** Nome, preço (ou `Frete grátis`) e prazo de uma opção de entrega. */
 export default function FreightOptionLabel({

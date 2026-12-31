@@ -94,15 +94,28 @@ describe("retrieveFreight", () => {
     })
   })
 
-  it("falha na leitura (429, 500, rede): fora do ar", async () => {
+  it("falha na leitura (500, rede): fora do ar", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {})
-    fetch.mockRejectedValue(new Error("HTTP 429"))
+    fetch.mockRejectedValue(new Error("HTTP 500"))
 
     await expect(retrieveFreight("cart_1")).resolves.toEqual({
       status: "unavailable",
       options: [],
     })
     expect(error).toHaveBeenCalled()
+    error.mockRestore()
+  })
+
+  it("limite de consultas (429) não vira fora do ar", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {})
+    fetch.mockRejectedValue(
+      Object.assign(new Error("Muitas consultas"), { status: 429 })
+    )
+
+    await expect(retrieveFreight("cart_1")).resolves.toEqual({
+      status: "rate_limited",
+      options: [],
+    })
     error.mockRestore()
   })
 })

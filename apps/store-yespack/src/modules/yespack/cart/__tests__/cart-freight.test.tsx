@@ -122,6 +122,22 @@ describe("CartFreight", () => {
     expect(retrieveFreight).toHaveBeenCalledTimes(2)
   })
 
+  it("limite de consultas: mensagem própria e Tentar de novo", async () => {
+    retrieveFreight.mockResolvedValueOnce({
+      status: "rate_limited",
+      options: [],
+    })
+    view({ initialCep: "01310100" })
+
+    expect(await screen.findByText("Muitas consultas de frete. Aguarde alguns minutos e tente de novo.")).toBeInTheDocument()
+    expect(text()).not.toContain("Não conseguimos calcular")
+    fireEvent.click(screen.getByRole("button", { name: "Tentar de novo" }))
+
+    expect(
+      await screen.findByText("Chega em até 12 dias úteis")
+    ).toBeInTheDocument()
+  })
+
   it.each([
     [
       "no_service",

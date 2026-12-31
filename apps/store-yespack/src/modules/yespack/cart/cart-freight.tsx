@@ -11,6 +11,7 @@ import { saveShippingAction } from "@modules/yespack/checkout/actions"
 import { onlyDigits } from "@modules/yespack/checkout/br-documents"
 import { RadioGroup, SectionError } from "@modules/yespack/checkout/section"
 import FreightOptionLabel, {
+  canRetryFreight,
   FREIGHT_MESSAGES,
   FREIGHT_RETRY,
 } from "@modules/yespack/freight/freight-option"
@@ -173,7 +174,7 @@ export default function CartFreight({
           {FREIGHT_MESSAGES[view.status]}
         </p>
       )}
-      {view?.status === "unavailable" && (
+      {view && canRetryFreight(view.status) && (
         <Button
           type="button"
           variant="outline"
