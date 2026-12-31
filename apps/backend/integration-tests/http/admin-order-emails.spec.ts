@@ -149,6 +149,13 @@ medusaIntegrationTestRunner({
       return id
     }
 
+    /** O mesmo evento entregue outra vez, esperando os subscribers. */
+    const replay = async (name: string, data: { id: string }) => {
+      const done = TestEventUtils.waitSubscribersExecution(name, eventBus())
+      await eventBus().emit([{ name, data }])
+      await done
+    }
+
     describe("GET /admin/orders/:id/emails", () => {
       it("lista a confirmação enviada com a data e o aviso ao dono", async () => {
         const { id, email } = await placeOrder()
@@ -250,6 +257,40 @@ medusaIntegrationTestRunner({
         })
         expect(await fakeSes.emails()).toHaveLength(2)
         expect((await orderRow(id)).metadata.email_changes).toBeUndefined()
+      })
+
+      it("depois de um reenvio que deu certo, o evento repetido não manda de novo", async () => {
+        const email = nextEmail()
+        await fakeSes.failFor(email, "MessageRejected")
+        const { id } = await placeOrder()
+        await fakeSes.reset()
+        expect((await resend(id, { kind: "order_confirmed" })).data).toEqual({
+          status: "sent",
+        })
+
+        await replay("order.placed", { id })
+
+        expect((await fakeSes.emails()).map(toOf)).toEqual([[email]])
+        expect(await lineOf(id, "order_confirmed")).toMatchObject({
+          status: "sent",
+          reason: null,
+        })
+      })
+
+      it("envio reenviado com sucesso: o shipment.created repetido não manda de novo", async () => {
+        const { id, email } = await placeOrder()
+        await fakeSes.failFor(email, "MessageRejected")
+        const shipped = await ship(id, 2)
+        await fakeSes.reset()
+        const body = { kind: "order_shipped", fulfillment_id: shipped }
+        expect((await resend(id, body)).data).toEqual({ status: "sent" })
+
+        await replay("shipment.created", { id: shipped })
+
+        expect((await fakeSes.emails()).map(toOf)).toEqual([[email]])
+        // O sucesso é por fulfillment: o outro envio continua tendo o seu e-mail.
+        await ship(id, 2)
+        expect(await fakeSes.emails()).toHaveLength(2)
       })
 
       it("limite do SES no reenvio: responde failed com a razão", async () => {

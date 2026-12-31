@@ -152,12 +152,25 @@ it("o cliente do SES tem tempo-limite de conexão e de resposta", async () => {
 
   const client = send.mock.contexts[0] as SESv2Client
   const handler = client.config.requestHandler as unknown as {
-    configProvider: Promise<{ connectionTimeout?: number; requestTimeout?: number }>
+    configProvider: Promise<{
+      connectionTimeout?: number
+      requestTimeout?: number
+      throwOnRequestTimeout?: boolean
+    }>
   }
   expect(await handler.configProvider).toMatchObject({
     connectionTimeout: 5_000,
     requestTimeout: 10_000,
+    // Sem isto, o SDK só avisa no log e a chamada continua pendurada.
+    throwOnRequestTimeout: true,
   })
+})
+
+it("o SDK tenta o envio até 3 vezes", async () => {
+  await provider().send(notification)
+
+  const client = send.mock.contexts[0] as SESv2Client
+  expect(await client.config.maxAttempts()).toBe(3)
 })
 
 it("sesFailureReason tira a razão do SES da mensagem do Notification Module; outra falha dá null", async () => {

@@ -1,6 +1,7 @@
 import type { SubscriberArgs, SubscriberConfig } from "@medusajs/framework"
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import { sendOrderEmail } from "../lib/email/send-order-email"
+import { errorName } from "../lib/error-name"
 
 /**
  * Envio registrado: "foi enviado", um por fulfillment, salvo com
@@ -26,8 +27,9 @@ export default async function shipmentEmail({
     })
     orderId = (fulfillment as { order?: { id?: string } | null } | undefined)?.order?.id
   } catch (error) {
-    const reason = (error as { message?: string })?.message ?? String(error)
-    logger.error(`E-mail order_shipped: falha ao buscar o envio ${data.id}: ${reason}`)
+    logger.error(
+      `E-mail order_shipped: falha ao buscar o envio ${data.id} (${errorName(error)})`
+    )
     return
   }
   if (!orderId) {

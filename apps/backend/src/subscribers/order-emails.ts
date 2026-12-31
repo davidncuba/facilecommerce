@@ -3,8 +3,9 @@ import { sendOrderEmail } from "../lib/email/send-order-email"
 
 /**
  * Pedido criado: a confirmação ao cliente e o aviso ao dono. Um não espera o
- * outro; a falha retryable de qualquer um sobe depois dos dois, para o evento
- * tentar de novo (o que já saiu é pulado).
+ * outro. A falha transitória do SES já foi tentada de novo pelo SDK da AWS,
+ * dentro do envio (até 3 vezes); se persistir, fica em `email_errors` para o
+ * dono reenviar e sobe depois dos dois, só para o event bus registrar.
  */
 export default async function orderEmails({
   event: { data },

@@ -121,8 +121,18 @@ class SesNotificationService extends AbstractNotificationProviderService {
     this.client_ = new SESv2Client({
       region,
       ...(endpoint && { endpoint }),
-      // Sem limite, um SES que não responde prende o subscriber.
-      requestHandler: { connectionTimeout: 5_000, requestTimeout: 10_000 },
+      // A nova tentativa de limite, tempo esgotado e 5xx é a do SDK, aqui
+      // dentro do envio; não há outra por fora.
+      maxAttempts: 3,
+      // Sem limite, um SES que não responde prende o subscriber, e sem
+      // `throwOnRequestTimeout` o SDK só avisa no log. No pior caso são
+      // 3 x (5 s + 10 s) = 45 s mais a espera entre tentativas, abaixo dos
+      // 60 s da trava do envio (`LOCK_TIMEOUT` em `send-order-email.ts`).
+      requestHandler: {
+        connectionTimeout: 5_000,
+        requestTimeout: 10_000,
+        throwOnRequestTimeout: true,
+      },
     })
   }
 

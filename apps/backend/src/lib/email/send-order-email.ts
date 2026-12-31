@@ -12,6 +12,7 @@ import {
   sesFailureReason,
 } from "../../modules/ses-notification/service"
 import { validateEnv } from "../config/env"
+import { errorName } from "../error-name"
 import { updateOrderMetadata } from "../order-metadata"
 import { buildOrderEmailView, ORDER_EMAIL_FIELDS } from "./order-view"
 import { renderEmail, type EmailKind } from "./render"
@@ -86,12 +87,6 @@ function reasonOf(error: unknown): string {
   }
   const message = (error as { message?: unknown })?.message
   return (typeof message === "string" && sesFailureReason(message)) || PREPARE_FAILURE
-}
-
-/** Só o nome do erro, para diagnóstico. */
-const errorName = (error: unknown) => {
-  const name = (error as { name?: unknown })?.name
-  return typeof name === "string" && /^\w+$/.test(name) ? name : "Error"
 }
 
 const customerKinds: EmailKind[] = ["order_confirmed", "order_shipped", "order_canceled"]
@@ -174,7 +169,19 @@ async function deliver(
     const existing = await notifications.listNotifications({
       idempotency_key: key,
     } as FilterableNotificationProps)
-    if (existing.some((row) => row.status === "success")) {
+    // Um reenvio que deu certo tem outra chave: sem olhar o pedido, o módulo
+    // reenviaria a `failure` da chave original quando o evento se repetisse.
+    const orderRows = await notifications.listNotifications(
+      { resource_id: orderId } as FilterableNotificationProps,
+      { take: null }
+    )
+    const alreadySent = orderRows.some(
+      (row) =>
+        row.status === "success" &&
+        row.template === kind &&
+        (kind !== "order_shipped" || row.data?.fulfillment_id === fulfillmentId)
+    )
+    if (alreadySent) {
       return { status: "skipped" }
     }
     if (existing.some((row) => row.status !== "failure")) {
@@ -236,7 +243,10 @@ async function deliver(
   return { status: "sent" }
 }
 
-/** Grava e loga a falha; só a retryable (limite do SES, rede) sobe. */
+/**
+ * Grava e loga a falha; só a transitória (limite do SES, rede) sobe. As
+ * tentativas já foram feitas pelo SDK, dentro do envio.
+ */
 async function fail(
   container: MedusaContainer,
   { kind, orderId }: SendOrderEmailInput,
@@ -255,7 +265,8 @@ async function fail(
     .resolve(ContainerRegistrationKeys.LOGGER)
     .error(`E-mail ${kind}: falha no pedido ${orderId}: ${reason}${detail}`)
   if (isRetryableSesFailure(reason)) {
-    // O evento tenta de novo; a notificação `failure` é reenviada.
+    // Sobe ao event bus, que só registra: os eventos do core têm uma tentativa.
+    // Se o evento for entregue outra vez, a notificação `failure` é reenviada.
     throw error
   }
   return { status: "failed", reason }
@@ -264,10 +275,12 @@ async function fail(
 /**
  * Manda um e-mail do pedido pelo Notification Module, uma vez por chave
  * (`emailKey`): a trava do Locking Module segura entregas simultâneas do mesmo
- * evento, e uma notificação que deu certo faz a próxima chamada pular. Qualquer
- * falha, antes ou durante o envio, fica em `order.metadata.email_errors` e
- * nunca sobe, a não ser a retryable, relançada depois de gravada. O reenvio usa
- * uma chave nova e não pula.
+ * evento, e uma notificação que deu certo (inclusive a de um reenvio) faz a
+ * próxima chamada pular. Qualquer falha, antes ou durante o envio, fica em
+ * `order.metadata.email_errors` e nunca sobe, a não ser a transitória,
+ * relançada depois de gravada. A nova tentativa da falha transitória é a do SDK
+ * da AWS, dentro do envio (até 3); se ainda falhar, o dono reenvia pelo admin.
+ * O reenvio usa uma chave nova e não pula.
  */
 export async function sendOrderEmail(
   container: MedusaContainer,
