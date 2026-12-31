@@ -4,12 +4,15 @@ import { CloudFormationClient, DescribeStacksCommand } from "@aws-sdk/client-clo
 import { SSMClient } from "@aws-sdk/client-ssm"
 import { fromIni } from "@aws-sdk/credential-providers"
 import { createApi, entrypoint, findZone, PERMISSIONS, readCurrent, verifyToken, type Api, type Zone } from "./api"
-import { desiredState, type AccessPolicy, type Desired } from "./desired"
+import { desiredState, type AccessPolicy, type Desired, type MailRecord } from "./desired"
 import { describe, isBypass, plan, type Action } from "./plan"
 import { createCsr, PARAMETERS, ssmSecrets, type Secrets } from "./secrets"
 
 export interface Deps {
   apply: boolean
+  // O Workspace existe: o MX do Google pode entrar.
+  workspaceReady: boolean
+  googleDkim: string | null
   secrets: Secrets
   appIp(): Promise<string>
   fetch: typeof fetch
@@ -38,6 +41,15 @@ const policyBody = (policy: AccessPolicy) => ({
   require: [],
 })
 
+// A API recusa proxied em MX e TXT.
+const mailBody = ({ type, name, content, priority }: MailRecord) => ({
+  type,
+  name,
+  content,
+  ...(priority === undefined ? {} : { priority }),
+  ...(type === "CNAME" ? { proxied: false } : {}),
+})
+
 async function applyAction(action: Action, ctx: Context) {
   const { api, zone } = ctx
   const access = `/accounts/${zone.accountId}/access`
@@ -58,6 +70,14 @@ async function applyAction(action: Action, ctx: Context) {
       return
     case "dns-update":
       await api.send("PATCH", `/zones/${zone.id}/dns_records/${action.id}`, PERMISSIONS.dns, action.record)
+      return
+    case "mail-create":
+      await api.send("POST", `/zones/${zone.id}/dns_records`, PERMISSIONS.dns, mailBody(action.record))
+      return
+    case "mail-update":
+      await api.send("PATCH", `/zones/${zone.id}/dns_records/${action.id}`, PERMISSIONS.dns, mailBody(action.record))
+      return
+    case "mail-pending":
       return
     case "ruleset-create":
     case "rule-add":
@@ -129,10 +149,16 @@ function parseEmails(list: string): string[] {
   return emails
 }
 
-export async function run({ apply, secrets, appIp, fetch, createCsr, log }: Deps) {
+export async function run({ apply, workspaceReady, googleDkim, secrets, appIp, fetch, createCsr, log }: Deps) {
   const ip = await appIp()
   if (!isIPv4(ip)) throw new Error("O output AppPublicIp da FacileShared não é um IPv4.")
-  const desired = desiredState({ appIp: ip, accessEmails: parseEmails(await secrets.accessEmails()) })
+  const desired = desiredState({
+    appIp: ip,
+    accessEmails: parseEmails(await secrets.accessEmails()),
+    ses: await secrets.ses(),
+    googleDkim,
+    workspaceReady,
+  })
 
   const hasOriginSecret = await secrets.hasOriginAuthSecret()
   if (apply && !hasOriginSecret) {
@@ -172,20 +198,34 @@ export async function run({ apply, secrets, appIp, fetch, createCsr, log }: Deps
     log(`- ${describe(action)}`)
     if (apply) await applyAction(action, ctx)
   }
-  if (apply) log("Aplicado.")
+  if (apply && actions.some((action) => action.kind !== "mail-pending")) log("Aplicado.")
 }
 
 const PROFILE = "facilecommerce"
 const REGION = "us-east-1"
 
+const USAGE = 'Uso: tsx src/main.ts [--apply] [--workspace-ready] [--google-dkim "v=DKIM1; k=rsa; p=..."]'
+
+export function parseArgs(args: string[]) {
+  const options = { apply: false, workspaceReady: false, googleDkim: null as string | null }
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === "--apply") options.apply = true
+    else if (args[i] === "--workspace-ready") options.workspaceReady = true
+    else if (args[i] === "--google-dkim" && args[i + 1] && !args[i + 1].startsWith("--")) {
+      options.googleDkim = args[++i]
+    } else throw new Error(USAGE)
+  }
+  return options
+}
+
 async function cli(args: string[]) {
-  if (args.some((arg) => arg !== "--apply")) throw new Error("Uso: tsx src/main.ts [--apply]")
+  const options = parseArgs(args)
   // As credenciais padrão desta máquina são de outro projeto.
   if (process.env.AWS_PROFILE !== PROFILE) throw new Error(`Rode com AWS_PROFILE=${PROFILE}.`)
   const aws = { region: REGION, credentials: fromIni({ profile: PROFILE }) }
 
   await run({
-    apply: args.includes("--apply"),
+    ...options,
     secrets: ssmSecrets(new SSMClient(aws)),
     appIp: async () => {
       const { Stacks } = await new CloudFormationClient(aws).send(
