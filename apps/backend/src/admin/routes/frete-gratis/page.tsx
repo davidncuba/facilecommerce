@@ -17,6 +17,7 @@ import type { FreeShippingRule } from "../../../lib/shipping/free-shipping"
 import { BR_REGIONS, BR_STATES } from "../../../lib/shipping/regions-br"
 import { formatNumber, toastSaveError } from "../../lib/api"
 import { parseNumber } from "../../lib/parse-number"
+import { freeShippingFormKey } from "../../lib/queries"
 import { sdk } from "../../lib/sdk"
 
 const KEY = ["free-shipping"]
@@ -192,7 +193,7 @@ const FreeShippingPage = () => {
         </Text>
       </div>
       {data ? (
-        <RuleForm rule={data.rule} />
+        <RuleForm key={freeShippingFormKey(data.rule)} rule={data.rule} />
       ) : (
         <Text size="small" className="text-ui-fg-subtle px-6 py-4">
           {isError ? "Não foi possível carregar a regra." : "Carregando..."}

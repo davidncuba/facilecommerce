@@ -19,6 +19,7 @@ import {
   parseIssues,
 } from "../lib/api"
 import { parseNumber } from "../lib/parse-number"
+import { specsKey } from "../lib/queries"
 import { sdk } from "../lib/sdk"
 
 type AttrRef = { id: string; label: string; slug: string }
@@ -59,7 +60,7 @@ export type VariantShipping = {
   weight: number | null
 }
 
-export const specsKey = (productId: string) => ["product-specs", productId]
+export { specsKey }
 
 /** Valor digitado de cada campo; null é "não definido" (herda, na variante). */
 type Draft = Record<string, string | null>

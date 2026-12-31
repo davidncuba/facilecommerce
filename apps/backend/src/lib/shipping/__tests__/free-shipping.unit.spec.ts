@@ -37,7 +37,8 @@ describe("isFreeShippingActive", () => {
     expect(active({ min_subtotal: 300 }, { subtotal: 299.99 })).toBe(false)
     expect(active({ min_subtotal: 300 }, { subtotal: 300 })).toBe(true)
     // Ruído de ponto flutuante não tira o frete de quem atingiu o mínimo.
-    expect(active({ min_subtotal: 0.3 }, { subtotal: 0.1 + 0.1 + 0.1 })).toBe(true)
+    // 0.7 + 0.1 é 0.7999999999999999.
+    expect(active({ min_subtotal: 0.8 }, { subtotal: 0.7 + 0.1 })).toBe(true)
   })
 
   it.each([
