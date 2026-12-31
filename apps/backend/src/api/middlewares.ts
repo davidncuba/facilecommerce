@@ -28,6 +28,7 @@ import {
   customQuoteStatusSchema,
 } from '../modules/custom-quote/validation'
 import { freeShippingRuleSchema } from '../modules/free-shipping/validation'
+import { resendEmailSchema } from '../lib/email/validation'
 import { loadCurrentStoreProfile } from '../lib/store-profile'
 import { clientIp, hitRateLimit } from '../lib/rate-limit'
 import {
@@ -665,6 +666,11 @@ export default defineMiddlewares({
       method: ['POST'],
       matcher: '/admin/custom-quotes/:id',
       middlewares: [validateAndTransformBody(customQuoteStatusSchema)],
+    },
+    {
+      method: ['POST'],
+      matcher: '/admin/orders/:id/emails/resend',
+      middlewares: [validateAndTransformBody(resendEmailSchema)],
     },
   ],
 })
