@@ -102,6 +102,26 @@ export class StoreStack extends Stack {
       new CfnOutput(this, id, { value })
     }
 
+    // Os mesmos valores no SSM, de onde o script da Cloudflare os lê: o usuário
+    // de deploy já alcança /facilecommerce/*, e não as saídas desta stack. Ficam
+    // fora de /facilecommerce/${slug}/, que vai para o .env do backend.
+    const dnsParameters = {
+      "ses-dkim-1-name": outputs.SesDkim1Name,
+      "ses-dkim-1-value": outputs.SesDkim1Value,
+      "ses-dkim-2-name": outputs.SesDkim2Name,
+      "ses-dkim-2-value": outputs.SesDkim2Value,
+      "ses-dkim-3-name": outputs.SesDkim3Name,
+      "ses-dkim-3-value": outputs.SesDkim3Value,
+      "ses-mail-from": outputs.SesMailFromDomain,
+      "ses-mail-from-mx": outputs.SesMailFromMx,
+    }
+    for (const [name, stringValue] of Object.entries(dnsParameters)) {
+      new ssm.StringParameter(this, name, {
+        parameterName: `/facilecommerce/dns/${name}`,
+        stringValue,
+      })
+    }
+
     const parameters = {
       S3_FILE_BUCKET: bucket.bucketName,
       S3_FILE_URL: `https://${bucket.bucketName}.s3.${this.region}.amazonaws.com`,
@@ -139,8 +159,10 @@ export class StoreStack extends Stack {
       ],
     })
 
-    // O envio com conjunto de configuração é autorizado nos dois recursos. A
-    // condição olha só o endereço do remetente, sem o nome de exibição.
+    // O envio com conjunto de configuração é autorizado na identidade e no
+    // conjunto. No sandbox do SES o IAM exige também a identidade de cada
+    // destinatário, por isso identity/*. Quem restringe o remetente é a
+    // condição, que olha só o endereço, sem o nome de exibição.
     new iam.Policy(this, "EmailAccess", {
       policyName: `facilecommerce-${slug}-email`,
       roles: [instanceRole],
@@ -151,7 +173,7 @@ export class StoreStack extends Stack {
             this.formatArn({
               service: "ses",
               resource: "identity",
-              resourceName: domain,
+              resourceName: "*",
             }),
             this.formatArn({
               service: "ses",

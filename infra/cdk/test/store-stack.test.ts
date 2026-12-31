@@ -184,11 +184,16 @@ describe("e-mail pelo SES", () => {
 
 describe("configuração no SSM", () => {
   it("publica o balde e a configuração de e-mail", () => {
+    // O deploy.sh leva ao .env do backend tudo o que está neste caminho.
     const parameters = Object.fromEntries(
-      ofType(store, "AWS::SSM::Parameter").map(({ Properties }) => {
-        expect(Properties.Type).toBe("String")
-        return [Properties.Name, render(Properties.Value)]
-      })
+      ofType(store, "AWS::SSM::Parameter")
+        .filter(({ Properties }) =>
+          Properties.Name.startsWith("/facilecommerce/yespack/")
+        )
+        .map(({ Properties }) => {
+          expect(Properties.Type).toBe("String")
+          return [Properties.Name, render(Properties.Value)]
+        })
     )
     expect(parameters).toEqual({
       "/facilecommerce/yespack/S3_FILE_BUCKET": BUCKET,
@@ -207,6 +212,40 @@ describe("configuração no SSM", () => {
   })
 })
 
+// O script da Cloudflare lê os registros daqui: o usuário de deploy já lê
+// /facilecommerce/*, mas não as saídas desta stack.
+describe("registros de DNS no SSM", () => {
+  it("publica os oito valores fora do caminho do backend", () => {
+    const [identityId] = Object.keys(
+      template.findResources("AWS::SES::EmailIdentity")
+    )
+    const token = (attribute: string) => ({
+      "Fn::GetAtt": [identityId, attribute],
+    })
+    const parameters = Object.fromEntries(
+      ofType(store, "AWS::SSM::Parameter")
+        .filter(({ Properties }) =>
+          Properties.Name.startsWith("/facilecommerce/dns/")
+        )
+        .map(({ Properties }) => {
+          expect(Properties.Type).toBe("String")
+          return [Properties.Name, Properties.Value]
+        })
+    )
+    expect(parameters).toEqual({
+      "/facilecommerce/dns/ses-dkim-1-name": token("DkimDNSTokenName1"),
+      "/facilecommerce/dns/ses-dkim-1-value": token("DkimDNSTokenValue1"),
+      "/facilecommerce/dns/ses-dkim-2-name": token("DkimDNSTokenName2"),
+      "/facilecommerce/dns/ses-dkim-2-value": token("DkimDNSTokenValue2"),
+      "/facilecommerce/dns/ses-dkim-3-name": token("DkimDNSTokenName3"),
+      "/facilecommerce/dns/ses-dkim-3-value": token("DkimDNSTokenValue3"),
+      "/facilecommerce/dns/ses-mail-from": "envio.yespack.com.br",
+      "/facilecommerce/dns/ses-mail-from-mx":
+        "feedback-smtp.us-east-1.amazonses.com",
+    })
+  })
+})
+
 describe("permissão do servidor", () => {
   const policyNamed = (name: string) => {
     const found = ofType(store, "AWS::IAM::Policy").filter(
@@ -216,7 +255,7 @@ describe("permissão do servidor", () => {
     return found[0]
   }
 
-  it("envia só pela identidade, pelo conjunto e com o remetente da loja", () => {
+  it("envia só com o remetente da loja, pelo conjunto e identidades da conta", () => {
     const policy = policyNamed("facilecommerce-yespack-email")
     const statements = policy.Properties.PolicyDocument.Statement
     expect(statements).toHaveLength(1)
@@ -231,7 +270,7 @@ describe("permissão do servidor", () => {
     )
     const arn = `arn:aws:ses:${REGION}:${ACCOUNT}`
     expect(statement.Resource).toEqual([
-      `${arn}:identity/yespack.com.br`,
+      `${arn}:identity/*`,
       { "Fn::Join": ["", [`${arn}:configuration-set/`, { Ref: setId }]] },
     ])
     expect(statement.Condition).toEqual({
