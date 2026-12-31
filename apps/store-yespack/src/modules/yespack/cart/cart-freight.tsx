@@ -7,6 +7,7 @@ import {
   setCartPostalCodeAction,
   type FreightView,
 } from "@lib/data/freight"
+import { useCartPending } from "@lib/yespack/cart-pending"
 import { saveShippingAction } from "@modules/yespack/checkout/actions"
 import { onlyDigits } from "@modules/yespack/checkout/br-documents"
 import { RadioGroup, SectionError } from "@modules/yespack/checkout/section"
@@ -15,10 +16,23 @@ import FreightOptionLabel, {
   FREIGHT_MESSAGES,
   FREIGHT_RETRY,
 } from "@modules/yespack/freight/freight-option"
+import { Loader2 } from "lucide-react"
 import { useRouter } from "next/navigation"
 import { useCallback, useEffect, useId, useRef, useState } from "react"
 
 const FAILED = "Não foi possível salvar agora. Tente de novo."
+
+function FreightSpinner({ label }: { label: string }) {
+  return (
+    <p
+      role="status"
+      className="flex items-center gap-2 text-sm text-muted-foreground"
+    >
+      <Loader2 aria-hidden="true" className="size-4 animate-spin" />
+      {label}
+    </p>
+  )
+}
 
 /** `status` `loading` enquanto a cotação não volta; `null`, sem cotação. */
 type Quote = FreightView | "loading" | null
@@ -40,6 +54,8 @@ export default function CartFreight({
 }) {
   const router = useRouter()
   const inputId = useId()
+  // Quantidade mudada e ainda não salva: a cotação na tela é de antes.
+  const recalculating = useCartPending()
   const [cep, setCep] = useState(initialCep)
   // Só o CEP com que abriu: o que é salvo aqui já é cotado no envio.
   const [hasCep] = useState(() => onlyDigits(initialCep).length === 8)
@@ -117,7 +133,7 @@ export default function CartFreight({
     setPending(false)
   }
 
-  const view = quote === "loading" ? null : quote
+  const view = quote === "loading" || recalculating ? null : quote
   // Com outro preço na cotação, a escolha antiga não aparece marcada.
   const saved = view?.options.find(
     (option) =>
@@ -146,10 +162,10 @@ export default function CartFreight({
         </div>
       </form>
       {error && <SectionError message={error} />}
-      {quote === "loading" && (
-        <p role="status" className="text-sm text-muted-foreground">
-          Calculando o frete…
-        </p>
+      {recalculating && quote !== null ? (
+        <FreightSpinner label="Recalculando o frete…" />
+      ) : (
+        quote === "loading" && <FreightSpinner label="Calculando o frete…" />
       )}
       {view?.status === "ok" && (
         <RadioGroup

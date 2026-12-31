@@ -1,6 +1,13 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import {
+  act,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+} from "@testing-library/react"
 import { StrictMode } from "react"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import type { CartLineItem } from "../cart-line"
 
@@ -14,7 +21,8 @@ vi.mock("@lib/data/cart", () => ({
 }))
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }))
 
-const { default: CartLine } = await import("../cart-line")
+const { default: CartLine, QUANTITY_PAUSE_MS } = await import("../cart-line")
+const { useCartPending } = await import("@lib/yespack/cart-pending")
 
 const spec = {
   minQuantity: 10,
@@ -46,6 +54,23 @@ const item: CartLineItem = {
 }
 
 const quantity = () => screen.getByRole("textbox", { name: "Quantidade" })
+const increase = () =>
+  fireEvent.click(screen.getByRole("button", { name: "Aumentar quantidade" }))
+
+// O React junta transições assíncronas em andamento: uma gravação que nunca
+// termina deixaria pendentes as dos testes seguintes. Esta termina no fim.
+const releases: (() => void)[] = []
+const hang = () =>
+  new Promise<void>((resolve) => {
+    releases.push(resolve)
+  })
+
+/** Relógio falso que ainda deixa o `waitFor` andar. */
+const pausedClock = () => vi.useFakeTimers({ shouldAdvanceTime: true })
+const afterPause = () =>
+  act(() => {
+    vi.advanceTimersByTime(QUANTITY_PAUSE_MS)
+  })
 
 const renderLine = (line: Partial<CartLineItem> = {}) =>
   render(
@@ -62,6 +87,13 @@ describe("CartLine", () => {
     updateLineItem.mockReset()
     deleteLineItem.mockReset()
     refresh.mockReset()
+  })
+
+  afterEach(async () => {
+    vi.useRealTimers()
+    await act(async () => {
+      for (const release of releases.splice(0)) release()
+    })
   })
 
   it("mostra o selo atacado quando a linha está numa faixa", () => {
@@ -85,9 +117,11 @@ describe("CartLine", () => {
     updateLineItem.mockRejectedValue(
       new Error("Este produto é vendido em múltiplos de 5 caixas.")
     )
+    pausedClock()
     renderLine()
 
-    fireEvent.click(screen.getByRole("button", { name: "Aumentar quantidade" }))
+    increase()
+    afterPause()
 
     expect(
       await screen.findByText(
@@ -103,14 +137,109 @@ describe("CartLine", () => {
   })
 
   it("durante a atualização o seletor fica pendente", async () => {
-    updateLineItem.mockReturnValue(new Promise(() => {}))
+    updateLineItem.mockReturnValue(hang())
+    pausedClock()
     renderLine()
 
-    fireEvent.click(screen.getByRole("button", { name: "Aumentar quantidade" }))
+    increase()
+    afterPause()
 
     await waitFor(() => expect(quantity()).toBeDisabled())
     expect(quantity()).toHaveValue("15")
     expect(screen.getByRole("button", { name: "Remover" })).toBeEnabled()
+  })
+
+  it("cliques seguidos salvam uma vez só, depois da pausa", async () => {
+    updateLineItem.mockResolvedValue(undefined)
+    pausedClock()
+    renderLine()
+
+    increase()
+    increase()
+    increase()
+
+    expect(quantity()).toHaveValue("25")
+    expect(quantity()).toBeEnabled()
+    act(() => {
+      vi.advanceTimersByTime(QUANTITY_PAUSE_MS - 1)
+    })
+    expect(updateLineItem).not.toHaveBeenCalled()
+
+    act(() => {
+      vi.advanceTimersByTime(1)
+    })
+    await waitFor(() =>
+      expect(updateLineItem).toHaveBeenCalledWith({
+        lineId: "line_1",
+        quantity: 25,
+      })
+    )
+    expect(updateLineItem).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(refresh).toHaveBeenCalled())
+  })
+
+  it("a linha fica pendente da primeira mudança até salvar", async () => {
+    let finish = () => {}
+    updateLineItem.mockReturnValue(
+      new Promise<void>((resolve) => {
+        finish = resolve
+      })
+    )
+    pausedClock()
+    renderLine()
+    const { result } = renderHook(() => useCartPending())
+
+    expect(result.current).toBe(false)
+    increase()
+    expect(result.current).toBe(true)
+
+    afterPause()
+    await waitFor(() => expect(updateLineItem).toHaveBeenCalled())
+    expect(result.current).toBe(true)
+
+    await act(async () => finish())
+    await waitFor(() => expect(result.current).toBe(false))
+  })
+
+  it("recusa do servidor também tira a pendência", async () => {
+    updateLineItem.mockRejectedValue(new Error("falhou"))
+    pausedClock()
+    renderLine()
+    const { result } = renderHook(() => useCartPending())
+
+    increase()
+    afterPause()
+
+    await waitFor(() => expect(result.current).toBe(false))
+    expect(quantity()).toHaveValue("10")
+  })
+
+  it("Remover durante a pausa não salva a quantidade", async () => {
+    deleteLineItem.mockResolvedValue(undefined)
+    pausedClock()
+    renderLine()
+
+    increase()
+    fireEvent.click(screen.getByRole("button", { name: "Remover" }))
+    afterPause()
+
+    await waitFor(() => expect(deleteLineItem).toHaveBeenCalledWith("line_1"))
+    expect(updateLineItem).not.toHaveBeenCalled()
+  })
+
+  it("digitar e confirmar salva na hora", async () => {
+    updateLineItem.mockResolvedValue(undefined)
+    renderLine()
+
+    fireEvent.change(quantity(), { target: { value: "30" } })
+    fireEvent.blur(quantity())
+
+    await waitFor(() =>
+      expect(updateLineItem).toHaveBeenCalledWith({
+        lineId: "line_1",
+        quantity: 30,
+      })
+    )
   })
 
   it("quantidade fora do múltiplo é ajustada com o aviso do servidor", async () => {
@@ -163,7 +292,7 @@ describe("CartLine", () => {
   })
 
   it("no StrictMode o ajuste automático é salvo uma vez só", async () => {
-    updateLineItem.mockReturnValue(new Promise(() => {}))
+    updateLineItem.mockReturnValue(hang())
     render(
       <StrictMode>
         <CartLine

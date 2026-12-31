@@ -1,6 +1,10 @@
+"use client"
+
 import { Button } from "@facilecommerce/ui/components/button"
 import { formatMoney } from "@facilecommerce/ui/lib/money"
+import { useCartPending } from "@lib/yespack/cart-pending"
 import { STORE_CURRENCY, STORE_LOCALE } from "@lib/yespack/region-constants"
+import { Loader2 } from "lucide-react"
 import Link from "next/link"
 
 export const CHECKOUT_HREF = "/checkout"
@@ -13,7 +17,9 @@ const money = (amount: number) =>
 
 /**
  * Resumo do carrinho com os valores que o Medusa calculou. O total é o dos
- * itens com os descontos, mais o frete só depois de um escolhido.
+ * itens com os descontos, mais o frete só depois de um escolhido. Com uma
+ * quantidade ainda por salvar, Finalizar compra espera: o checkout leria o
+ * carrinho de antes.
  */
 export default function CartTotals({
   subtotal,
@@ -30,6 +36,7 @@ export default function CartTotals({
   blocked: boolean
 }) {
   const total = Math.max(0, subtotal - discount) + (shipping ?? 0)
+  const saving = useCartPending()
 
   return (
     <div className="flex flex-col gap-4">
@@ -74,6 +81,11 @@ export default function CartTotals({
             {BLOCKED_REASON}
           </p>
         </>
+      ) : saving ? (
+        <Button size="lg" className="w-full" disabled aria-busy="true">
+          <Loader2 aria-hidden="true" className="size-4 animate-spin" />
+          Finalizar compra
+        </Button>
       ) : (
         <Button asChild size="lg" className="w-full">
           <Link href={CHECKOUT_HREF}>Finalizar compra</Link>

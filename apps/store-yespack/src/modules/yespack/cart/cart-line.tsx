@@ -7,6 +7,7 @@ import { WholesaleProgress } from "@facilecommerce/ui/components/wholesale-progr
 import { formatMoney } from "@facilecommerce/ui/lib/money"
 import type { WholesaleTier } from "@facilecommerce/ui/lib/wholesale"
 import { notifyCartUpdated } from "@lib/util/cart-events"
+import { clearLinePending, markLinePending } from "@lib/yespack/cart-pending"
 import { hasWholesale } from "@lib/yespack/cart-messages"
 import { measureLabel } from "@lib/yespack/measure"
 import { clampNotice, clampQuantity } from "@lib/yespack/quantity"
@@ -17,7 +18,7 @@ import { Package } from "lucide-react"
 import Image from "next/image"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { useRef, useState, useTransition } from "react"
+import { useEffect, useRef, useState, useTransition } from "react"
 
 import { removeLineAction, updateLineAction } from "./actions"
 import { failedAction } from "./failed-action"
@@ -37,6 +38,12 @@ export type CartLineItem = Pick<
 >
 
 const SOLD_OUT = "Esgotado"
+
+/**
+ * Pausa nos cliques de + e − antes de salvar: quatro cliques seguidos viram
+ * uma gravação e uma cotação de frete.
+ */
+export const QUANTITY_PAUSE_MS = 1000
 
 const money = (amount: number) =>
   formatMoney(amount, STORE_CURRENCY, STORE_LOCALE)
@@ -88,7 +95,57 @@ export default function CartLine({
     notifyCartUpdated()
   }
 
-  const change = (raw: unknown) => {
+  // gravação esperando a pausa nos cliques
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const cancelPause = () => {
+    if (timer.current !== null) {
+      clearTimeout(timer.current)
+      timer.current = null
+    }
+  }
+
+  // Sem nada esperando nem salvando, a tela já é a do servidor.
+  useEffect(() => {
+    if (!updating && timer.current === null) {
+      clearLinePending(item.id)
+    }
+  }, [updating, item.quantity, item.id])
+
+  useEffect(
+    () => () => {
+      cancelPause()
+      clearLinePending(item.id)
+    },
+    [item.id]
+  )
+
+  const save = (next: number) => {
+    timer.current = null
+
+    if (next === item.quantity) {
+      clearLinePending(item.id)
+      return
+    }
+
+    startUpdate(async () => {
+      const response = await updateLineAction({
+        lineId: item.id,
+        quantity: next,
+      }).catch(failedAction)
+
+      if (response.ok) {
+        done()
+      } else {
+        setQuantity(item.quantity)
+        setNotice(response.message)
+        clearLinePending(item.id)
+      }
+    })
+  }
+
+  /** `pause`: clique em + ou −, que espera os próximos antes de salvar. */
+  const change = (raw: unknown, pause = false) => {
     typed.current = null
     const result = clampQuantity(raw, rules)
 
@@ -102,26 +159,19 @@ export default function CartLine({
 
     setNotice(clampNotice(result, rules))
 
-    if (result.value === quantity || updating) {
+    if (updating || (result.value === quantity && timer.current === null)) {
       return
     }
 
-    const previous = quantity
     setQuantity(result.value)
+    cancelPause()
+    markLinePending(item.id)
 
-    startUpdate(async () => {
-      const response = await updateLineAction({
-        lineId: item.id,
-        quantity: result.value,
-      }).catch(failedAction)
-
-      if (response.ok) {
-        done()
-      } else {
-        setQuantity(previous)
-        setNotice(response.message)
-      }
-    })
+    if (pause) {
+      timer.current = setTimeout(() => save(result.value), QUANTITY_PAUSE_MS)
+    } else {
+      save(result.value)
+    }
   }
 
   // Quantidade que não cabe no mínimo ou no múltiplo (regra mudada depois, ou
@@ -129,8 +179,13 @@ export default function CartLine({
   // passa pelo `change` com a quantidade original, para sair com o aviso.
   const fitted = clampQuantity(quantity, { ...rules, max: null })
   const fromSelector = (next: number) => {
-    if (typed.current !== null || !fitted.adjusted || next !== fitted.value) {
-      change(typed.current ?? next)
+    if (typed.current !== null) {
+      change(typed.current)
+      return
+    }
+
+    if (!fitted.adjusted || next !== fitted.value) {
+      change(next, true)
       return
     }
 
@@ -153,6 +208,8 @@ export default function CartLine({
     if (removing) {
       return
     }
+
+    cancelPause()
 
     startRemove(async () => {
       const response = await removeLineAction(item.id).catch(failedAction)

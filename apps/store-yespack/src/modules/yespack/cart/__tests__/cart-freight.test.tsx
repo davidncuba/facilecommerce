@@ -1,5 +1,5 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const retrieveFreight = vi.fn()
 const setCartPostalCodeAction = vi.fn()
@@ -17,6 +17,9 @@ vi.mock("@modules/yespack/checkout/actions", () => ({
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }))
 
 const { default: CartFreight } = await import("../cart-freight")
+const { clearLinePending, markLinePending } = await import(
+  "@lib/yespack/cart-pending"
+)
 
 const OPTION = {
   shippingOptionId: "so_1",
@@ -52,6 +55,32 @@ describe("CartFreight", () => {
     }
     setCartPostalCodeAction.mockResolvedValue({ ok: true })
     retrieveFreight.mockResolvedValue({ status: "ok", options: [OPTION] })
+  })
+
+  afterEach(() => {
+    act(() => clearLinePending("line_1"))
+  })
+
+  it("enquanto a quantidade não foi salva, esconde as opções e mostra o spinner", async () => {
+    view({ initialCep: "01310100" })
+    await screen.findByText("Chega em até 12 dias úteis")
+
+    act(() => markLinePending("line_1"))
+
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Recalculando o frete…"
+    )
+    expect(screen.queryByText("Chega em até 12 dias úteis")).toBeNull()
+    expect(screen.queryByRole("radio")).toBeNull()
+  })
+
+  it("enquanto cota, mostra o spinner com Calculando o frete…", async () => {
+    retrieveFreight.mockReturnValue(new Promise(() => {}))
+    view({ initialCep: "01310100" })
+
+    const status = await screen.findByRole("status")
+    expect(status).toHaveTextContent("Calculando o frete…")
+    expect(status.querySelector("svg.animate-spin")).not.toBeNull()
   })
 
   it("sem CEP no carrinho, não chama o frete", () => {
