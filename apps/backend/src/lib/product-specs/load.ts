@@ -5,6 +5,7 @@ import {
 } from "@medusajs/framework/utils"
 import { PRODUCT_SPECS_MODULE } from "../../modules/product-specs"
 import ProductSpecsModuleService from "../../modules/product-specs/service"
+import { unitWeightGrams } from "../shipping/volumes"
 import { loadCurrentStoreProfile } from "../store-profile"
 import {
   attributeKindForOption,
@@ -73,11 +74,26 @@ export async function loadAdminProductSpecs(
     product: productSpec,
     variants: product.variants.map((variant: any) => {
       const spec = toSpecFields(variant.variant_spec)
+      const resolved = resolveVariantSpec(productSpec, spec)
+      // As medidas nativas da variante: folha aberta, espessura e peso.
+      const shipping = {
+        length: (variant.length ?? null) as number | null,
+        width: (variant.width ?? null) as number | null,
+        height: (variant.height ?? null) as number | null,
+        weight: (variant.weight ?? null) as number | null,
+      }
       return {
         variant_id: variant.id as string,
         title: variant.title as string,
         spec,
-        resolved: resolveVariantSpec(productSpec, spec),
+        resolved,
+        shipping,
+        computed_weight_g: unitWeightGrams({
+          weight_g: shipping.weight,
+          length_cm: shipping.length,
+          width_cm: shipping.width,
+          grammage_gsm: resolved.grammage_gsm,
+        }),
       }
     }),
   }

@@ -47,7 +47,12 @@ type Box = {
   height_um: number
 }
 
-export function unitWeightGrams(u: ShippingUnit): number | null {
+export function unitWeightGrams(
+  u: Pick<
+    ShippingUnit,
+    "weight_g" | "length_cm" | "width_cm" | "grammage_gsm"
+  >
+): number | null {
   const grams =
     u.weight_g && u.weight_g > 0
       ? u.weight_g

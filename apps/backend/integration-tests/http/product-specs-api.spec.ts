@@ -260,6 +260,46 @@ medusaIntegrationTestRunner({
         expect(g.resolved).toMatchObject({ grammage_gsm: 300, min_quantity: 10 })
       })
 
+      it("devolve os dados de envio e o peso calculado de cada variante", async () => {
+        const product = await createProduct()
+        const products = getContainer().resolve(Modules.PRODUCT)
+        await products.updateProductVariants(product.p, { weight: null })
+        const shipping = async () =>
+          (await readSpecs(product.id)).variants.map((v: any) => ({
+            shipping: v.shipping,
+            computed: v.computed_weight_g,
+          }))
+
+        // Sem peso e sem gramatura não há o que calcular; com peso, é o peso.
+        expect(await shipping()).toEqual([
+          {
+            shipping: { length: 10, width: 8, height: 3, weight: null },
+            computed: null,
+          },
+          {
+            shipping: { length: 10, width: 8, height: 3, weight: 51 },
+            computed: 51,
+          },
+        ])
+
+        const saved = await saveSpecs(product.id, {
+          product: { grammage_gsm: 300 },
+        })
+        expect(saved.data.variants.map((v: any) => v.computed_weight_g)).toEqual(
+          [2.4, 51]
+        )
+
+        // A gramatura própria da variante vale; peso zero conta como vazio.
+        await saveSpecs(product.id, {
+          variants: [{ variant_id: product.g, spec: { grammage_gsm: 500 } }],
+        })
+        await products.updateProductVariants(product.g, { weight: 0 })
+        expect((await shipping()).map((v: any) => v.computed)).toEqual([2.4, 4])
+
+        await products.updateProductVariants(product.p, { length: null })
+        expect((await shipping())[0].computed).toBeNull()
+      })
+
       it("campo ausente é mantido, null volta a herdar, sem duplicar registros", async () => {
         const product = await createProduct()
         await saveSpecs(product.id, {

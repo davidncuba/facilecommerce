@@ -8,6 +8,7 @@ import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 import {
   ProductSpecsResponse,
+  ShippingData,
   SpecForm,
   specsKey,
 } from "../components/spec-form"
@@ -110,6 +111,10 @@ const ProductSpecsWidget = ({ data }: DetailWidgetProps<AdminProduct>) => {
                     {open ? "Fechar" : "Editar"}
                   </Button>
                 </div>
+                <ShippingData
+                  shipping={variant.shipping}
+                  computedWeight={variant.computed_weight_g}
+                />
                 {open && (
                   <SpecForm
                     key={JSON.stringify(variant.spec)}

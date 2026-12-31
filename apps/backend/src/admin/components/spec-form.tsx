@@ -46,7 +46,17 @@ export type ProductSpecsResponse = {
     variant_id: string
     title: string
     spec: SpecRecord | null
+    shipping: VariantShipping
+    computed_weight_g: number | null
   }[]
+}
+
+/** As medidas nativas da variante que o frete usa. */
+export type VariantShipping = {
+  length: number | null
+  width: number | null
+  height: number | null
+  weight: number | null
 }
 
 export const specsKey = (productId: string) => ["product-specs", productId]
@@ -71,6 +81,48 @@ const NONE = "__none__"
 const defaults: Partial<Record<NumberField, number>> = {
   min_quantity: 1,
   step_quantity: 1,
+}
+
+const measure = (value: number | null) =>
+  value === null ? "não informado" : formatNumber(value)
+
+/** Só leitura: os campos são editados nos atributos da variante. */
+export const ShippingData = ({
+  shipping: { length, width, height, weight },
+  computedWeight,
+}: {
+  shipping: VariantShipping
+  computedWeight: number | null
+}) => {
+  const calculated =
+    computedWeight === null
+      ? "não informado (falta o tamanho da folha ou a gramatura)"
+      : `calculado: ${formatNumber(computedWeight)}`
+  const rows = [
+    [
+      "Folha aberta (cm)",
+      length === null && width === null
+        ? "não informado"
+        : `${measure(length)} × ${measure(width)}`,
+    ],
+    ["Espessura por unidade (cm)", measure(height)],
+    // Peso zero conta como vazio, como na cotação.
+    ["Peso por unidade (g)", weight ? formatNumber(weight) : calculated],
+  ]
+  return (
+    <dl className="grid grid-cols-1 gap-4 md:grid-cols-3">
+      {rows.map(([label, value]) => (
+        <div key={label} className="flex flex-col gap-y-1">
+          <Text asChild size="small" weight="plus">
+            <dt>{label}</dt>
+          </Text>
+          <Text asChild size="small" className="text-ui-fg-subtle">
+            <dd>{value}</dd>
+          </Text>
+        </div>
+      ))}
+    </dl>
+  )
 }
 
 type SpecFormProps = {
