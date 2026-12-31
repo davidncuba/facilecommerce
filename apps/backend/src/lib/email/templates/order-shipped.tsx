@@ -15,9 +15,13 @@ export type OrderShippedProps = {
 }
 
 export function OrderShipped({ view, logoUrl, shipment }: OrderShippedProps) {
-  const numbers = shipment.trackingNumbers.filter(Boolean)
-  // O admin aceita qualquer texto no link: só endereço da web vira link.
-  const urls = shipment.trackingUrls.filter((url) => /^https?:\/\//i.test(url))
+  // Um volume por etiqueta pode repetir o código e o link.
+  const numbers = [...new Set(shipment.trackingNumbers.filter(Boolean))]
+  // O admin aceita qualquer texto no link: só endereço da web vira link, o
+  // resto fica de fora.
+  const urls = [
+    ...new Set(shipment.trackingUrls.filter((url) => /^https?:\/\//i.test(url))),
+  ]
   return (
     <Layout logoUrl={logoUrl} title="O seu pedido foi enviado">
       <Text style={STYLES.muted}>Pedido nº {view.displayId}</Text>

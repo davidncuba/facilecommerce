@@ -134,6 +134,26 @@ describe("buildOrderEmailView", () => {
     expect(view.subtotal).toBe(410)
   })
 
+  it("cupom só no frete: o código vem de shipping_methods[].adjustments", () => {
+    const view = buildOrderEmailView(
+      order({
+        discount_total: 32.5,
+        total: 410,
+        shipping_methods: [
+          {
+            name: "PAC",
+            amount: 32.5,
+            data: { freight },
+            adjustments: [{ code: "FRETEOFF" }, { code: "FRETEOFF" }],
+          },
+        ],
+      })
+    )
+
+    expect(view.promoCodes).toEqual(["FRETEOFF"])
+    expect(view.discount).toBe(32.5)
+  })
+
   it("sem FreightRecord, freight e shipping.carrier ficam null sem lançar", () => {
     const view = buildOrderEmailView(
       order({

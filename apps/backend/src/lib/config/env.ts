@@ -254,9 +254,14 @@ function emailIssues(
     return []
   }
   const when = production ? "em produção" : "com EMAIL_FROM"
-  return EMAIL_KEYS.filter((key) => !data[key]).map(
+  const issues = EMAIL_KEYS.filter((key) => !data[key]).map(
     (key) => `${key}: é obrigatória ${when}`
   )
+  // O provider monta `Yespack <EMAIL_FROM>`: um nome aqui sairia em dobro.
+  if (data.EMAIL_FROM && !/^[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+$/.test(data.EMAIL_FROM)) {
+    issues.push("EMAIL_FROM: precisa ser só o endereço (pedidos@yespack.com.br)")
+  }
+  return issues
 }
 
 /** Fora de produção o S3 é opcional, mas não pela metade. */

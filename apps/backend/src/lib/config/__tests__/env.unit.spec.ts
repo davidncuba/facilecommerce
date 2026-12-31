@@ -217,6 +217,13 @@ it("em produção sem EMAIL_FROM, lista \"EMAIL_FROM: é obrigatória em produç
   }
 })
 
+it("EMAIL_FROM com nome ou <> é recusado: o provider monta o \"Yespack <...>\"", () => {
+  for (const value of ["Yespack <pedidos@yespack.com.br>", "<pedidos@yespack.com.br>", "pedidos"]) {
+    expect(() => validateEnv({ ...base, ...email, EMAIL_FROM: value }))
+      .toThrow("EMAIL_FROM: precisa ser só o endereço (pedidos@yespack.com.br)")
+  }
+})
+
 it("em produção, SES_ENDPOINT é recusado", () =>
   expect(() => validateEnv({ ...prod, SES_ENDPOINT: "http://127.0.0.1:9878" })).toThrow(/SES_ENDPOINT/))
 

@@ -173,6 +173,45 @@ describe("renderEmail", () => {
     }
   })
 
+  it("pedido enviado não repete código nem link", async () => {
+    const url = shipment.trackingUrls[0]
+    const { html, text } = await renderEmail("order_shipped", {
+      view,
+      logoUrl,
+      shipment: {
+        carrier: "Correios",
+        trackingNumbers: ["AA123456789BR", "AA123456789BR", "BB987654321BR"],
+        trackingUrls: [url, url],
+      },
+    })
+
+    expect(html.split(`href="${url}"`)).toHaveLength(2)
+    for (const body of [flat(html), flat(text)]) {
+      expect(body).toContain("Código de rastreio: AA123456789BR, BB987654321BR")
+      expect(body).not.toContain("AA123456789BR, AA123456789BR")
+      expect(body.match(/Acompanhe a entrega/g)).toHaveLength(1)
+    }
+  })
+
+  it("pedido enviado: só http(s) vira link; outro valor é descartado", async () => {
+    const { html, text } = await renderEmail("order_shipped", {
+      view,
+      logoUrl,
+      shipment: {
+        carrier: "Correios",
+        trackingNumbers: ["AA123456789BR"],
+        trackingUrls: ["javascript:alert(1)", "rastreio.exemplo.com.br/AA", "https://ok.exemplo.com.br/AA"],
+      },
+    })
+
+    expect(html).toContain('href="https://ok.exemplo.com.br/AA"')
+    expect(html).not.toContain("javascript:")
+    for (const body of [flat(html), flat(text)]) {
+      expect(body).not.toContain("rastreio.exemplo.com.br/AA")
+    }
+    expect(html.match(/Acompanhe a entrega/g)).toHaveLength(1)
+  })
+
   it("pedido cancelado tem a frase exata", async () => {
     const { html, text } = await renderEmail("order_canceled", {
       view,
