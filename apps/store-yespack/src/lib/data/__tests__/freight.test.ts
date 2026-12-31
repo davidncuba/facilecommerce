@@ -70,6 +70,27 @@ describe("retrieveFreight", () => {
     })
   })
 
+  it("ordena do mais barato para o mais caro; no empate, o mais rápido", async () => {
+    fetch.mockResolvedValue({
+      status: "ok",
+      options: [
+        raw({ shipping_option_id: "so_sedex", amount: 21.96, total_days: 5 }),
+        raw({ shipping_option_id: "so_lento", amount: 15.23, total_days: 9 }),
+        raw({ shipping_option_id: "so_gratis", amount: 0, free: true, total_days: 10 }),
+        raw({ shipping_option_id: "so_rapido", amount: 15.23, total_days: 6 }),
+      ],
+    })
+
+    const { options } = await retrieveFreight("cart_1")
+
+    expect(options.map((o) => o.shippingOptionId)).toEqual([
+      "so_gratis",
+      "so_rapido",
+      "so_lento",
+      "so_sedex",
+    ])
+  })
+
   it("opção sem preço numérico nunca aparece", async () => {
     fetch.mockResolvedValue({
       status: "ok",

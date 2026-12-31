@@ -92,6 +92,9 @@ export async function retrieveFreight(cartId: string): Promise<FreightView> {
         : []
     )
 
+    // Do mais barato para o mais caro; no empate, o que chega antes.
+    priced.sort((a, b) => a.amount - b.amount || a.totalDays - b.totalDays)
+
     return status === "ok" && priced.length === 0
       ? UNAVAILABLE
       : { status, options: priced }

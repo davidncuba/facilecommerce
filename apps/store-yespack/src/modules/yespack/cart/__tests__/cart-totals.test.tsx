@@ -1,5 +1,7 @@
-import { render, screen } from "@testing-library/react"
+import { act, render, screen } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
+
+import { clearLinePending, markLinePending } from "@lib/yespack/cart-pending"
 
 import CartTotals, { CHECKOUT_HREF } from "../cart-totals"
 
@@ -31,6 +33,25 @@ describe("CartTotals", () => {
       screen.getByRole("link", { name: "Finalizar compra" })
     ).toHaveAttribute("href", CHECKOUT_HREF)
     expect(screen.queryByText(BLOCKED)).not.toBeInTheDocument()
+  })
+
+  it("com quantidade por salvar, Finalizar compra espera", () => {
+    render(<CartTotals subtotal={100} discount={0} blocked={false} />)
+
+    act(() => markLinePending("line_1"))
+
+    const button = screen.getByRole("button", { name: "Finalizar compra" })
+    expect(button).toBeDisabled()
+    expect(button).toHaveAttribute("aria-busy", "true")
+    expect(
+      screen.queryByRole("link", { name: "Finalizar compra" })
+    ).not.toBeInTheDocument()
+
+    act(() => clearLinePending("line_1"))
+
+    expect(
+      screen.getByRole("link", { name: "Finalizar compra" })
+    ).toHaveAttribute("href", CHECKOUT_HREF)
   })
 
   it("com linha acima do estoque, Finalizar compra fica desligado e diz por quê", () => {
