@@ -9,8 +9,13 @@ const mercadopago = {
   STORE_PUBLIC_URL: "https://loja.com.br",
 }
 const s3 = { S3_FILE_BUCKET: "balde", S3_FILE_URL: "https://arquivos.loja.com.br", S3_REGION: "us-east-1" }
+const melhorenvio = {
+  MELHORENVIO_TOKEN: "token-me", MELHORENVIO_ENVIRONMENT: "sandbox",
+  MELHORENVIO_USER_AGENT: "Loja (contato@loja.example)",
+}
+const profilePath = `${__dirname}/../../../../../../stores/yespack/profile.json`
 const prod = {
-  ...base, ...mercadopago, ...s3, NODE_ENV: "production", REDIS_URL: "redis://r:6379/0",
+  ...base, ...mercadopago, ...s3, ...melhorenvio, STORE_PROFILE_PATH: profilePath, NODE_ENV: "production", REDIS_URL: "redis://r:6379/0",
   STORE_SERVER_SECRET: "s".repeat(32),
 }
 
@@ -145,4 +150,43 @@ it("arquivos no S3: ausentes sem o bucket, completos com os três", () => {
   for (const name of ["S3_FILE_URL", "S3_REGION"]) {
     expect(() => validateEnv({ ...base, ...s3, [name]: "" })).toThrow(new RegExp(name))
   }
+})
+
+/** Os do perfil da yespack. */
+const SERVICES = [
+  { id: 1, name: "PAC", carrier: "Correios" },
+  { id: 2, name: "SEDEX", carrier: "Correios" },
+  { id: 3, name: ".Package", carrier: "Jadlog" },
+  { id: 4, name: ".Com", carrier: "Jadlog" },
+]
+
+const withMelhorEnvio = { ...base, ...melhorenvio, STORE_PROFILE_PATH: profilePath }
+
+it("sem o token do Melhor Envio, o desenvolvimento segue sem o provider", () =>
+  expect(validateEnv(base).melhorenvio).toBeNull())
+
+it("com o token, monta a configuração do Melhor Envio com os serviços do perfil", () =>
+  expect(validateEnv(withMelhorEnvio).melhorenvio).toEqual({
+    token: "token-me", environment: "sandbox", userAgent: "Loja (contato@loja.example)", services: SERVICES,
+  }))
+
+it("token sem ambiente ou sem User-Agent é recusado", () => {
+  for (const name of ["MELHORENVIO_ENVIRONMENT", "MELHORENVIO_USER_AGENT"]) {
+    expect(() => validateEnv({ ...withMelhorEnvio, [name]: "" })).toThrow(EnvError)
+    expect(() => validateEnv({ ...withMelhorEnvio, [name]: "" })).toThrow(new RegExp(name))
+  }
+  expect(() => validateEnv({ ...withMelhorEnvio, MELHORENVIO_ENVIRONMENT: "homolog" })).toThrow(
+    "MELHORENVIO_ENVIRONMENT: deve ser sandbox ou production"
+  )
+})
+
+it("produção exige o Melhor Envio", () => {
+  for (const name of Object.keys(melhorenvio)) {
+    expect(() => validateEnv({ ...prod, [name]: undefined })).toThrow(new RegExp(name))
+  }
+})
+
+it("o build da imagem passa sem o Melhor Envio", () => {
+  const build = { ...prod, FACILE_BUILD: "1", MELHORENVIO_TOKEN: undefined, MELHORENVIO_ENVIRONMENT: undefined, MELHORENVIO_USER_AGENT: undefined }
+  expect(validateEnv(build).melhorenvio).toBeNull()
 })

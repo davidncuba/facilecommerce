@@ -55,28 +55,52 @@ describe("loadStoreProfile", () => {
     const p = write("extra.json", JSON.stringify({ ...require("../../../../../stores/yespack/profile.json"), extra: true }))
     expect(() => loadStoreProfile(p)).toThrow(/extra"/)
   })
-  it("aceita o perfil sem testShipping", () => {
-    const { testShipping: _, ...without } = require("../../../../../stores/yespack/profile.json")
-    expect(loadStoreProfile(write("no-ship.json", JSON.stringify(without))).testShipping).toBeUndefined()
-  })
-  it("lê a entrega de teste da yespack", () => {
+  it("lê os serviços do Melhor Envio, com lista vazia quando não informada", () => {
     const base = require("../../../../../stores/yespack/profile.json")
-    expect(loadStoreProfile(write("ship.json", JSON.stringify(base))).testShipping).toEqual({
-      name: "Entrega de teste [FICTÍCIO]",
-      amount: 25,
-      deliveryDays: 5,
+    const services = [{ id: 1, name: "PAC", carrier: "Correios" }]
+    const read = (melhorEnvio: unknown) =>
+      loadStoreProfile(write("me.json", JSON.stringify({ ...base, shipping: { melhorEnvio } }))).shipping?.melhorEnvio
+        ?.services
+    expect(read({ services })).toEqual(services)
+    expect(read({})).toEqual([])
+    expect(() => read({ services: [{ id: 0, name: "PAC", carrier: "Correios" }] })).toThrow(
+      "shipping.melhorEnvio.services.0.id"
+    )
+  })
+  it("lê o endereço de origem e os serviços da yespack", () => {
+    const profile = loadStoreProfile(join(__dirname, "../../../../../stores/yespack/profile.json"))
+    expect(profile.stockLocation.address).toEqual({
+      address_1: "Rua Mariana Jaqueta Santos, 165",
+      address_2: "Chácara dos Pinheiros",
+      city: "Botucatu",
+      province: "SP",
+      postal_code: "18609370",
+      country_code: "br",
     })
+    expect(profile.shipping?.melhorEnvio?.services).toEqual([
+      { id: 1, name: "PAC", carrier: "Correios" },
+      { id: 2, name: "SEDEX", carrier: "Correios" },
+      { id: 3, name: ".Package", carrier: "Jadlog" },
+      { id: 4, name: ".Com", carrier: "Jadlog" },
+    ])
   })
   it.each([
-    ["amount", 0],
-    ["amount", -1],
-    ["deliveryDays", 0],
-    ["deliveryDays", 1.5],
-  ])("rejeita testShipping.%s igual a %s", (field, value) => {
+    ["postal_code", "03001-000"],
+    ["postal_code", "0300100"],
+    ["province", "sp"],
+    ["country_code", "BR"],
+    ["address_1", ""],
+  ])("rejeita stockLocation.address.%s igual a %j", (field, value) => {
     const base = require("../../../../../stores/yespack/profile.json")
-    const testShipping = { name: "[FICTÍCIO] Entrega", amount: 25, deliveryDays: 5, [field]: value }
-    const p = write("bad-ship.json", JSON.stringify({ ...base, testShipping }))
-    expect(() => loadStoreProfile(p)).toThrow(`testShipping.${field}`)
+    const address = { ...base.stockLocation.address, [field]: value }
+    const p = write("bad-address.json", JSON.stringify({ ...base, stockLocation: { ...base.stockLocation, address } }))
+    expect(() => loadStoreProfile(p)).toThrow(`stockLocation.address.${field}`)
+  })
+  it("recusa a entrega de teste, que não existe mais", () => {
+    const base = require("../../../../../stores/yespack/profile.json")
+    const testShipping = { name: "[FICTÍCIO] Entrega", amount: 25, deliveryDays: 5 }
+    const p = write("old-ship.json", JSON.stringify({ ...base, testShipping }))
+    expect(() => loadStoreProfile(p)).toThrow(/testShipping"/)
   })
 })
 

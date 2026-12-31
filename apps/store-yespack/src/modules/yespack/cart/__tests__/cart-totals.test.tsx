@@ -13,6 +13,17 @@ describe("CartTotals", () => {
     expect(total?.textContent?.replace(/\s/g, " ")).toBe("R$ 90,00")
   })
 
+  it("com frete escolhido, mostra o valor e soma no total", () => {
+    render(
+      <CartTotals subtotal={100} discount={10} shipping={25} blocked={false} />
+    )
+
+    const amount = (label: string) =>
+      screen.getByText(label).nextElementSibling?.textContent?.replace(/\s/g, " ")
+    expect(amount("Frete")).toBe("R$ 25,00")
+    expect(amount("Total")).toBe("R$ 115,00")
+  })
+
   it("sem bloqueio, Finalizar compra leva ao checkout", () => {
     render(<CartTotals subtotal={100} discount={0} blocked={false} />)
 

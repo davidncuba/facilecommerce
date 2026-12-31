@@ -4,13 +4,10 @@ import { redirect } from "next/navigation"
 
 import { Button } from "@facilecommerce/ui/components/button"
 import { retrieveCart } from "@lib/data/cart"
-import { listCartShippingMethods } from "@lib/data/fulfillment"
+import { retrieveFreight, type FreightView } from "@lib/data/freight"
 import { loadLineRules } from "@lib/yespack/line-rules"
 import CheckoutForm from "@modules/yespack/checkout/checkout-form"
-import {
-  checkoutInitial,
-  shippingChoices,
-} from "@modules/yespack/checkout/checkout-state"
+import { checkoutInitial } from "@modules/yespack/checkout/checkout-state"
 import CheckoutSummary from "@modules/yespack/checkout/checkout-summary"
 import { checkoutReadiness } from "@modules/yespack/checkout/readiness"
 
@@ -42,9 +39,12 @@ export default async function Checkout() {
     redirect("/carrinho")
   }
 
-  const [{ specs, stock }, options] = await Promise.all([
+  const [{ specs, stock }, freight] = await Promise.all([
     loadLineRules(unique(items.map((item) => item.product_id)), "checkout"),
-    listCartShippingMethods(cart.id),
+    // Sem CEP não há o que cotar (e a rota tem limite de chamadas).
+    cart.shipping_address?.postal_code
+      ? retrieveFreight(cart.id)
+      : ({ status: "no_address", options: [] } satisfies FreightView),
   ])
 
   // A mesma regra do `/carrinho`: com linha fora dela, nada de finalizar.
@@ -64,14 +64,6 @@ export default async function Checkout() {
     )
   }
 
-  const choices = shippingChoices(options)
-  const productionDays = Math.max(
-    0,
-    ...items.map(
-      (item) => specs.get(item.variant_id ?? "")?.productionDays ?? 0
-    )
-  )
-
   return (
     <div className="content-container flex flex-col gap-6 py-6 lg:py-10">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -84,11 +76,8 @@ export default async function Checkout() {
         </Link>
       </div>
       <CheckoutForm
-        initial={checkoutInitial(cart, choices)}
-        shippingOptions={choices}
-        // `null` é falha ao carregar; `[]`, sem entrega para o endereço.
-        shippingLoadFailed={options === null}
-        productionDays={productionDays}
+        initial={checkoutInitial(cart, freight.options)}
+        freight={freight}
         summary={<CheckoutSummary cart={cart} />}
       />
     </div>

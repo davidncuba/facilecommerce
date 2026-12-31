@@ -27,6 +27,7 @@ import {
   customQuoteQuerySchema,
   customQuoteStatusSchema,
 } from '../modules/custom-quote/validation'
+import { freeShippingRuleSchema } from '../modules/free-shipping/validation'
 import { loadCurrentStoreProfile } from '../lib/store-profile'
 import { clientIp, hitRateLimit } from '../lib/rate-limit'
 import {
@@ -42,6 +43,7 @@ import type { IProductModuleService } from '@medusajs/framework/types'
 import { MERCADOPAGO_PROVIDER_ID } from '../modules/mercadopago-payment'
 import { RECEBIDO, stripReservedMetadata } from '../lib/mercadopago/flags'
 import { recordCollectionOrderRefs } from '../lib/mercadopago/order-refs'
+import { freezeFreightRecords } from '../workflows/freight/sync-freight-record'
 
 // Responde direto: o tratador de erros do Medusa troca a mensagem dos erros
 // CONFLICT (409) por um texto padrão.
@@ -77,6 +79,25 @@ async function limitCepLookups(
   }
   next()
 }
+
+// Cada cotação nova vira uma chamada ao Melhor Envio. Um balde por rota. A
+// leitura da loja conta também o que vem do cache, e uma compra normal a repete
+// a cada mudança do carrinho: o limite dela é maior que o do cálculo avulso.
+const FREIGHT_READ_LIMIT = { limit: 120, windowSeconds: 10 * 60 }
+const FREIGHT_CALC_LIMIT = { limit: 30, windowSeconds: 10 * 60 }
+
+const limitFreight =
+  (bucket: string, rule: typeof FREIGHT_READ_LIMIT) =>
+  async (req: MedusaRequest, res: MedusaResponse, next: MedusaNextFunction) => {
+    if (await hitRateLimit(`rl:${bucket}:${clientIp(req)}`, rule)) {
+      res.status(429).json({
+        message:
+          'Muitas consultas em pouco tempo. Tente de novo em alguns minutos.',
+      })
+      return
+    }
+    next()
+  }
 
 // A rota de sync reconcilia com a API do MP a cada chamada.
 const MERCADOPAGO_SYNC_RATE_LIMIT = { limit: 20, windowSeconds: 60 }
@@ -197,6 +218,29 @@ function recordMercadoPagoOrderRefs(
     return res
   }) as typeof res.json
   next()
+}
+
+/** A sessão fixa o valor a pagar: o registro do frete acompanha esse valor. */
+async function freezeFreight(
+  req: MedusaRequest,
+  _res: MedusaResponse,
+  next: MedusaNextFunction
+) {
+  try {
+    const {
+      data: [link],
+    } = await req.scope.resolve(ContainerRegistrationKeys.QUERY).graph({
+      entity: 'cart_payment_collection',
+      fields: ['cart_id'],
+      filters: { payment_collection_id: req.params.id },
+    })
+    if (link?.cart_id) {
+      await freezeFreightRecords(req.scope, link.cart_id)
+    }
+    next()
+  } catch (error) {
+    next(error)
+  }
 }
 
 /**
@@ -529,6 +573,11 @@ export default defineMiddlewares({
       ],
     },
     {
+      method: ['POST'],
+      matcher: '/admin/free-shipping',
+      middlewares: [validateAndTransformBody(freeShippingRuleSchema)],
+    },
+    {
       method: ['GET'],
       matcher: '/store/wholesale/variants',
       middlewares: [validateAndTransformQuery(storeVariantsQuerySchema, {})],
@@ -537,6 +586,16 @@ export default defineMiddlewares({
       method: ['GET'],
       matcher: '/store/cep/:cep',
       middlewares: [limitCepLookups],
+    },
+    {
+      method: ['GET'],
+      matcher: '/store/carts/:id/freight',
+      middlewares: [limitFreight('freight', FREIGHT_READ_LIMIT)],
+    },
+    {
+      method: ['POST'],
+      matcher: '/store/shipping-options/:id/calculate',
+      middlewares: [limitFreight('freight-calc', FREIGHT_CALC_LIMIT)],
     },
     {
       method: ['POST'],
@@ -553,6 +612,7 @@ export default defineMiddlewares({
       matcher: '/store/payment-collections/:id/payment-sessions',
       middlewares: [
         refuseReceivedCart,
+        freezeFreight,
         protectMercadoPagoSession,
         recordMercadoPagoOrderRefs,
       ],

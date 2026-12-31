@@ -2,7 +2,7 @@ import { render, screen, within } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const retrieveCart = vi.fn()
-const listCartShippingMethods = vi.fn()
+const retrieveFreight = vi.fn()
 const getVariantStock = vi.fn()
 const getProductSpecs = vi.fn()
 const redirect = vi.fn((to: string) => {
@@ -13,9 +13,8 @@ vi.mock("server-only", () => ({}))
 vi.mock("@lib/data/cart", () => ({
   retrieveCart: (...args: unknown[]) => retrieveCart(...args),
 }))
-vi.mock("@lib/data/fulfillment", () => ({
-  listCartShippingMethods: (...args: unknown[]) =>
-    listCartShippingMethods(...args),
+vi.mock("@lib/data/freight", () => ({
+  retrieveFreight: (...args: unknown[]) => retrieveFreight(...args),
 }))
 vi.mock("@lib/yespack/variant-stock", () => ({
   getVariantStock: (id: string) => getVariantStock(id),
@@ -23,7 +22,10 @@ vi.mock("@lib/yespack/variant-stock", () => ({
 vi.mock("@lib/yespack/specs", () => ({
   getProductSpecs: (id: string) => getProductSpecs(id),
 }))
-vi.mock("@modules/yespack/checkout/actions", () => ({}))
+vi.mock("@modules/yespack/checkout/actions", () => ({
+  // A seção de entrega consulta o CEP ao abrir, se ainda não há rua.
+  lookupCepAction: async () => ({ status: "unavailable" }),
+}))
 vi.mock("next/navigation", () => ({
   redirect: (to: string) => redirect(to),
   useRouter: () => ({ refresh: () => {} }),
@@ -85,10 +87,13 @@ const savedCart = {
 }
 
 const OPTION = {
-  id: "so_test",
-  name: "Entrega de teste [FICTÍCIO]",
+  shippingOptionId: "so_test",
+  name: "Correios PAC",
+  carrier: "Correios",
   amount: 25,
-  metadata: { delivery_days: 5 },
+  realAmount: 25,
+  free: false,
+  totalDays: 12,
 }
 
 const spec = (overrides: Record<string, unknown> = {}) => ({
@@ -103,7 +108,9 @@ const text = (element: Element) => element.textContent?.replace(/\s/g, " ") ?? "
 describe("página /checkout", () => {
   beforeEach(() => {
     retrieveCart.mockReset()
-    listCartShippingMethods.mockReset().mockResolvedValue([OPTION])
+    retrieveFreight
+      .mockReset()
+      .mockResolvedValue({ status: "ok", options: [OPTION] })
     getVariantStock.mockReset().mockResolvedValue(new Map([["v1", 500]]))
     getProductSpecs.mockReset().mockResolvedValue(new Map([["v1", spec()]]))
     redirect.mockClear()
@@ -157,10 +164,9 @@ describe("página /checkout", () => {
       "Avenida Paulista, 1000, Sala 2 – Bela Vista, São Paulo/SP · CEP 01310-100"
     )
     expect(text(region("Entrega"))).toContain("mesmo endereço da entrega")
-    expect(text(region("Frete"))).toContain(
-      "Entrega de teste [FICTÍCIO] — R$ 25,00"
-    )
-    expect(text(region("Frete"))).toContain("Prazo: 12 dias úteis")
+    expect(text(region("Frete"))).toContain("Correios PAC — R$ 25,00")
+    expect(text(region("Frete"))).toContain("Chega em até 12 dias úteis")
+    expect(retrieveFreight).toHaveBeenCalledWith("cart_1")
     expect(
       screen.getByRole("button", { name: "Pagar com Mercado Pago" })
     ).toBeEnabled()
@@ -201,24 +207,72 @@ describe("página /checkout", () => {
 
   it.each([
     [
-      "falha ao carregar as opções",
-      null,
-      "Não foi possível carregar as opções de frete. Recarregue a página.",
+      "unavailable",
+      "Não conseguimos calcular o frete agora. Tente de novo em alguns minutos.",
     ],
     [
-      "nenhuma opção para o endereço",
-      [],
+      "no_address",
       "Não há entrega para este endereço. Confira o CEP na seção Entrega.",
     ],
-  ])("frete com %s: mensagem própria", async (_case, options, message) => {
+  ])("frete %s: mensagem própria", async (status, message) => {
     retrieveCart.mockResolvedValue({ ...savedCart, shipping_methods: [] })
-    listCartShippingMethods.mockResolvedValue(options)
+    retrieveFreight.mockResolvedValue({ status, options: [] })
 
     render(await Checkout())
 
     expect(text(screen.getByRole("region", { name: "Frete" }))).toContain(
       message
     )
+    expect(
+      screen.getByRole("button", { name: "Pagar com Mercado Pago" })
+    ).toBeDisabled()
+  })
+
+  it("com o frete no carrinho, o resumo não diz 'a escolher'", async () => {
+    retrieveCart.mockResolvedValue(savedCart)
+
+    render(await Checkout())
+
+    expect(screen.queryByText("a escolher")).toBeNull()
+  })
+
+  it("cotação com outro preço: o frete salvo tem de ser confirmado de novo", async () => {
+    retrieveCart.mockResolvedValue(savedCart)
+    retrieveFreight.mockResolvedValue({
+      status: "ok",
+      options: [{ ...OPTION, amount: 31 }],
+    })
+
+    render(await Checkout())
+
+    expect(
+      screen.getByRole("button", { name: "Pagar com Mercado Pago" })
+    ).toBeDisabled()
+    expect(
+      within(screen.getByRole("region", { name: "Frete" })).getByRole("radio")
+    ).toBeChecked()
+  })
+
+  it("o CEP informado no carrinho chega preenchido no endereço", async () => {
+    retrieveCart.mockResolvedValue({
+      ...savedCart,
+      shipping_address: {
+        id: "caaddr_1",
+        first_name: "[FICTÍCIO]",
+        phone: "11987654321",
+        postal_code: "01310100",
+        province: "SP",
+        country_code: "br",
+      },
+      billing_address: null,
+      shipping_methods: [],
+    })
+
+    render(await Checkout())
+
+    const entrega = within(screen.getByRole("region", { name: "Entrega" }))
+    expect(entrega.getByLabelText("CEP")).toHaveValue("01310100")
+    expect(entrega.getByLabelText("UF")).toHaveValue("SP")
   })
 
   it("carrinho só com contato: abre o Comprador", async () => {

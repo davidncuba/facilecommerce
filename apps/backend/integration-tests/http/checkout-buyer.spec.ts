@@ -1,6 +1,7 @@
 import { medusaIntegrationTestRunner, TestEventUtils } from "@medusajs/test-utils"
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import { loadStoreProfile } from "../../src/lib/store-profile"
+import { simulateMelhorEnvio } from "../helpers/fake-melhorenvio"
 import { setupWholesaleFixture } from "../helpers/wholesale"
 
 jest.setTimeout(120_000)
@@ -43,7 +44,7 @@ medusaIntegrationTestRunner({
     let fixture: Awaited<ReturnType<typeof setupWholesaleFixture>>
     let shippingOptionId: string
 
-    /** Entrega de teste criada pelo seed, ligada ao produto do teste. */
+    /** Opção do Melhor Envio criada pelo seed, ligada ao produto do teste. */
     const useSeededShippingOption = async () => {
       const container = getContainer()
       const {
@@ -51,7 +52,7 @@ medusaIntegrationTestRunner({
       } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
         entity: "shipping_option",
         fields: ["id", "shipping_profile_id"],
-        filters: { name: profile.testShipping!.name },
+        filters: { name: "Correios PAC" },
       })
       await container.resolve(ContainerRegistrationKeys.LINK).create({
         [Modules.PRODUCT]: { product_id: fixture.productId },
@@ -60,7 +61,10 @@ medusaIntegrationTestRunner({
       return option.id
     }
 
+    afterEach(() => jest.restoreAllMocks())
+
     beforeEach(async () => {
+      simulateMelhorEnvio()
       fixture = await setupWholesaleFixture(getContainer(), profile)
       shippingOptionId = await useSeededShippingOption()
     })

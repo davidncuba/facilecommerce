@@ -28,7 +28,7 @@ Fases: 1 base, 2 catálogo e UX, 3 checkout e logística, 4 FacilWork, 5 infra e
 | Redis local na porta **6380** | A 6379 costuma estar ocupada. |
 | Testes usam módulos em memória e não usam `.env.test` | `integration-tests/test-env.js` (jest `setupFiles`) define os padrões e força `REDIS_URL=" "`, para não dividir o Redis com o `pnpm dev`. |
 | Moeda do índice de busca vem do perfil | Trocar a moeda muda o schema do índice: rodar `medusa db:migrate`. |
-| Sem frete real no seed | Entram na Fase 3, com o Melhor Envio. Desde a 3a o seed cria uma opção fictícia de teste. |
+| Sem frete real no seed | Entrou na [Fase 3c](#frete-pelo-melhor-envio-fase-3-parte-3), com o Melhor Envio. |
 
 ## Dados de produto e atacado (Fase 2, parte 1)
 
@@ -108,7 +108,7 @@ Spec: [`superpowers/specs/2026-12-29-fase-3a-checkout-design.md`](superpowers/sp
 | Comprador e telefone conferidos no hook `completeCartWorkflow.hooks.validate` (`workflows/hooks/validate-cart-quantity.ts`, `lib/checkout/`) | Vale também para quem chama a API direto. O endereço só é conferido pela loja. |
 | Validadores de CPF/CNPJ repetidos na loja e no backend, com os mesmos vetores de teste | A loja não importa do backend. CNPJ alfanumérico aceito. |
 | CEP por `GET /store/cep/:cep`, rota de plataforma (`lib/cep/lookup.ts`): ViaCEP, depois BrasilAPI | Sem CORS no navegador; 3 s por serviço, cache de 24 h na memória, 30 consultas por IP a cada 10 minutos (a loja repassa `x-forwarded-for`). |
-| Entrega de teste criada pelo seed a partir de `testShipping` do perfil; prazo em `shipping_option.metadata.delivery_days` | A Store API só devolve o prazo com `fields=+metadata`. Sai antes de produção. |
+| Entrega provisória de preço fixo até a 3c | Substituída pelo [frete do Melhor Envio](#frete-pelo-melhor-envio-fase-3-parte-3); o seed apaga a opção antiga. |
 | Telas de checkout, pedido e conta do starter removidas, com `@medusajs/ui` e `@medusajs/ui-preset` na loja | A loja usa só `@facilecommerce/ui`. |
 
 ## Pagamento pelo Mercado Pago (Fase 3, parte 2)
@@ -132,6 +132,27 @@ Spec: [`superpowers/specs/2026-12-29-fase-3b-mercadopago-design.md`](superpowers
 | Sem estoque, `allow_backorder` é ligado só durante a conclusão | A vitrine continua parando de vender sem estoque; o job desliga o que ficar ligado. |
 | Reembolso no painel do MP e contestação viram marca | Um refund no Medusa chamaria o MP de novo. |
 | `pp_system_default` sai da região só em produção | Em desenvolvimento e teste ele fica ligado; a loja oferece apenas o Mercado Pago. |
+
+## Frete pelo Melhor Envio (Fase 3, parte 3)
+
+Spec: [`superpowers/specs/2026-12-30-fase-3c-melhor-envio-design.md`](superpowers/specs/2026-12-30-fase-3c-melhor-envio-design.md). Contrato do pedido: [`contratos/frete.md`](contratos/frete.md). Caminhos relativos a `apps/backend/src`.
+
+| Onde | O quê |
+|---|---|
+| `modules/melhorenvio-fulfillment` | provider de preço calculado, uma opção de entrega por serviço do perfil; só registrado com o token configurado |
+| `lib/melhorenvio` | cliente do cálculo (tempo-limite de 8 s) e cache de 10 minutos, em memória |
+| `lib/shipping` | volumes (até 30 kg), frete grátis e o contexto de cotação do carrinho |
+| `workflows/hooks/freight-context.ts` | leva esse contexto ao provider |
+| `workflows/freight/sync-freight-record.ts` | registro no método de entrega, na sessão de pagamento e na conclusão |
+| `modules/free-shipping` | a regra única de frete grátis (admin: **Frete grátis**) |
+| `api/store/carts/[id]/freight` | opções do carrinho com preço e prazo, para a loja (120 consultas por IP a cada 10 minutos; o cálculo de uma opção, em `POST /store/shipping-options/:id/calculate`, 30) |
+
+| Decisão | Efeito |
+|---|---|
+| A loja só cota e registra | A etiqueta e a NF-e são do FacilWork (Fase 4). |
+| Sem cotação não há opção | Nenhum preço inventado; o checkout bloqueia com nova tentativa. |
+| Preço calculado no backend | O navegador não escolhe valor nem escreve o registro do frete. |
+| O valor pago é honrado | Mudança de frete depois do pagamento marca o pedido, nunca o recusa. |
 
 ## Marcas (`packages/ui`)
 

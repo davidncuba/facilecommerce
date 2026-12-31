@@ -9,6 +9,7 @@ import {
 import { redirect } from "next/navigation"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
+import type { FreightView } from "@lib/data/freight"
 import type { CheckoutInitial } from "../checkout-state"
 
 const saveContactAction = vi.fn()
@@ -91,21 +92,33 @@ const complete: CheckoutInitial = {
 }
 
 const OPTION = {
-  id: "so_test",
-  name: "Entrega de teste [FICTÍCIO]",
+  shippingOptionId: "so_test",
+  name: "Correios PAC",
+  carrier: "Correios",
   amount: 25,
-  deliveryDays: 5,
+  realAmount: 25,
+  free: false,
+  totalDays: 12,
 }
+
+const OTHER = {
+  ...OPTION,
+  shippingOptionId: "so_sedex",
+  name: "Correios SEDEX",
+  amount: 40,
+  totalDays: 1,
+}
+
+const FREIGHT: FreightView = { status: "ok", options: [OPTION] }
 
 const renderForm = (
   initial: CheckoutInitial,
-  { productionDays = 7 }: { productionDays?: number } = {}
+  freight: FreightView = FREIGHT
 ) =>
   render(
     <CheckoutForm
       initial={initial}
-      shippingOptions={[OPTION]}
-      productionDays={productionDays}
+      freight={freight}
       summary={<p>resumo</p>}
     />
   )
@@ -226,8 +239,7 @@ describe("CheckoutForm", () => {
             shippingOptionId: null,
             saved: { ...complete.saved, shipping: false },
           }}
-          shippingOptions={[OPTION]}
-          productionDays={7}
+          freight={FREIGHT}
           summary={<p>resumo</p>}
         />
       )
@@ -265,6 +277,42 @@ describe("CheckoutForm", () => {
         ibge_code: "3550308",
         ...cep,
       },
+    })
+
+    /** O endereço que o CEP digitado no carrinho deixa: só CEP e UF. */
+    const fromCart = { ...emptyAddress, postal_code: "01310100", province: "SP" }
+
+    it("CEP que veio do carrinho, sem rua, é consultado ao abrir", async () => {
+      lookupCepAction.mockResolvedValue(found())
+      renderForm({ ...atAddress, shipping: fromCart })
+
+      await waitFor(() =>
+        expect(screen.getByLabelText("Rua")).toHaveValue("Avenida Paulista")
+      )
+      expect(screen.getByLabelText("Bairro")).toHaveValue("Bela Vista")
+      expect(screen.getByLabelText("Cidade")).toHaveValue("São Paulo")
+      expect(lookupCepAction).toHaveBeenCalledWith("01310100")
+      expect(lookupCepAction).toHaveBeenCalledTimes(1)
+    })
+
+    it("consulta ao abrir não sobrescreve o que o cliente já preencheu", async () => {
+      lookupCepAction.mockResolvedValue(found())
+      renderForm({
+        ...atAddress,
+        shipping: { ...fromCart, neighborhood: "Meu bairro", city: "Outra" },
+      })
+
+      await waitFor(() =>
+        expect(screen.getByLabelText("Rua")).toHaveValue("Avenida Paulista")
+      )
+      expect(screen.getByLabelText("Bairro")).toHaveValue("Meu bairro")
+      expect(screen.getByLabelText("Cidade")).toHaveValue("Outra")
+    })
+
+    it("com a rua já preenchida, abrir não consulta", () => {
+      renderForm({ ...atAddress, shipping: filledAddress })
+
+      expect(lookupCepAction).not.toHaveBeenCalled()
     })
 
     it("com 8 dígitos consulta e preenche rua, bairro, cidade e UF", async () => {
@@ -424,18 +472,87 @@ describe("CheckoutForm", () => {
       saved: { contact: true, buyer: true, address: true, shipping: false },
     }
 
-    it("mostra a opção, o preço e o prazo produção + entrega em dias úteis", () => {
-      renderForm(atShipping, { productionDays: 7 })
+    const frete = () => within(section("Frete"))
+    const next = () => frete().getByRole("button", { name: "Continuar" })
+
+    it("mostra preço e prazo de cada opção, sem escolher entre várias", () => {
+      renderForm(atShipping, { status: "ok", options: [OPTION, OTHER] })
 
       const shipping = text(section("Frete"))
-      expect(shipping).toContain("Entrega de teste [FICTÍCIO] — R$ 25,00")
-      expect(shipping).toContain("Prazo: 12 dias úteis (produção 7 + entrega 5)")
+      expect(shipping).toContain("Correios PAC — R$ 25,00")
+      expect(shipping).toContain("Chega em até 12 dias úteis")
+      expect(shipping).toContain("Correios SEDEX — R$ 40,00")
+      expect(shipping).toContain("Chega em até 1 dia útil")
+      for (const radio of frete().getAllByRole("radio")) {
+        expect(radio).not.toBeChecked()
+      }
     })
 
-    it("sem prazo de produção nas linhas, conta 0", () => {
-      renderForm(atShipping, { productionDays: 0 })
+    it("uma única opção vem pré-selecionada, também quando chega depois", () => {
+      const { rerender } = renderForm(atShipping, {
+        status: "no_address",
+        options: [],
+      })
 
-      expect(text(section("Frete"))).toContain("Prazo: 5 dias úteis")
+      rerender(
+        <CheckoutForm
+          initial={atShipping}
+          freight={FREIGHT}
+          summary={<p>resumo</p>}
+        />
+      )
+
+      expect(frete().getByRole("radio")).toBeChecked()
+    })
+
+    it("opção grátis mostra Frete grátis e R$ 0,00", () => {
+      renderForm(atShipping, {
+        status: "ok",
+        options: [{ ...OPTION, amount: 0, free: true }],
+      })
+
+      expect(text(section("Frete"))).toContain("Frete grátis")
+      expect(text(section("Frete"))).toContain("R$ 0,00")
+    })
+
+    it("fora do ar: texto, Tentar de novo recarrega e não dá para continuar", () => {
+      renderForm(atShipping, { status: "unavailable", options: [] })
+
+      expect(text(section("Frete"))).toContain(
+        "Não conseguimos calcular o frete agora. Tente de novo em alguns minutos."
+      )
+      expect(next()).toBeDisabled()
+      fireEvent.click(frete().getByRole("button", { name: "Tentar de novo" }))
+      expect(refresh).toHaveBeenCalled()
+    })
+
+    it("limite de consultas: mensagem própria e Tentar de novo", () => {
+      renderForm(atShipping, { status: "rate_limited", options: [] })
+
+      expect(text(section("Frete"))).toContain("Muitas consultas de frete. Aguarde alguns minutos e tente de novo.")
+      expect(text(section("Frete"))).not.toContain("Não conseguimos calcular")
+      expect(next()).toBeDisabled()
+      fireEvent.click(frete().getByRole("button", { name: "Tentar de novo" }))
+      expect(refresh).toHaveBeenCalled()
+    })
+
+    it.each([
+      [
+        "no_service",
+        "Não encontramos opção de entrega para este pedido. Fale conosco para combinar o frete.",
+      ],
+      [
+        "missing_data",
+        "Não conseguimos calcular o frete de um dos produtos. Fale conosco para combinar o frete.",
+      ],
+    ] as const)("%s: texto exato, sem Tentar de novo", (status, message) => {
+      renderForm(atShipping, { status, options: [] })
+
+      expect(text(section("Frete"))).toContain(message)
+      expect(next()).toBeDisabled()
+      expect(
+        frete().queryByRole("button", { name: "Tentar de novo" })
+      ).toBeNull()
     })
 
     it("salva a opção escolhida e libera o pagamento", async () => {

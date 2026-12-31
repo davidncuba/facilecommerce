@@ -18,6 +18,8 @@ GET /admin/orders/{id}?fields=id,display_id,email,total,+metadata,*shipping_addr
 | `billing_address` | endereço da nota; por padrão, o mesmo conteúdo da entrega |
 | `metadata.payment_flags` | marcas do pagamento pelo Mercado Pago, quando há ([Pagamento](#pagamento)) |
 
+O frete escolhido (serviço, volumes, valores) está em [`frete.md`](frete.md).
+
 ## `metadata.buyer`
 
 O checkout grava o objeto em `cart.metadata.buyer`, e o Medusa copia o metadata do carrinho para o pedido. Pedidos que não vêm da conclusão do carrinho (rascunho criado no admin, pedidos anteriores à 3a) não têm `metadata.buyer`.
@@ -103,7 +105,7 @@ Empresa não contribuinte:
 | `metadata.neighborhood` | bairro |
 | `metadata.ibge_code` | código IBGE da cidade, 7 dígitos. **Pode faltar** |
 
-**`ibge_code` ausente.** Ele só vem quando a cidade foi preenchida pela consulta de CEP. Falta quando o cliente digitou o endereço à mão (consulta fora do ar, CEP não encontrado), quando a consulta passou pelo serviço reserva (BrasilAPI) e ele não devolveu o código, ou quando o cliente trocou a cidade ou a UF depois da consulta. O FacilWork resolve o código a partir de cidade e UF (ou do CEP) na Fase 4, antes de emitir a nota.
+**`ibge_code` ausente.** Ele só vem quando a cidade foi preenchida pela consulta de CEP. Falta quando o cliente digitou o endereço à mão (consulta fora do ar, CEP não encontrado), quando a consulta passou pelo serviço reserva (BrasilAPI) e ele não devolveu o código, quando o cliente trocou a cidade ou a UF depois da consulta, ou quando o CEP veio preenchido do carrinho e não foi editado no checkout. O FacilWork resolve o código a partir de cidade e UF (ou do CEP) na Fase 4, antes de emitir a nota.
 
 ## O que o backend não garante
 

@@ -1,3 +1,4 @@
+import type { FreightOption } from "@lib/data/freight"
 import type { HttpTypes } from "@medusajs/types"
 
 import {
@@ -20,15 +21,6 @@ export type SectionKey = (typeof SECTION_ORDER)[number]
 
 export type SavedSections = Record<SectionKey, boolean>
 
-/** Uma opção de frete como a seção Frete mostra. */
-export type ShippingChoice = {
-  id: string
-  name: string
-  amount: number
-  /** Prazo de entrega da opção, em dias úteis (`metadata.delivery_days`). */
-  deliveryDays: number
-}
-
 /** O que o carrinho salvo já tem, para as seções reabrirem preenchidas. */
 export type CheckoutInitial = {
   email: string
@@ -48,33 +40,14 @@ const isFilled = (address: HttpTypes.StoreCartAddress | null | undefined) =>
 const sameAddress = (a: AddressFormValues, b: AddressFormValues) =>
   JSON.stringify(a) === JSON.stringify(b)
 
-/** Opções de frete do Medusa no formato da seção Frete. */
-export function shippingChoices(
-  options: HttpTypes.StoreCartShippingOption[] | null | undefined
-): ShippingChoice[] {
-  return (options ?? []).map((option) => {
-    const days = Number(
-      (option as { metadata?: Record<string, unknown> | null }).metadata
-        ?.delivery_days
-    )
-
-    return {
-      id: option.id,
-      name: option.name,
-      amount: option.amount ?? 0,
-      deliveryDays: Number.isFinite(days) && days > 0 ? days : 0,
-    }
-  })
-}
-
 /**
  * Estado inicial das seções a partir do carrinho salvo. Uma seção conta como
  * salva quando o carrinho já tem dados válidos dela; o frete, quando a opção
- * escolhida ainda é uma das oferecidas.
+ * escolhida ainda é cotada pelo mesmo valor que o carrinho cobra.
  */
 export function checkoutInitial(
   cart: HttpTypes.StoreCart,
-  choices: ShippingChoice[]
+  options: FreightOption[]
 ): CheckoutInitial {
   const email = cart.email ?? ""
   const phone = cart.shipping_address?.phone ?? ""
@@ -85,12 +58,11 @@ export function checkoutInitial(
     ? fromMedusaAddress(cart.billing_address)
     : fromMedusaAddress(null)
   const sameForBilling = !hasBilling || sameAddress(shipping, billing)
-  const optionId =
-    cart.shipping_methods?.[cart.shipping_methods.length - 1]
-      ?.shipping_option_id ?? null
-  const shippingOptionId = choices.some((choice) => choice.id === optionId)
-    ? optionId
-    : null
+  const method = cart.shipping_methods?.[cart.shipping_methods.length - 1]
+  const option = options.find(
+    (item) => item.shippingOptionId === method?.shipping_option_id
+  )
+  const shippingOptionId = option?.shippingOptionId ?? null
 
   const addressSaved =
     isFilled(cart.shipping_address) &&
@@ -109,7 +81,7 @@ export function checkoutInitial(
       contact: !emailError(email) && !phoneError(phone),
       buyer: toBuyer(buyer).ok,
       address: addressSaved,
-      shipping: shippingOptionId !== null,
+      shipping: option !== undefined && option.amount === method?.amount,
     },
   }
 }
@@ -117,16 +89,4 @@ export function checkoutInitial(
 /** A primeira seção ainda não salva, ou `null` com todas salvas. */
 export function firstUnsaved(saved: SavedSections): SectionKey | null {
   return SECTION_ORDER.find((key) => !saved[key]) ?? null
-}
-
-/**
- * Prazo "produção + entrega", em dias úteis: o maior prazo de produção entre
- * as linhas (0 sem ficha) mais o prazo de entrega da opção.
- */
-export function leadTime(productionDays: number, deliveryDays: number) {
-  const total = productionDays + deliveryDays
-  return {
-    total,
-    label: `${total} ${total === 1 ? "dia útil" : "dias úteis"}`,
-  }
 }

@@ -10,6 +10,7 @@ const customModules: ModuleConfig[] = [
   { resolve: "./src/modules/wholesale" },
   { resolve: "./src/modules/custom-quote" },
   { resolve: "./src/modules/payment-incidents" },
+  { resolve: "./src/modules/free-shipping" },
 ]
 
 /**
@@ -47,6 +48,32 @@ const paymentModules = ({ mercadopago }: AppEnv): ModuleConfig[] => {
             resolve: "./src/modules/mercadopago-payment",
             id: "mercadopago",
             options: { accessToken, webhookSecret, apiUrl, storeUrl },
+          },
+        ],
+      },
+    },
+  ]
+}
+
+/**
+ * Sem o Melhor Envio, fica o fulfillment padrão do `defineConfig`. Declarado, o
+ * módulo substitui o padrão: o provider `manual` precisa vir junto.
+ */
+const fulfillmentModules = ({ melhorenvio }: AppEnv): ModuleConfig[] => {
+  if (!melhorenvio) {
+    return []
+  }
+  const { token, environment, userAgent, services } = melhorenvio
+  return [
+    {
+      resolve: "@medusajs/medusa/fulfillment",
+      options: {
+        providers: [
+          { resolve: "@medusajs/medusa/fulfillment-manual", id: "manual" },
+          {
+            resolve: "./src/modules/melhorenvio-fulfillment",
+            id: "melhorenvio",
+            options: { token, environment, userAgent, services },
           },
         ],
       },
@@ -97,6 +124,7 @@ export function buildModules(env: AppEnv): ModuleConfig[] {
     ...customModules,
     searchModule(env),
     ...paymentModules(env),
+    ...fulfillmentModules(env),
     ...fileModules(env),
   ]
   if (!redisUrl) {

@@ -9,6 +9,10 @@ import {
 import { buyerError, phoneError } from "../../lib/checkout/buyer"
 import { loadResolvedVariantSpecs } from "../../lib/product-specs/load"
 import { validateQuantity } from "../../lib/product-specs/validate-quantity"
+import {
+  copyFreightRecordsToOrder,
+  syncFreightRecords,
+} from "../freight/sync-freight-record"
 
 // Cada hook de workflow aceita um único handler: validações futuras destes
 // workflows entram neste arquivo.
@@ -98,7 +102,8 @@ createCartWorkflow.hooks.validate(async ({ cart }, { container }) => {
 
 // Na conclusão: linhas podem ter sido removidas, ou a especificação mudou
 // depois que o carrinho foi montado. O comprador e o telefone de entrega também
-// são conferidos aqui; o core copia `cart.metadata` para o pedido.
+// são conferidos aqui; o core copia `cart.metadata` para o pedido. Por último, o
+// frete: pode precisar cotar de novo.
 completeCartWorkflow.hooks.validate(async ({ cart }, { container }) => {
   // Repetir a conclusão devolve o pedido já criado.
   if (cart.completed_at) {
@@ -111,4 +116,21 @@ completeCartWorkflow.hooks.validate(async ({ cart }, { container }) => {
   if (message) {
     throw new MedusaError(MedusaError.Types.INVALID_DATA, message)
   }
+  await syncFreightRecords(container, cart.id)
+})
+
+// O hook existe no core, mas fica fora dos tipos: só `validate` está na resposta
+// do workflow.
+const { beforePaymentAuthorization } =
+  completeCartWorkflow.hooks as unknown as {
+    beforePaymentAuthorization: (
+      invoke: (
+        data: { input: { id: string } },
+        context: { container: MedusaContainer }
+      ) => Promise<void>
+    ) => void
+  }
+
+beforePaymentAuthorization(async ({ input }, { container }) => {
+  await copyFreightRecordsToOrder(container, input.id)
 })

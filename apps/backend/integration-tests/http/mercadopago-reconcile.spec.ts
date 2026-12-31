@@ -6,6 +6,7 @@ import { MERCADOPAGO_PROVIDER_ID } from "../../src/modules/mercadopago-payment"
 import { runReconcileMercadoPago as reconcileMercadoPagoJob } from "../../src/jobs/reconcile-mercadopago"
 import { loadStoreProfile } from "../../src/lib/store-profile"
 import { FakeMercadoPago, signedWebhookHeaders } from "../helpers/fake-mercadopago"
+import { simulateMelhorEnvio } from "../helpers/fake-melhorenvio"
 import { setupWholesaleFixture } from "../helpers/wholesale"
 
 jest.setTimeout(120_000)
@@ -40,6 +41,7 @@ medusaIntegrationTestRunner({
 
     beforeEach(async () => {
       fake.reset()
+      simulateMelhorEnvio()
       fixture = await setupWholesaleFixture(getContainer(), profile)
       const container = getContainer()
       const {
@@ -47,7 +49,7 @@ medusaIntegrationTestRunner({
       } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
         entity: "shipping_option",
         fields: ["id", "shipping_profile_id"],
-        filters: { name: profile.testShipping!.name },
+        filters: { name: "Correios PAC" },
       })
       await container.resolve(ContainerRegistrationKeys.LINK).create({
         [Modules.PRODUCT]: { product_id: fixture.productId },

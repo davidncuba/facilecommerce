@@ -2,8 +2,9 @@
 
 import { Alert, AlertDescription } from "@facilecommerce/ui/components/alert"
 import { Button } from "@facilecommerce/ui/components/button"
+import type { FreightView } from "@lib/data/freight"
 import { unstable_rethrow, useRouter } from "next/navigation"
-import { useEffect, useRef, useState } from "react"
+import { startTransition, useEffect, useRef, useState } from "react"
 
 import { payWithMercadoPagoAction, type CheckoutActionResult } from "./actions"
 import AddressSection from "./address-section"
@@ -13,7 +14,6 @@ import {
   type CheckoutInitial,
   type SavedSections,
   type SectionKey,
-  type ShippingChoice,
 } from "./checkout-state"
 import ContactSection from "./contact-section"
 import { PAGAR } from "./payment-copy"
@@ -42,16 +42,12 @@ const failedToPay = (error: unknown): CheckoutActionResult | undefined => {
  */
 export default function CheckoutForm({
   initial,
-  shippingOptions,
-  shippingLoadFailed = false,
-  productionDays,
+  freight,
   summary,
 }: {
   initial: CheckoutInitial
-  shippingOptions: ShippingChoice[]
-  /** As opções de frete não carregaram. */
-  shippingLoadFailed?: boolean
-  productionDays: number
+  /** A cotação do carrinho, com as opções de entrega. */
+  freight: FreightView
   /** Resumo com os valores do carrinho do servidor. */
   summary: React.ReactNode
 }) {
@@ -66,11 +62,12 @@ export default function CheckoutForm({
   const submitting = useRef(false)
   const errorRef = useRef<HTMLDivElement>(null)
 
-  // O frete escolhido pode sair do carrinho (endereço novo): a seção volta a
-  // pedir a escolha quando a página recarrega os dados do servidor.
-  const [syncedOption, setSyncedOption] = useState(initial.shippingOptionId)
-  if (initial.shippingOptionId !== syncedOption) {
-    setSyncedOption(initial.shippingOptionId)
+  // O frete escolhido pode sair do carrinho (endereço novo) ou mudar de preço:
+  // a seção volta a pedir a escolha quando a página recarrega os dados.
+  const freightKey = `${initial.shippingOptionId}:${initial.saved.shipping}`
+  const [syncedFreight, setSyncedFreight] = useState(freightKey)
+  if (freightKey !== syncedFreight) {
+    setSyncedFreight(freightKey)
     setSaved((current) => ({
       ...current,
       shipping: initial.saved.shipping,
@@ -112,11 +109,15 @@ export default function CheckoutForm({
   }
 
   const savedSection = (key: SectionKey) => () => {
-    setSaved((previous) => ({ ...previous, [key]: true }))
-    setEditing(null)
-    setOrderError(null)
     // Frete e endereço mudam o resumo e as opções: o servidor manda de novo.
-    router.refresh()
+    // Na mesma transição, a seção só fecha com o resumo novo já na tela (sem o
+    // "a escolher" piscando ao lado do frete salvo).
+    startTransition(() => {
+      setSaved((previous) => ({ ...previous, [key]: true }))
+      setEditing(null)
+      setOrderError(null)
+      router.refresh()
+    })
   }
 
   const edit = (key: SectionKey) => () => setEditing(key)
@@ -178,9 +179,7 @@ export default function CheckoutForm({
           />
           <ShippingSection
             {...common("shipping")}
-            options={shippingOptions}
-            loadFailed={shippingLoadFailed}
-            productionDays={productionDays}
+            freight={freight}
             initialOptionId={initial.shippingOptionId}
           />
           <PaymentSection state={ready ? "editing" : "locked"} />

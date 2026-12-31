@@ -35,6 +35,12 @@ process.env.STORE_PUBLIC_URL = "http://localhost:8100"
 // runReconcileMercadoPago direto.
 process.env.MERCADOPAGO_RECONCILE_JOB = "off"
 
+// Melhor Envio de mentira: os testes de integração simulam o `fetch`. Atribuição
+// direta pelo mesmo motivo do Mercado Pago.
+process.env.MELHORENVIO_TOKEN = "test-only-melhorenvio-token"
+process.env.MELHORENVIO_ENVIRONMENT = "sandbox"
+process.env.MELHORENVIO_USER_AGENT = "facilecommerce-testes (dev@example.com)"
+
 // Testes nunca usam o Redis local (compartilhado com o `pnpm dev`). O
 // jest.config.js e o medusa-config chamam loadEnv, que sempre carrega o .env
 // (com REDIS_URL). Uma string vazia não basta: o dotenv-expand trata "" como

@@ -207,6 +207,9 @@ jobs:
             -e STORE_PUBLIC_URL=https://homolog.example \
             -e MERCADOPAGO_ACCESS_TOKEN=ci-smoke-mp-access-token \
             -e MERCADOPAGO_WEBHOOK_SECRET=ci-smoke-mp-webhook-secret \
+            -e MELHORENVIO_TOKEN=ci-smoke-melhorenvio-token \
+            -e MELHORENVIO_ENVIRONMENT=sandbox \
+            -e MELHORENVIO_USER_AGENT=facilecommerce-ci \
             -e S3_FILE_BUCKET=ci-smoke-bucket \
             -e S3_FILE_URL=https://ci-smoke-bucket.s3.us-east-1.amazonaws.com \
             -e S3_REGION=us-east-1 \

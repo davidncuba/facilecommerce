@@ -17,9 +17,17 @@ export const StoreProfileSchema = z.strictObject({
     automaticTaxes: z.boolean(),
   }),
   salesChannel: z.strictObject({ name: text }),
+  /** `address` é a origem dos envios; o CEP vai nas cotações de frete. */
   stockLocation: z.strictObject({
     name: text,
-    address: z.strictObject({ city: text, countryCode }),
+    address: z.strictObject({
+      address_1: text,
+      address_2: text.optional(),
+      city: text,
+      province: text.regex(/^[A-Z]{2}$/),
+      postal_code: text.regex(/^\d{8}$/),
+      country_code: countryCode,
+    }),
   }),
   publishableKeyTitle: text,
   features: z.strictObject({ wholesale: z.boolean() }),
@@ -31,15 +39,24 @@ export const StoreProfileSchema = z.strictObject({
     .strictObject({ color: text.optional(), window_type: text.optional() })
     .optional(),
   /**
-   * Opção de entrega de preço fixo criada pelo seed para permitir fechar
-   * pedidos antes da integração de frete. Ausente, nada é criado. O valor é em
-   * unidades da moeda (25 = R$ 25,00) e o prazo, em dias úteis.
+   * Serviços do Melhor Envio oferecidos pela loja: cada um vira uma opção de
+   * entrega. `id` é o do serviço na API.
    */
-  testShipping: z
+  shipping: z
     .strictObject({
-      name: text,
-      amount: z.number().positive(),
-      deliveryDays: z.int().min(1),
+      melhorEnvio: z
+        .strictObject({
+          services: z
+            .array(
+              z.strictObject({
+                id: z.int().positive(),
+                name: text,
+                carrier: text,
+              })
+            )
+            .default([]),
+        })
+        .optional(),
     })
     .optional(),
 })

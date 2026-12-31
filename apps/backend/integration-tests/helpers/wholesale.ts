@@ -8,6 +8,7 @@ import type { MedusaContainer } from "@medusajs/framework/types"
 import { createProductsWorkflow } from "@medusajs/medusa/core-flows"
 import { TestEventUtils } from "@medusajs/test-utils"
 import { seedStore } from "../../src/lib/seed/seed-store"
+import { upsertProductSpecsWorkflow } from "../../src/workflows/product-specs/upsert-product-specs"
 import type { StoreProfile } from "../../src/lib/store-profile"
 
 export const TIERS = [
@@ -38,6 +39,9 @@ export async function setupWholesaleFixture(
   const [product] = await createPricedProducts(container, profile, seeded.salesChannelId, [
     baseAmount,
   ])
+  await upsertProductSpecsWorkflow(container).run({
+    input: { product_id: product.id, product: { production_days: 3 } },
+  })
 
   return {
     salesChannelId: seeded.salesChannelId,
@@ -77,6 +81,11 @@ export async function createPricedProducts(
           {
             title: "P",
             manage_inventory: false,
+            // Dados de envio da folha (g e cm), para o frete poder ser cotado.
+            weight: 12,
+            length: 20,
+            width: 20,
+            height: 0.04,
             options: { Tamanho: "P" },
             prices: [{ currency_code: profile.currency, amount }],
           },

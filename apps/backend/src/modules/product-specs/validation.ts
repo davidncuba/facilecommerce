@@ -59,7 +59,8 @@ export const specFieldsSchema = z.strictObject({
   assembled_height_cm: measure,
   min_quantity: positiveInteger,
   step_quantity: positiveInteger,
-  production_days: positiveInteger,
+  // 0 = sai na hora.
+  production_days: z.number().int().min(0).max(SPEC_INTEGER_MAX).nullish(),
 })
 
 /**

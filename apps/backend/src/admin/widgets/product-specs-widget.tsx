@@ -8,8 +8,8 @@ import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 import {
   ProductSpecsResponse,
+  ShippingData,
   SpecForm,
-  specsKey,
 } from "../components/spec-form"
 import { WholesaleVariantSection } from "../components/wholesale-variant-section"
 import {
@@ -17,16 +17,17 @@ import {
   useAttributeValues,
   useProductAttributeOptions,
 } from "../lib/api"
+import { productSpecsQueryOptions } from "../lib/queries"
 import { sdk } from "../lib/sdk"
 
 const ProductSpecsWidget = ({ data }: DetailWidgetProps<AdminProduct>) => {
-  const specs = useQuery({
-    queryKey: specsKey(data.id),
-    queryFn: () =>
+  const specs = useQuery(
+    productSpecsQueryOptions(data.id, () =>
       sdk.client.fetch<ProductSpecsResponse>(
         `/admin/products/${data.id}/specs`
-      ),
-  })
+      )
+    )
+  )
   const attributes = useAttributeValues()
   // Sem a resposta, nenhum campo trava: a gravação recusa o que vem da opção.
   const attributeOptions = useProductAttributeOptions(data.id)
@@ -110,6 +111,10 @@ const ProductSpecsWidget = ({ data }: DetailWidgetProps<AdminProduct>) => {
                     {open ? "Fechar" : "Editar"}
                   </Button>
                 </div>
+                <ShippingData
+                  shipping={variant.shipping}
+                  computedWeight={variant.computed_weight_g}
+                />
                 {open && (
                   <SpecForm
                     key={JSON.stringify(variant.spec)}

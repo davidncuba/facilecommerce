@@ -1,11 +1,16 @@
 "use client"
 
-import { formatMoney } from "@facilecommerce/ui/lib/money"
-import { STORE_CURRENCY, STORE_LOCALE } from "@lib/yespack/region-constants"
-import { useState } from "react"
+import { Button } from "@facilecommerce/ui/components/button"
+import type { FreightView } from "@lib/data/freight"
+import FreightOptionLabel, {
+  canRetryFreight,
+  FREIGHT_MESSAGES,
+  FREIGHT_RETRY,
+} from "@modules/yespack/freight/freight-option"
+import { useRouter } from "next/navigation"
+import { useState, useTransition } from "react"
 
 import { saveShippingAction } from "./actions"
-import { leadTime, type ShippingChoice } from "./checkout-state"
 import {
   ContinueButton,
   RadioGroup,
@@ -15,65 +20,39 @@ import {
   type SectionState,
 } from "./section"
 
-const NO_OPTIONS =
+const NO_ADDRESS =
   "Não há entrega para este endereço. Confira o CEP na seção Entrega."
-const LOAD_FAILED =
-  "Não foi possível carregar as opções de frete. Recarregue a página."
 const CHOOSE = "Escolha uma opção de frete."
 
-const money = (amount: number) =>
-  formatMoney(amount, STORE_CURRENCY, STORE_LOCALE)
-
-function OptionLabel({
-  option,
-  productionDays,
-}: {
-  option: ShippingChoice
-  productionDays: number
-}) {
-  const lead = leadTime(productionDays, option.deliveryDays)
-
-  return (
-    <span className="flex min-w-0 flex-col">
-      <span className="font-medium">
-        {option.name} — {money(option.amount)}
-      </span>
-      <span className="text-muted-foreground">
-        Prazo: {lead.label} (produção {productionDays} + entrega{" "}
-        {option.deliveryDays})
-      </span>
-    </span>
-  )
-}
-
-/** 4 Frete: a opção de entrega e o prazo "produção + entrega". */
+/** 4 Frete: as opções cotadas, com preço e prazo. */
 export default function ShippingSection({
   state,
-  options,
-  loadFailed = false,
-  productionDays,
+  freight,
   initialOptionId,
   onSaved,
   onEdit,
   editDisabled,
 }: {
   state: SectionState
-  options: ShippingChoice[]
-  /** As opções não carregaram (e não é que não haja entrega). */
-  loadFailed?: boolean
-  /** O maior prazo de produção entre as linhas (0 sem ficha). */
-  productionDays: number
+  freight: FreightView
   initialOptionId: string | null
   onSaved: () => void
   onEdit: () => void
   editDisabled?: boolean
 }) {
-  const [optionId, setOptionId] = useState<string | null>(
-    initialOptionId ?? (options.length === 1 ? options[0].id : null)
-  )
+  const router = useRouter()
+  const [picked, setPicked] = useState<string | null>(null)
   const [localError, setLocalError] = useState<string | null>(null)
+  const [retrying, startRetry] = useTransition()
   const { pending, message, save } = useSectionSave(onSaved)
-  const chosen = options.find((option) => option.id === optionId) ?? null
+  const options = freight.status === "ok" ? freight.options : []
+  const find = (id: string | null) =>
+    options.find((option) => option.shippingOptionId === id)
+  // As opções mudam quando o servidor recota: a escolha que saiu não vale.
+  const chosen =
+    find(picked) ??
+    find(initialOptionId) ??
+    (options.length === 1 ? options[0] : undefined)
 
   const submit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -84,7 +63,7 @@ export default function ShippingSection({
     }
 
     setLocalError(null)
-    save(() => saveShippingAction(chosen.id))
+    save(() => saveShippingAction(chosen.shippingOptionId))
   }
 
   return (
@@ -94,39 +73,48 @@ export default function ShippingSection({
       state={state}
       onEdit={onEdit}
       editDisabled={editDisabled}
-      summary={
-        chosen && <OptionLabel option={chosen} productionDays={productionDays} />
-      }
+      summary={chosen && <FreightOptionLabel option={chosen} />}
     >
-      {loadFailed ? (
-        <p role="alert" className="text-sm font-medium text-destructive">
-          {LOAD_FAILED}
-        </p>
-      ) : options.length === 0 ? (
-        <p className="text-sm text-muted-foreground">{NO_OPTIONS}</p>
-      ) : (
-        <form onSubmit={submit} noValidate className="flex flex-col gap-4">
+      <form onSubmit={submit} noValidate className="flex flex-col gap-4">
+        {freight.status === "ok" ? (
           <RadioGroup
             name="shipping_option"
             legend="Opção de entrega"
             options={options.map(
               (option) =>
                 [
-                  option.id,
-                  <OptionLabel
-                    key={option.id}
+                  option.shippingOptionId,
+                  <FreightOptionLabel
+                    key={option.shippingOptionId}
                     option={option}
-                    productionDays={productionDays}
                   />,
                 ] as const
             )}
-            value={optionId ?? ""}
-            onChange={setOptionId}
+            value={chosen?.shippingOptionId ?? ""}
+            onChange={setPicked}
           />
-          <SectionError message={localError ?? message} />
-          <ContinueButton pending={pending} />
-        </form>
-      )}
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            {freight.status === "no_address"
+              ? NO_ADDRESS
+              : FREIGHT_MESSAGES[freight.status]}
+          </p>
+        )}
+        {canRetryFreight(freight.status) && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="self-start"
+            disabled={retrying}
+            onClick={() => startRetry(() => router.refresh())}
+          >
+            {FREIGHT_RETRY}
+          </Button>
+        )}
+        <SectionError message={localError ?? message} />
+        <ContinueButton pending={pending} disabled={options.length === 0} />
+      </form>
     </Section>
   )
 }
