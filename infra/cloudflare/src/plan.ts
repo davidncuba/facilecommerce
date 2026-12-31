@@ -122,6 +122,10 @@ function mailTarget(record: MailRecord, current: CurrentRecord[]): CurrentRecord
   if (UNTOUCHABLE.includes(name) && !(name === ZONE && type !== "CNAME")) {
     throw new Error(`Este script não escreve ${type} em ${name}.`)
   }
+  // Fora do raiz (onde a Cloudflare o achata), um CNAME não convive com MX nem TXT.
+  if (type !== "CNAME" && name !== ZONE && current.some((c) => c.name === name && c.type === "CNAME")) {
+    throw new Error(`Há um CNAME em ${name}, onde vai um ${type}. Apague-o no painel da Cloudflare antes.`)
+  }
   const types = type === "CNAME" ? ADDRESS_TYPES : [type]
   let found = current.filter((c) => c.name === name && types.includes(c.type))
   if (match !== "exact") found = found.filter((c) => TAGS[match].test(txtValue(c.content)))

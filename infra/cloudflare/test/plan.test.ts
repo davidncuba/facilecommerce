@@ -486,6 +486,40 @@ suite("e-mail", () => {
     expect(() => plan(desired, current)).toThrow(/v=spf1.*yespack\.com\.br.*um só/)
   })
 
+  it("CNAME onde vai um MX ou TXT é conflito", () => {
+    for (const name of ["_dmarc.yespack.com.br", "envio.yespack.com.br"]) {
+      const current = parked()
+      current.dns = current.dns.filter((c) => c.name !== name)
+      current.dns.push(record("cname", "CNAME", name, "x.example"))
+      expect(() => plan(desired, current)).toThrow(`Há um CNAME em ${name}`)
+    }
+  })
+
+  // No raiz a Cloudflare achata o CNAME, que convive com MX e TXT.
+  it("o CNAME do raiz não impede o MX e o TXT", () => {
+    const current = parked()
+    current.dns.push(record("root", "CNAME", ROOT, "cname.vercel-dns.com"))
+    expect(on(plan(desired, current), "MX", ROOT)).toHaveLength(1)
+  })
+
+  it("tira o proxy de um CNAME do DKIM com o destino certo", () => {
+    const current = configured()
+    const dkim = current.dns.find((c) => c.name === "t1._domainkey.yespack.com.br")!
+    dkim.proxied = true
+    expect(plan(desired, current)).toEqual([
+      { kind: "mail-update", id: dkim.id, record: desired.mail[0], replaces: dkim.content },
+    ])
+  })
+
+  it("corrige a prioridade de um MX com o conteúdo certo", () => {
+    const current = configured()
+    const mx = current.dns.find((c) => c.type === "MX" && c.name === "envio.yespack.com.br")!
+    mx.priority = 20
+    expect(plan(desired, current)).toEqual([
+      expect.objectContaining({ kind: "mail-update", id: mx.id, record: expect.objectContaining({ priority: 10 }) }),
+    ])
+  })
+
   it("descreve tipo, nome, conteúdo e o que é substituído", () => {
     const text = plan(desired, parked()).map(describe).join("\n")
     expect(text).toContain(`atualizar DNS TXT ${ROOT} -> ${SPF} (no lugar de v=spf1 -all)`)
