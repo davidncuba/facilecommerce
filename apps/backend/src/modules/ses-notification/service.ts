@@ -60,6 +60,20 @@ export function isRetryableSesFailure(message: string): boolean {
   return RETRYABLE_REASONS.some((reason) => message.includes(reason))
 }
 
+/**
+ * A razão do provider dentro da mensagem do Notification Module (a linha que
+ * começa por uma das razões fixas), ou `null` se a falha não veio do SES.
+ */
+export function sesFailureReason(message: string): string | null {
+  const reasons: string[] = Object.values(REASONS)
+  return (
+    message
+      .split("\n")
+      .map((line) => line.trim())
+      .find((line) => reasons.some((reason) => line.startsWith(reason))) ?? null
+  )
+}
+
 const toSendError = (error: unknown): SesSendError => {
   const { name, $metadata } = error as {
     name?: string

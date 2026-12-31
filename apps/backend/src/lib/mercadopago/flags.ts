@@ -2,6 +2,7 @@ import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import { PAYMENT_INCIDENTS_MODULE } from "../../modules/payment-incidents"
 import type PaymentIncidentsModuleService from "../../modules/payment-incidents/service"
+import { updateOrderMetadata } from "../order-metadata"
 
 export type PaymentFlag = {
   type:
@@ -72,26 +73,26 @@ const flagKey = (flag: Pick<PaymentFlag, "type" | "mp_order_id" | "detail">) =>
 /**
  * Grava a marca em `order.metadata.payment_flags`. A mesma marca (tipo, Order
  * do MP e detalhe) entra uma vez só, mesmo com o webhook repetido. Quem chama
- * está na trava do carrinho do pedido.
+ * está na trava do carrinho do pedido; a gravação, na do metadata do pedido.
  */
 export async function addPaymentFlag(
   container: MedusaContainer,
   orderId: string,
   flag: PaymentFlag
 ): Promise<void> {
-  const orders = container.resolve(Modules.ORDER)
-  const order = await orders.retrieveOrder(orderId, { select: ["id", "metadata"] })
-  const metadata: Metadata = { ...(order.metadata ?? {}) }
-  const flags = Array.isArray(metadata.payment_flags)
-    ? (metadata.payment_flags as PaymentFlag[])
-    : []
   const key = flagKey(flag)
-  if (flags.some((existing) => flagKey(existing) === key)) {
+  const added = await updateOrderMetadata(container, orderId, (metadata) => {
+    const flags = Array.isArray(metadata.payment_flags)
+      ? (metadata.payment_flags as PaymentFlag[])
+      : []
+    if (flags.some((existing) => flagKey(existing) === key)) {
+      return null
+    }
+    return { ...metadata, payment_flags: [...flags, flag] }
+  })
+  if (!added) {
     return
   }
-  await orders.updateOrders(orderId, {
-    metadata: { ...metadata, payment_flags: [...flags, flag] },
-  })
   container
     .resolve(ContainerRegistrationKeys.LOGGER)
     .warn(
@@ -153,14 +154,13 @@ export async function dropInheritedPaymentFlags(
   if (!force && !fromCart) {
     return
   }
-  const orders = container.resolve(Modules.ORDER)
-  const order = await orders.retrieveOrder(orderId, { select: ["id", "metadata"] })
-  const metadata: Metadata = { ...(order.metadata ?? {}) }
-  const clean =
-    metadata.payment_flags === undefined ||
-    (Array.isArray(metadata.payment_flags) && !metadata.payment_flags.length)
-  if (!clean) {
-    await orders.updateOrders(orderId, { metadata: { ...metadata, payment_flags: [] } })
+  const dropped = await updateOrderMetadata(container, orderId, (metadata) => {
+    const clean =
+      metadata.payment_flags === undefined ||
+      (Array.isArray(metadata.payment_flags) && !metadata.payment_flags.length)
+    return clean ? null : { ...metadata, payment_flags: [] }
+  })
+  if (dropped) {
     container
       .resolve(ContainerRegistrationKeys.LOGGER)
       .warn(`Mercado Pago: o pedido ${orderId} herdou marcas do carrinho ${cartId}; descartadas`)

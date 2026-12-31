@@ -7,8 +7,12 @@ import {
   MedusaError,
   Modules,
 } from "@medusajs/framework/utils"
-import { isRetryableSesFailure } from "../../modules/ses-notification/service"
+import {
+  isRetryableSesFailure,
+  sesFailureReason,
+} from "../../modules/ses-notification/service"
 import { validateEnv } from "../config/env"
+import { updateOrderMetadata } from "../order-metadata"
 import { buildOrderEmailView, ORDER_EMAIL_FIELDS } from "./order-view"
 import { renderEmail, type EmailKind } from "./render"
 import type { Shipment } from "./templates/order-shipped"
@@ -30,7 +34,12 @@ export type SendOrderEmailResult = {
 /** Uma entrada de `order.metadata.email_errors`, pela chave do e-mail. */
 export type EmailError = { reason: string; at: string }
 
-type Metadata = Record<string, unknown>
+/** Falha nossa, com mensagem segura de guardar e logar (sem dados pessoais). */
+class EmailFailure extends MedusaError {
+  constructor(message: string) {
+    super(MedusaError.Types.INVALID_DATA, message)
+  }
+}
 
 /** Chave do e-mail: a `idempotency_key` da notificação e a trava do envio. */
 export function emailKey(
@@ -40,10 +49,7 @@ export function emailKey(
 ): string {
   if (kind === "order_shipped") {
     if (!fulfillmentId) {
-      throw new MedusaError(
-        MedusaError.Types.INVALID_DATA,
-        "O e-mail de envio precisa do fulfillment."
-      )
+      throw new EmailFailure("O e-mail de envio precisa do fulfillment.")
     }
     return `${kind}:${orderId}:${fulfillmentId}`
   }
@@ -60,18 +66,32 @@ const LOCAL_EMAIL = {
   backendUrl: "http://localhost:9000",
 }
 
-/** Erro só com o que é seguro guardar e logar: a última linha, curta. */
-class EmailFailure extends Error {}
+type EmailSettings = typeof LOCAL_EMAIL
+let settings: EmailSettings | undefined
+
+/** O ambiente é lido uma vez: não muda com o processo no ar. */
+const emailSettings = (): EmailSettings =>
+  (settings ??= validateEnv(process.env).email ?? LOCAL_EMAIL)
+
+/** A razão de qualquer outra falha: a mensagem pode ter dados pessoais. */
+const PREPARE_FAILURE = "Falha ao preparar o e-mail."
 
 /**
- * O Notification Module embrulha o erro do provider em "Failed to send
- * notification with id ...:\n<mensagem>": a razão é a última linha. As do
- * provider do SES nunca levam endereço.
+ * A razão segura de guardar: a nossa, a do provider do SES (que o Notification
+ * Module embrulha em "Failed to send notification...") ou a fixa.
  */
 function reasonOf(error: unknown): string {
-  const message = (error as { message?: string })?.message ?? String(error)
-  const line = message.trim().split("\n").pop()?.trim() || "Falha ao enviar o e-mail."
-  return line.slice(0, 300)
+  if (error instanceof EmailFailure) {
+    return error.message
+  }
+  const message = (error as { message?: unknown })?.message
+  return (typeof message === "string" && sesFailureReason(message)) || PREPARE_FAILURE
+}
+
+/** Só o nome do erro, para diagnóstico. */
+const errorName = (error: unknown) => {
+  const name = (error as { name?: unknown })?.name
+  return typeof name === "string" && /^\w+$/.test(name) ? name : "Error"
 }
 
 const customerKinds: EmailKind[] = ["order_confirmed", "order_shipped", "order_canceled"]
@@ -107,50 +127,35 @@ async function loadShipment(
   }
 }
 
-/** Grava ou apaga a falha do e-mail no pedido, sem tocar no resto. */
-async function writeEmailError(
-  container: MedusaContainer,
-  orderId: string,
-  key: string,
-  error: EmailError | null
-): Promise<void> {
-  // Os e-mails do mesmo pedido gravam na mesma chave do metadata.
-  await container.resolve(Modules.LOCKING).execute(
-    `email-errors:${orderId}`,
-    async () => {
-      const orders = container.resolve(Modules.ORDER)
-      const order = await orders.retrieveOrder(orderId, { select: ["id", "metadata"] })
-      const metadata: Metadata = { ...(order.metadata ?? {}) }
-      const errors = { ...((metadata.email_errors as Record<string, EmailError>) ?? {}) }
-      if (!error && !(key in errors)) {
-        return
-      }
-      if (error) {
-        errors[key] = error
-      } else {
-        delete errors[key]
-      }
-      await orders.updateOrders(orderId, {
-        metadata: { ...metadata, email_errors: errors },
-      })
-    },
-    { timeout: LOCK_TIMEOUT }
-  )
-}
-
-/** A gravação da falha também não sobe: o e-mail já saiu ou já falhou. */
-async function setEmailError(
+/**
+ * Grava (ou apaga, com `null`) a falha do e-mail em `order.metadata.email_errors`,
+ * na trava do metadata do pedido. Nunca lança: o e-mail já saiu ou já falhou.
+ */
+export async function recordEmailError(
   container: MedusaContainer,
   orderId: string,
   key: string,
   error: EmailError | null
 ): Promise<void> {
   try {
-    await writeEmailError(container, orderId, key, error)
+    await updateOrderMetadata(container, orderId, (metadata) => {
+      const errors = { ...((metadata.email_errors as Record<string, EmailError>) ?? {}) }
+      if (!error && !(key in errors)) {
+        return null
+      }
+      if (error) {
+        errors[key] = error
+      } else {
+        delete errors[key]
+      }
+      return { ...metadata, email_errors: errors }
+    })
   } catch (failure) {
     container
       .resolve(ContainerRegistrationKeys.LOGGER)
-      .error(`E-mail: não foi possível gravar email_errors no pedido ${orderId}: ${reasonOf(failure)}`)
+      .error(
+        `E-mail: não foi possível gravar email_errors no pedido ${orderId} (${errorName(failure)})`
+      )
   }
 }
 
@@ -169,7 +174,12 @@ async function deliver(
     const existing = await notifications.listNotifications({
       idempotency_key: key,
     } as FilterableNotificationProps)
+    if (existing.some((row) => row.status === "success")) {
+      return { status: "skipped" }
+    }
     if (existing.some((row) => row.status !== "failure")) {
+      // Pendente: um envio caiu no meio, ou ainda corre fora desta trava.
+      logger.warn(`E-mail ${kind}: pulado no pedido ${orderId}, há um envio pendente`)
       return { status: "skipped" }
     }
   }
@@ -183,89 +193,97 @@ async function deliver(
     filters: { id: orderId },
   })
   if (!order) {
-    logger.error(`E-mail ${kind}: pedido ${orderId} não encontrado`)
-    return { status: "failed", reason: "Pedido não encontrado." }
+    throw new EmailFailure("Pedido não encontrado.")
   }
 
-  try {
-    const email = validateEnv(process.env).email ?? LOCAL_EMAIL
-    const view = buildOrderEmailView(order as Parameters<typeof buildOrderEmailView>[0])
-    const logoUrl = `${email.backendUrl}/email/logo`
-    const to = customerKinds.includes(kind) ? view.email : email.ownerTo
-    if (!to) {
-      throw new EmailFailure("O pedido não tem e-mail.")
-    }
+  const email = emailSettings()
+  const view = buildOrderEmailView(order as Parameters<typeof buildOrderEmailView>[0])
+  const logoUrl = `${email.backendUrl}/email/logo`
+  const to = customerKinds.includes(kind) ? view.email : email.ownerTo
+  if (!to) {
+    throw new EmailFailure("O pedido não tem e-mail.")
+  }
 
-    let content: { subject: string; html: string; text: string }
-    if (kind === "order_shipped") {
-      const shipment: Shipment = await loadShipment(container, orderId, fulfillmentId!)
-      // A transportadora do frete cotado é mais exata que o nome da opção.
-      shipment.carrier = view.shipping?.carrier || shipment.carrier
-      content = await renderEmail(kind, { view, logoUrl, shipment })
-    } else if (kind === "owner_new_order") {
-      content = await renderEmail(kind, {
-        view,
-        logoUrl,
-        adminOrderUrl: `${email.adminUrl}/app/orders/${orderId}`,
-      })
-    } else {
-      content = await renderEmail(kind, { view, logoUrl })
-    }
-
-    await notifications.createNotifications({
-      to,
-      channel: "email",
-      template: kind,
-      resource_id: orderId,
-      resource_type: "order",
-      content,
-      ...(fulfillmentId && { data: { fulfillment_id: fulfillmentId } }),
-      idempotency_key: resend ? `${key}:resend:${Date.now()}` : key,
+  let content: { subject: string; html: string; text: string }
+  if (kind === "order_shipped") {
+    const shipment: Shipment = await loadShipment(container, orderId, fulfillmentId!)
+    // A transportadora do frete cotado é mais exata que o nome da opção.
+    shipment.carrier = view.shipping?.carrier || shipment.carrier
+    content = await renderEmail(kind, { view, logoUrl, shipment })
+  } else if (kind === "owner_new_order") {
+    content = await renderEmail(kind, {
+      view,
+      logoUrl,
+      adminOrderUrl: `${email.adminUrl}/app/orders/${orderId}`,
     })
-  } catch (error) {
-    const reason = reasonOf(error)
-    await setEmailError(container, orderId, key, { reason, at: new Date().toISOString() })
-    logger.error(`E-mail ${kind}: falha no pedido ${orderId}: ${reason}`)
-    if (isRetryableSesFailure(reason)) {
-      // O evento tenta de novo; a notificação `failure` é reenviada.
-      throw error
-    }
-    return { status: "failed", reason }
+  } else {
+    content = await renderEmail(kind, { view, logoUrl })
   }
 
-  await setEmailError(container, orderId, key, null)
+  await notifications.createNotifications({
+    to,
+    channel: "email",
+    template: kind,
+    resource_id: orderId,
+    resource_type: "order",
+    content,
+    ...(fulfillmentId && { data: { fulfillment_id: fulfillmentId } }),
+    idempotency_key: resend ? `${key}:resend:${Date.now()}` : key,
+  })
+
+  await recordEmailError(container, orderId, key, null)
   logger.info(`E-mail ${kind}: enviado no pedido ${orderId}`)
   return { status: "sent" }
+}
+
+/** Grava e loga a falha; só a retryable (limite do SES, rede) sobe. */
+async function fail(
+  container: MedusaContainer,
+  { kind, orderId }: SendOrderEmailInput,
+  key: string | undefined,
+  error: unknown
+): Promise<SendOrderEmailResult> {
+  const reason = reasonOf(error)
+  if (key) {
+    await recordEmailError(container, orderId, key, {
+      reason,
+      at: new Date().toISOString(),
+    })
+  }
+  const detail = reason === PREPARE_FAILURE ? ` (${errorName(error)})` : ""
+  container
+    .resolve(ContainerRegistrationKeys.LOGGER)
+    .error(`E-mail ${kind}: falha no pedido ${orderId}: ${reason}${detail}`)
+  if (isRetryableSesFailure(reason)) {
+    // O evento tenta de novo; a notificação `failure` é reenviada.
+    throw error
+  }
+  return { status: "failed", reason }
 }
 
 /**
  * Manda um e-mail do pedido pelo Notification Module, uma vez por chave
  * (`emailKey`): a trava do Locking Module segura entregas simultâneas do mesmo
- * evento, e uma notificação que deu certo faz a próxima chamada pular. A falha
- * fica em `order.metadata.email_errors` e nunca sobe, a não ser a retryable
- * (limite do SES, rede), relançada depois de gravada. O reenvio usa uma chave
- * nova e não pula.
+ * evento, e uma notificação que deu certo faz a próxima chamada pular. Qualquer
+ * falha, antes ou durante o envio, fica em `order.metadata.email_errors` e
+ * nunca sobe, a não ser a retryable, relançada depois de gravada. O reenvio usa
+ * uma chave nova e não pula.
  */
 export async function sendOrderEmail(
   container: MedusaContainer,
   input: SendOrderEmailInput
 ): Promise<SendOrderEmailResult> {
-  const key = emailKey(input.kind, input.orderId, input.fulfillmentId)
+  let key: string | undefined
   try {
+    key = emailKey(input.kind, input.orderId, input.fulfillmentId)
+    const lockKey = `email:${key}`
+    const emailId = key
     return await container
       .resolve(Modules.LOCKING)
-      .execute(`email:${key}`, () => deliver(container, input, key), {
+      .execute(lockKey, () => deliver(container, input, emailId), {
         timeout: LOCK_TIMEOUT,
       })
   } catch (error) {
-    const reason = reasonOf(error)
-    if (isRetryableSesFailure(reason)) {
-      throw error
-    }
-    // Banco ou trava, antes do envio: só o log.
-    container
-      .resolve(ContainerRegistrationKeys.LOGGER)
-      .error(`E-mail ${input.kind}: falha no pedido ${input.orderId}: ${reason}`)
-    return { status: "failed", reason }
+    return fail(container, input, key, error)
   }
 }

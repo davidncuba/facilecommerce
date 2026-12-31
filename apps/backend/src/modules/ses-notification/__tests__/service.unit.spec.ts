@@ -1,5 +1,9 @@
 import { SendEmailCommand, SESv2Client } from "@aws-sdk/client-sesv2"
-import SesNotificationService, { isRetryableSesFailure, SesSendError } from "../service"
+import SesNotificationService, {
+  isRetryableSesFailure,
+  SesSendError,
+  sesFailureReason,
+} from "../service"
 
 const options = {
   from: "pedidos@yespack.com.br",
@@ -154,4 +158,10 @@ it("o cliente do SES tem tempo-limite de conexão e de resposta", async () => {
     connectionTimeout: 5_000,
     requestTimeout: 10_000,
   })
+})
+
+it("sesFailureReason tira a razão do SES da mensagem do Notification Module; outra falha dá null", async () => {
+  const { message } = await failure(sdkError("MessageRejected", 400))
+  expect(sesFailureReason(`Failed to send notification with id noti_1:\n${message}`)).toBe(message)
+  expect(sesFailureReason("Failed to send notification with id noti_1:\nconnect ECONNREFUSED")).toBeNull()
 })

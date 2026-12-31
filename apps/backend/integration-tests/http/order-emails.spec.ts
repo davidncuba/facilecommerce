@@ -7,7 +7,12 @@ import {
   createOrderShipmentWorkflow,
 } from "@medusajs/medusa/core-flows"
 import { formatBRL } from "../../src/lib/email/format"
-import { emailKey, sendOrderEmail } from "../../src/lib/email/send-order-email"
+import {
+  emailKey,
+  recordEmailError,
+  sendOrderEmail,
+} from "../../src/lib/email/send-order-email"
+import { addPaymentFlag } from "../../src/lib/mercadopago/flags"
 import { loadStoreProfile } from "../../src/lib/store-profile"
 import { simulateMelhorEnvio } from "../helpers/fake-melhorenvio"
 import {
@@ -245,17 +250,15 @@ medusaIntegrationTestRunner({
     })
 
     it("o mesmo order.placed entregue duas vezes ao mesmo tempo manda um e-mail só", async () => {
-      const { id, email } = await placeOrder()
+      // A primeira entrega falha nos dois: as notificações ficam `failure`, e o
+      // módulo reenvia as duas na próxima.
+      const email = `comprador${nextBuyer + 1}@example.com`
+      await fakeSes.failFor(email, "MessageRejected")
+      await fakeSes.failFor(OWNER, "MessageRejected")
+      const { id } = await placeOrder()
+      expect((await notifications(id)).map((n) => n.status)).toEqual(["failure", "failure"])
       await fakeSes.reset()
 
-      // Cada chamada simultânea com a mesma chave: uma manda, a outra pula.
-      const results = await Promise.all([
-        sendOrderEmail(getContainer(), { kind: "order_canceled", orderId: id }),
-        sendOrderEmail(getContainer(), { kind: "order_canceled", orderId: id }),
-      ])
-      expect(results.map((r) => r.status).sort()).toEqual(["sent", "skipped"])
-
-      // O evento entregue duas vezes, junto: nada sai de novo.
       const twice = TestEventUtils.waitSubscribersExecution("order.placed", eventBus(), {
         triggerCount: 2,
       })
@@ -265,15 +268,138 @@ medusaIntegrationTestRunner({
       ])
       await twice
 
-      expect((await fakeSes.emails()).map(subjectOf)).toEqual([
-        expect.stringMatching(/foi cancelado$/),
-      ])
       expect(await emailsTo(email)).toHaveLength(1)
+      expect(await emailsTo(OWNER)).toHaveLength(1)
+      expect(await fakeSes.emails()).toHaveLength(2)
       const rows = await notifications(id)
-      expect(rows.filter((n) => n.status === "success")).toHaveLength(3)
+      expect(rows.map((n) => [n.idempotency_key, n.status]).sort()).toEqual([
+        [emailKey("order_confirmed", id), "success"],
+        [emailKey("owner_new_order", id), "success"],
+      ])
+      expect((await orderRow(id)).metadata.email_errors).toEqual({})
+    })
+
+    it("duas chamadas simultâneas de sendOrderEmail com a mesma chave: uma manda, a outra pula", async () => {
+      const { id, email } = await placeOrder()
+      await fakeSes.reset()
+
+      const results = await Promise.all([
+        sendOrderEmail(getContainer(), { kind: "order_canceled", orderId: id }),
+        sendOrderEmail(getContainer(), { kind: "order_canceled", orderId: id }),
+      ])
+      expect(results.map((r) => r.status).sort()).toEqual(["sent", "skipped"])
+      expect(await emailsTo(email)).toHaveLength(1)
       expect(
-        rows.filter((n) => n.idempotency_key === emailKey("order_canceled", id))
+        (await notifications(id)).filter(
+          (n) => n.idempotency_key === emailKey("order_canceled", id)
+        )
       ).toHaveLength(1)
+    })
+
+    it("e-mail de envio sem fulfillment: failed com a razão, sem lançar", async () => {
+      const { id } = await placeOrder()
+      await expect(
+        sendOrderEmail(getContainer(), { kind: "order_shipped", orderId: id })
+      ).resolves.toEqual({
+        status: "failed",
+        reason: "O e-mail de envio precisa do fulfillment.",
+      })
+    })
+
+    /** Espia o logger do container e devolve as linhas. */
+    const captureLogs = () => {
+      const logger = getContainer().resolve(ContainerRegistrationKeys.LOGGER)
+      const lines: string[] = []
+      for (const level of ["info", "warn", "error", "debug", "log"] as const) {
+        jest.spyOn(logger, level).mockImplementation(((...args: unknown[]) => {
+          lines.push(args.map(String).join(" "))
+        }) as never)
+      }
+      return lines
+    }
+
+    it("falha antes do envio (banco): email_errors com a razão fixa e o log só com o nome do erro", async () => {
+      const { id, email } = await placeOrder()
+      const lines = captureLogs()
+      jest
+        .spyOn(getContainer().resolve(Modules.NOTIFICATION), "listNotifications")
+        .mockRejectedValueOnce(new TypeError(`falha lendo ${email}`))
+
+      const result = await sendOrderEmail(getContainer(), { kind: "order_canceled", orderId: id })
+
+      expect(result).toEqual({ status: "failed", reason: "Falha ao preparar o e-mail." })
+      expect((await orderRow(id)).metadata.email_errors).toEqual({
+        [emailKey("order_canceled", id)]: {
+          reason: "Falha ao preparar o e-mail.",
+          at: expect.any(String),
+        },
+      })
+      expect(lines.some((line) => line.includes(id) && line.includes("TypeError"))).toBe(true)
+      expect(lines.filter((line) => line.includes(email))).toEqual([])
+    })
+
+    it("trava que não sai: email_errors com a razão fixa, sem lançar", async () => {
+      const { id } = await placeOrder()
+      const locking = getContainer().resolve(Modules.LOCKING)
+      jest
+        .spyOn(locking, "execute")
+        .mockRejectedValueOnce(new Error("Timed-out acquiring lock."))
+
+      const result = await sendOrderEmail(getContainer(), { kind: "order_canceled", orderId: id })
+
+      expect(result).toEqual({ status: "failed", reason: "Falha ao preparar o e-mail." })
+      expect(
+        (await orderRow(id)).metadata.email_errors[emailKey("order_canceled", id)].reason
+      ).toBe("Falha ao preparar o e-mail.")
+    })
+
+    it("notificação pendente com a mesma chave: pula e loga o pedido e o tipo", async () => {
+      const { id, email } = await placeOrder()
+      await fakeSes.reset()
+      const lines = captureLogs()
+      jest
+        .spyOn(getContainer().resolve(Modules.NOTIFICATION), "listNotifications")
+        .mockResolvedValueOnce([{ id: "noti_1", status: "pending" }] as never)
+
+      const result = await sendOrderEmail(getContainer(), { kind: "order_canceled", orderId: id })
+
+      expect(result).toEqual({ status: "skipped" })
+      expect(await fakeSes.emails()).toEqual([])
+      expect(
+        lines.some((line) => line.includes(id) && line.includes("order_canceled"))
+      ).toBe(true)
+      expect(lines.filter((line) => line.includes(email))).toEqual([])
+    })
+
+    it("marca de pagamento e falha de e-mail ao mesmo tempo: as duas ficam no pedido", async () => {
+      const { id } = await placeOrder()
+      const container = getContainer()
+      const flags = Array.from({ length: 4 }, (_, i) =>
+        addPaymentFlag(container, id, {
+          type: "total_divergente",
+          mp_order_id: `ORD${i}`,
+          detail: { i },
+          at: new Date().toISOString(),
+        })
+      )
+      const errors = Array.from({ length: 4 }, (_, i) =>
+        recordEmailError(container, id, `order_canceled:${id}:${i}`, {
+          reason: "x",
+          at: new Date().toISOString(),
+        })
+      )
+      await Promise.all([...flags, ...errors])
+
+      const { metadata } = await orderRow(id)
+      expect((metadata.payment_flags as any[]).map((f) => f.mp_order_id).sort()).toEqual([
+        "ORD0",
+        "ORD1",
+        "ORD2",
+        "ORD3",
+      ])
+      expect(Object.keys(metadata.email_errors).sort()).toEqual(
+        [0, 1, 2, 3].map((i) => `order_canceled:${id}:${i}`)
+      )
     })
 
     it('envio registrado manda "foi enviado" com o código de rastreio', async () => {
