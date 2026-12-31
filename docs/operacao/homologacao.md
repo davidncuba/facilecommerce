@@ -277,7 +277,11 @@ bash -c 'read -rsp "Ambiente (sandbox ou production): " V; echo; [ -n "$V" ] || 
 bash -c 'read -rsp "Identificador, ex. Yespack (email): " V; echo; [ -n "$V" ] || { echo "vazio, nada gravado"; exit 1; }; printf "%s" "$V" | aws ssm put-parameter --profile facilecommerce --no-cli-pager --name /facilecommerce/yespack/MELHORENVIO_USER_AGENT --type SecureString --value file:///dev/stdin --tags Key=project,Value=facilecommerce --query Version --output text'
 ```
 
-3. O usuário de deploy **grava, mas não lê nem lista** parâmetros. Para conferir os três nomes e valores, use o console da AWS, em **Systems Manager > Parameter Store**.
+3. O usuário de deploy **lê um parâmetro por vez, pelo nome**, mas não lista nem lê em lote (`DescribeParameters`, `GetParameters` e `GetParametersByPath` são negados). Para conferir que os três existem, sem mostrar os valores, rode o comando abaixo para cada nome. **Não use `--with-decryption`.** Para conferir os valores, use o console da AWS, em **Systems Manager > Parameter Store**.
+
+```bash
+aws ssm get-parameter --profile facilecommerce --no-cli-pager --name /facilecommerce/yespack/MELHORENVIO_TOKEN --query '[Parameter.Name,Parameter.Type,Parameter.Version]'
+```
 4. Faça o [deploy](#deploy-e-rollback). O `deploy.sh` roda o seed em **todo** deploy, que cria ou atualiza as opções de entrega, apaga a antiga "Entrega de teste [FICTÍCIO]" e reaplica o endereço de origem.
 
 **A origem do frete vem do perfil.** Endereço e serviços estão em `stores/yespack/profile.json` e são reaplicados a cada deploy: uma mudança do endereço do local de estoque feita no admin é sobrescrita. Mude no perfil. Um serviço retirado do perfil deixa de aparecer na loja, mas a opção dele continua no admin até ser apagada lá.

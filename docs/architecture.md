@@ -145,7 +145,7 @@ Spec: [`superpowers/specs/2026-12-30-fase-3c-melhor-envio-design.md`](superpower
 | `workflows/hooks/freight-context.ts` | leva esse contexto ao provider |
 | `workflows/freight/sync-freight-record.ts` | registro no método de entrega, na sessão de pagamento e na conclusão |
 | `modules/free-shipping` | a regra única de frete grátis (admin: **Frete grátis**) |
-| `api/store/carts/[id]/freight` | opções do carrinho com preço e prazo, para a loja (30 consultas por IP a cada 10 minutos) |
+| `api/store/carts/[id]/freight` | opções do carrinho com preço e prazo, para a loja (120 consultas por IP a cada 10 minutos; o cálculo de uma opção, em `POST /store/shipping-options/:id/calculate`, 30) |
 
 | Decisão | Efeito |
 |---|---|

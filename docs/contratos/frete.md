@@ -66,7 +66,7 @@ Para quem compra a etiqueta:
 
 - `charged_price` é o que o cliente pagou; o custo da etiqueta pode ser outro. A diferença é da loja.
 - `current_quote`, quando há, é o preço mais recente.
-- Se origem, destino e volumes não mudaram, os outros campos são os da cotação original. Se mudaram, são os da cotação atual. Sem cotação atual, `volumes` descreve o carrinho na conclusão, mas `real_price` e os prazos podem ser os da cotação anterior: cote de novo antes de comprar.
+- Se origem, destino e volumes não mudaram, os outros campos são os da cotação original. Se mudaram, são os da cotação atual. Sem cotação atual, `volumes` descreve o carrinho na conclusão, mas `real_price` e os prazos podem ser os da cotação anterior. Se o carrinho não pôde nem ser cotado (item sem dados de envio, por exemplo), `volumes` também são os anteriores. Nos dois casos, cote de novo antes de comprar.
 
 ## Exemplo
 
