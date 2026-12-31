@@ -161,6 +161,19 @@ Legenda: 🛑 = ponto que exige aprovação/insumo do responsável antes de segu
 - ~~CEP de origem real.~~ Resolvido na parte 3c (Botucatu/SP, CEP 18609-370, no `profile.json`).
 - Nome do local de estoque ainda é "Fábrica (FICTÍCIO)": falta o responsável dar o nome. O seed acha o local pelo nome, então a troca precisa renomear o existente, e não só o perfil.
 
+**Pendências menores da 3c (revisões; nenhuma impede o lançamento):**
+- Conferir no sandbox: resposta do Melhor Envio com um único serviço pode vir como objeto, não lista (`lib/melhorenvio/client.ts`), e o perfil passaria a dar sempre "indisponível"; nome do campo de valor declarado (`insurance`) e ids dos serviços 1 a 4.
+- Admin: o quadro de dados de envio do produto fica com o peso antigo depois de editar a variante na gaveta nativa, até recarregar a página (a consulta `["product-specs", id]` não é invalidada).
+- Comprador que edita o carrinho à mão com Pix ou boleto pendente e o Melhor Envio fora: o Medusa tira o método de entrega e a conclusão falha (risco residual da regra de honrar o frete pago).
+- Mudar endereço ou itens do carrinho chama o Melhor Envio sem limite por IP (só as rotas de frete e de cálculo têm limite).
+- `honored_reason` diz `price_changed` quando o frete grátis passou para outro serviço mais barato, e `melhorenvio_unavailable` também quando o serviço só deixou de ser cotado; sem Melhor Envio, o registro guarda o preço e o prazo antigos junto dos volumes novos.
+- Carrinho acima do limite (20.000 unidades ou 3.000 kg) aparece como `missing_data`, com mensagem que não explica o motivo.
+- O seed regrava a cada deploy o endereço do local de estoque (admin perde a edição), pega a primeira zona de atendimento sem olhar o país e não confere mais que não duplica o fulfillment set, a zona e o perfil de envio; serviço tirado do perfil deixa a opção no banco (sem preço, escondida).
+- Promoção de frete aplicada ao carrinho talvez seja descontada duas vezes no total (`cart-totals.tsx`); cotação lenta pode atrasar as ações de quantidade e cupom (`cart-freight.tsx`).
+- Mínimo do frete grátis usa `item_total`, que inclui imposto: certo só enquanto a região BR não tiver impostos.
+- `clientIp` confia em `x-forwarded-for` (padrão já existente).
+- O gancho `beforePaymentAuthorization` do `completeCartWorkflow` é usado com cast (não está nos tipos do Medusa): conferir ao atualizar o Medusa (`freight.spec.ts` acusa).
+
 **Para a 3c: frete grátis sazonal** (configurado no admin quando o responsável quiser; [spec da 3a](../specs/2026-12-29-fase-3a-checkout-design.md), "Registrado para a 3c"):
 - Ligado ou desligado.
 - Valor mínimo da compra, opcional (vazio = qualquer valor).
