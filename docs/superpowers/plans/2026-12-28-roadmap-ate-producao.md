@@ -123,7 +123,7 @@ Legenda: 🛑 = ponto que exige aprovação/insumo do responsável antes de segu
 
 **Entrega:**
 - Módulo `mercadopago` (payment provider, Checkout Pro, PIX + cartão), webhooks com assinatura verificada + consulta à API, idempotência, todos os estados (aprovado, pendente, expirado, rejeitado, reembolsado, repetido, fora de ordem).
-- Módulo `melhor-envio` (fulfillment provider): cotação por CEP e volumes, cache curto, erro recuperável sem preço inventado; compra de etiqueta só após pagamento + confirmação, protegida contra duplicidade; rastreio.
+- Módulo `melhor-envio` (fulfillment provider): cotação por CEP e volumes, cache curto, erro recuperável sem preço inventado. A compra de etiqueta e o rastreio passaram ao FacilWork (decisão do responsável, 2026-12-30; Fase 4).
 - Checkout visitante com CPF/CNPJ e endereço brasileiro (CEP).
 - E-mails transacionais via **Amazon SES** (provider de notificação): confirmação, pagamento, envio/rastreio.
 - Webhooks de sandbox chegando ao backend local via **Cloudflare Tunnel**.
@@ -153,6 +153,14 @@ Legenda: 🛑 = ponto que exige aprovação/insumo do responsável antes de segu
 - Marcas gravadas por leitura e escrita de `order.metadata`.
 - A marca "acima do estoque" também aparece em variante com encomenda ligada de propósito.
 
+**Feito:** parte 3c no código (frete do Melhor Envio no carrinho e no checkout, volumes de até 30 kg, frete grátis no admin, quadro "Frete" no pedido, contrato [`frete.md`](../../contratos/frete.md)), com testes contra uma API simulada. O aceite no sandbox (spec da 3c) ainda não foi feito. Ver `2026-12-30-fase-3c-melhor-envio.md`. A compra da etiqueta e a NF-e são do FacilWork (Fase 4).
+
+**Antes do lançamento, herdado da 3c:**
+- `MELHORENVIO_ENVIRONMENT=production`, com um token de produção (parâmetros no SSM, ver [`homologacao.md`](../../operacao/homologacao.md)).
+- Dados de envio reais dos produtos (folha aberta, espessura, peso ou gramatura, prazo de produção).
+- ~~CEP de origem real.~~ Resolvido na parte 3c (Botucatu/SP, CEP 18609-370, no `profile.json`).
+- Nome do local de estoque ainda é "Fábrica (FICTÍCIO)": falta o responsável dar o nome. O seed acha o local pelo nome, então a troca precisa renomear o existente, e não só o perfil.
+
 **Para a 3c: frete grátis sazonal** (configurado no admin quando o responsável quiser; [spec da 3a](../specs/2026-12-29-fase-3a-checkout-design.md), "Registrado para a 3c"):
 - Ligado ou desligado.
 - Valor mínimo da compra, opcional (vazio = qualquer valor).
@@ -161,18 +169,18 @@ Legenda: 🛑 = ponto que exige aprovação/insumo do responsável antes de segu
 - Sem cotação (API fora do ar), não há frete grátis: vale a regra de não inventar preço.
 
 **Herdado da parte 3a:**
-- **Antes de produção (3c ou lançamento):** remover ou desativar a "Entrega de teste [FICTÍCIO]" e o `testShipping` do perfil. O seed a cria sem conferir o ambiente.
+- ~~Antes de produção (3c ou lançamento): remover ou desativar a "Entrega de teste [FICTÍCIO]" e o `testShipping` do perfil. O seed a cria sem conferir o ambiente.~~ Resolvido na parte 3c.
 - Antes da 3b (pagamento):
   - `/carrinho` já mostra `?error=payment_failed|order_failed`: o retorno do provider deve usá-los.
   - O total pode mudar em outra aba depois de mostrado; o checkout finaliza sem comparar. Resolver antes de cobrar de verdade.
   - O resumo do checkout não se atualiza depois de uma recusa.
-- 3c (frete e etiqueta), itens do seed e do frete:
-  - Local sem zona de atendimento dá `TypeError` sem explicação.
-  - O fulfillment set é achado pelo nome `<local> - envio`: um criado no admin com outro nome gera um segundo.
-  - O seed não atualiza uma opção de entrega existente.
-  - Rótulos "Padrão" e "Entrega padrão" fixos no código de plataforma.
-  - "Frete a escolher" pisca por cerca de 100 ms no resumo.
-  - Um 404 da BrasilAPI (só quando o ViaCEP falhou) fica 24 h em cache como CEP inexistente.
+- ~~3c (frete e etiqueta), itens do seed e do frete:~~ Resolvidos na parte 3c.
+  - ~~Local sem zona de atendimento dá `TypeError` sem explicação.~~
+  - ~~O fulfillment set é achado pelo nome `<local> - envio`: um criado no admin com outro nome gera um segundo.~~
+  - ~~O seed não atualiza uma opção de entrega existente.~~
+  - ~~Rótulos "Padrão" e "Entrega padrão" fixos no código de plataforma.~~
+  - ~~"Frete a escolher" pisca por cerca de 100 ms no resumo.~~ (falta conferir no navegador)
+  - ~~Um 404 da BrasilAPI (só quando o ViaCEP falhou) fica 24 h em cache como CEP inexistente.~~
 - Fase 4:
   - O backend confere só o comprador e o telefone (não valida número nem bairro): validar o endereço antes da nota e da etiqueta, e resolver `ibge_code` quando faltar.
 - Higiene de testes:
@@ -201,6 +209,7 @@ Legenda: 🛑 = ponto que exige aprovação/insumo do responsável antes de segu
 - `docs/integrations.md` com o contrato (payloads, HMAC, `event_id`, versão/`occurred_at`, códigos de resposta, retentativa).
 - Endpoint no Medusa para eventos do FacilWork: `product.upserted` (SKU inexistente: cria o produto como **rascunho**, com dados técnicos e fotos; produto existente: nunca sobrescreve, só o estoque é sincronizado; ver [contrato](../../contratos/produto-especificacoes.md), decisão da Fase 2a, 2026-12-28), `inventory.updated` (saldo; SKU desconhecido fica pendente e é reprocessado), `fulfillment.updated`.
 - Envio ao FacilWork: `order.created` (só pedido pago), `payment.updated`, com retentativa/backoff e fila de falhas auditável.
+- Etiqueta no Melhor Envio e NF-e pelo FacilWork, a partir do [frete do pedido](../../contratos/frete.md) (serviço, volumes, valores e `honored`), sem comprar a mesma etiqueta duas vezes; o rastreio volta por `fulfillment.updated`.
 - Job de reconciliação periódica (estoque e pedidos).
 - Primeira sincronização de catálogo em **modo simulação** com relatório.
 **Aceite:** `YESPACK_PROJETO.md` Fase 4 — pedido aprovado chega uma única vez ao ERP; estoque e status reconciliam após falha simulada; evento antigo não regride estado.

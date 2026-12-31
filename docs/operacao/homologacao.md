@@ -183,6 +183,8 @@ docker compose run --rm -T --no-deps -e DEMO_SEED_ALLOW_PRODUCTION=homologacao b
 docker compose run --rm -T --no-deps backend-yespack npx medusa exec ./src/scripts/print-publishable-key.js
 ```
 
+Antes do primeiro deploy, grave também os valores do [frete](#frete-melhor-envio).
+
 ### 7. Loja na Vercel
 
 Crie o projeto a partir do repositório, com **Root Directory** `apps/store-yespack`. **Cadastre todas as variáveis antes do primeiro build**, nos ambientes **Production e Preview** (sem elas em Preview, o build dos previews de branch e de PR falha):
@@ -261,6 +263,30 @@ Confira também:
 ### 10. Aceite do Mercado Pago
 
 Com o webhook do passo 5, faça os oito itens da [spec da 3b](../superpowers/specs/2026-12-29-fase-3b-mercadopago-design.md), com os cartões de teste do [`mercadopago-sandbox.md`](mercadopago-sandbox.md). O túnel não é usado.
+
+## Frete (Melhor Envio)
+
+O backend só **cota** o frete; a etiqueta é comprada pelo FacilWork. Em produção (`NODE_ENV=production`, como na homologação) ele **não sobe sem os três valores** abaixo: grave-os **antes** do push no `main` que leva a Fase 3c, senão o deploy falha na migração e volta à release anterior.
+
+1. No painel do Melhor Envio do **sandbox** (`sandbox.melhorenvio.com.br`), em **Integrações > Permissões de acesso**, gere um token pessoal só com a permissão `shipping-calculate`. Não é um aplicativo OAuth.
+2. Grave, **um comando por vez**. O ambiente é `sandbox` na homologação; o identificador é o nome e um e-mail de contato técnico, no formato `Yespack (email@dominio)`. Para regravar um parâmetro que já existe, troque `--tags Key=project,Value=facilecommerce` por `--overwrite`.
+
+```bash
+bash -c 'read -rsp "Token do Melhor Envio: " V; echo; [ -n "$V" ] || { echo "vazio, nada gravado"; exit 1; }; printf "%s" "$V" | aws ssm put-parameter --profile facilecommerce --no-cli-pager --name /facilecommerce/yespack/MELHORENVIO_TOKEN --type SecureString --value file:///dev/stdin --tags Key=project,Value=facilecommerce --query Version --output text'
+bash -c 'read -rsp "Ambiente (sandbox ou production): " V; echo; [ -n "$V" ] || { echo "vazio, nada gravado"; exit 1; }; printf "%s" "$V" | aws ssm put-parameter --profile facilecommerce --no-cli-pager --name /facilecommerce/yespack/MELHORENVIO_ENVIRONMENT --type SecureString --value file:///dev/stdin --tags Key=project,Value=facilecommerce --query Version --output text'
+bash -c 'read -rsp "Identificador, ex. Yespack (email): " V; echo; [ -n "$V" ] || { echo "vazio, nada gravado"; exit 1; }; printf "%s" "$V" | aws ssm put-parameter --profile facilecommerce --no-cli-pager --name /facilecommerce/yespack/MELHORENVIO_USER_AGENT --type SecureString --value file:///dev/stdin --tags Key=project,Value=facilecommerce --query Version --output text'
+```
+
+3. O usuário de deploy **grava, mas não lê nem lista** parâmetros. Para conferir os três nomes e valores, use o console da AWS, em **Systems Manager > Parameter Store**.
+4. Faça o [deploy](#deploy-e-rollback). O `deploy.sh` roda o seed em **todo** deploy, que cria ou atualiza as opções de entrega, apaga a antiga "Entrega de teste [FICTÍCIO]" e reaplica o endereço de origem.
+
+**A origem do frete vem do perfil.** Endereço e serviços estão em `stores/yespack/profile.json` e são reaplicados a cada deploy: uma mudança do endereço do local de estoque feita no admin é sobrescrita. Mude no perfil. Um serviço retirado do perfil deixa de aparecer na loja, mas a opção dele continua no admin até ser apagada lá.
+
+**Frete grátis:** no admin, página **Frete grátis**.
+
+**Produtos de demonstração:** num banco que já tinha o seed de demonstração, rode-o de novo ([passo 6](#6-admin-dados-de-demonstração-e-chave-publicável)) para os produtos `[FICTÍCIO]` ganharem as medidas da folha aberta; produto sem folha ou sem peso e gramatura não é cotado.
+
+O aceite do frete são os oito itens da [spec da 3c](../superpowers/specs/2026-12-30-fase-3c-melhor-envio-design.md#aceite). No sandbox, confira também os ids dos serviços do perfil (1 PAC, 2 SEDEX, 3 .Package, 4 .Com).
 
 ## Operação
 

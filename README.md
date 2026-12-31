@@ -77,7 +77,7 @@ Separadamente: `pnpm backend:dev` e `pnpm store:dev`.
 
 ## Atacado e dados técnicos
 
-**Dados técnicos.** No admin, a página do produto tem o painel de dados técnicos: padrão do produto e o que cada variante sobrescreve (material, gramatura, cor, visor, medidas montadas, quantidade mínima, múltiplo, prazo). As listas de material, cor e visor ficam em **Atributos**. Peso e medidas de expedição são os campos nativos da variante.
+**Dados técnicos.** No admin, a página do produto tem o painel de dados técnicos: padrão do produto e o que cada variante sobrescreve (material, gramatura, cor, visor, medidas montadas, quantidade mínima, múltiplo, prazo). As listas de material, cor e visor ficam em **Atributos**. Peso e medidas de expedição (folha aberta e espessura por unidade) são os campos nativos da variante.
 
 **Atacado.** A página **Atacado** define as faixas da loja (quantidade e % de desconto) e lista as sobrescritas em R$ por variante. Os preços de faixa são recalculados quando as faixas, as sobrescritas ou o preço base mudam; preço com quantidade mínima editado à mão é substituído. `features.wholesale` no `profile.json` liga e desliga o atacado; a troca vale no próximo deploy ou reinício, quando o backend recalcula todas as faixas na subida.
 
@@ -114,9 +114,9 @@ Os endereços antigos do starter (`/br/store`, `/br/products/...`, `/br/cart`, `
 **Checkout.** Página única: contato, comprador (CPF, ou CNPJ com razão social e situação no ICMS), entrega, frete e pagamento. O backend recusa a conclusão sem comprador válido ou sem telefone com DDD. Formato dos dados no pedido: [`docs/contratos/pedido-comprador.md`](docs/contratos/pedido-comprador.md).
 
 - **CEP:** a loja preenche o endereço por `GET /store/cep/:cep` (backend: ViaCEP e, se falhar, BrasilAPI; 3 s por serviço, cache de 24 h, 30 consultas por IP a cada 10 minutos). Se a consulta falhar, o cliente digita o endereço. É a única chamada a serviço externo do checkout.
-- **Entrega de teste:** o seed cria a opção **Entrega de teste [FICTÍCIO]** (R$ 25,00, 5 dias úteis depois da produção) a partir de `testShipping` no `profile.json`. O seed só cria a opção que falta; mudar o perfil não altera a que já existe.
+- **Frete:** cotado no Melhor Envio, no carrinho (campo de CEP) e no checkout. Sem cotação não há opção para escolher: veja [Melhor Envio](#melhor-envio-frete).
 - **Pagamento:** Mercado Pago (Checkout Pro, PIX e cartão). Sem as credenciais no backend, a loja sobe mas não paga: veja [Mercado Pago](#mercado-pago).
-- Num banco anterior à Fase 3a, o `db:migrate` não roda o seed de novo: use `pnpm seed:demo` (em `apps/backend`) para criar a entrega de teste.
+- Num banco que já existia, o `db:migrate` não roda o seed de novo: use `pnpm seed:store` (em `apps/backend`) para criar as opções de entrega.
 
 **Busca e filtros** (`/produtos` e `/categoria/[slug]`), pela URL:
 
@@ -154,6 +154,20 @@ Para pagar na loja local, o backend precisa das credenciais de um **usuário de 
 
 Passo a passo, cartões de teste e o que o admin mostra: [`docs/operacao/mercadopago-sandbox.md`](docs/operacao/mercadopago-sandbox.md). Num banco anterior à 3b, rode `pnpm medusa db:migrate` e `pnpm seed:demo` em `apps/backend`. Os testes automatizados usam uma API do MP falsa e não precisam de nada disso.
 
+## Melhor Envio (frete)
+
+Para cotar na loja local, preencha em `apps/backend/.env`:
+
+| Variável | Valor |
+|---|---|
+| `MELHORENVIO_TOKEN` | token pessoal com a permissão `shipping-calculate` (painel do Melhor Envio, Integrações > Permissões de acesso) |
+| `MELHORENVIO_ENVIRONMENT` | `sandbox` ou `production` |
+| `MELHORENVIO_USER_AGENT` | nome e e-mail de contato técnico: `Yespack (email@dominio)` |
+
+Depois rode `pnpm seed:store` em `apps/backend` (cria as opções de entrega) e reinicie o backend. Sem o token, o backend sobe sem frete e o checkout não finaliza. Com o token, as três são obrigatórias; em produção, sempre.
+
+Os volumes saem dos dados de envio de cada variante: comprimento e largura da folha aberta, espessura (`height`) e peso por unidade (vazio = área × gramatura). A origem e os serviços vêm do `profile.json`; o frete grátis, da página **Frete grátis** do admin. A loja só cota e registra: a etiqueta é comprada pelo FacilWork. Dados gravados no pedido: [`docs/contratos/frete.md`](docs/contratos/frete.md). Os testes automatizados simulam a API.
+
 ## Verificações e testes
 
 | Comando (na raiz) | O que faz |
@@ -165,6 +179,8 @@ Passo a passo, cartões de teste e o que o admin mostra: [`docs/operacao/mercado
 | `pnpm --filter @facilecommerce/backend test:integration:http` | integração HTTP (precisa do Postgres no ar) |
 | `pnpm --filter @facilecommerce/backend test:integration:modules` | testes em `src/modules/*/__tests__` (precisa do Postgres no ar) |
 | `pnpm build` | build do backend e da loja (**a loja precisa do backend no ar**, veja abaixo) |
+
+O build do backend precisa passar por `pnpm` (script ou `pnpm exec medusa build`): chamar a CLI direto com `node` falha em `@medusajs/cloud/admin`, que só o ambiente montado pelo `pnpm` resolve.
 
 Os testes de integração criam um banco temporário e não precisam de `.env`: os padrões estão em `apps/backend/integration-tests/test-env.js` e usam módulos em memória (não o Redis local).
 
@@ -216,7 +232,7 @@ O procedimento automatizado é da Fase 5 (parte 5b). Hoje, à mão:
 
 ## Produção
 
-O deploy está em [Homologação](#homologação-deploy). Defina `NODE_ENV=production` (a variável é obrigatória; só em produção os segredos são validados). Em produção o backend recusa `REDIS_URL` ausente; CORS com `*` ou em forma de regex; `JWT_SECRET`, `COOKIE_SECRET` e `STORE_SERVER_SECRET` ausentes, curtos (menos de 32 caracteres) ou de exemplo; `STORE_PUBLIC_URL` sem https; `MERCADOPAGO_API_URL` diferente da API oficial; e `S3_FILE_BUCKET`, `S3_FILE_URL` ou `S3_REGION` ausentes.
+O deploy está em [Homologação](#homologação-deploy). Defina `NODE_ENV=production` (a variável é obrigatória; só em produção os segredos são validados). Em produção o backend recusa `REDIS_URL` ausente; CORS com `*` ou em forma de regex; `JWT_SECRET`, `COOKIE_SECRET` e `STORE_SERVER_SECRET` ausentes, curtos (menos de 32 caracteres) ou de exemplo; `STORE_PUBLIC_URL` sem https; `MERCADOPAGO_API_URL` diferente da API oficial; `MELHORENVIO_TOKEN`, `MELHORENVIO_ENVIRONMENT` ou `MELHORENVIO_USER_AGENT` ausentes; e `S3_FILE_BUCKET`, `S3_FILE_URL` ou `S3_REGION` ausentes.
 
 ## Homologação (deploy)
 
