@@ -168,6 +168,23 @@ Depois rode `pnpm seed:store` em `apps/backend` (cria as opções de entrega) e 
 
 Os volumes saem dos dados de envio de cada variante: comprimento e largura da folha aberta, espessura (`height`) e peso por unidade (vazio = área × gramatura). A origem e os serviços vêm do `profile.json`; o frete grátis, da página **Frete grátis** do admin. A loja só cota e registra: a etiqueta é comprada pelo FacilWork. Dados gravados no pedido: [`docs/contratos/frete.md`](docs/contratos/frete.md). Os testes automatizados simulam a API.
 
+## E-mails (Amazon SES)
+
+Os e-mails do pedido (confirmação, envio, cancelamento e o aviso de pedido novo ao dono) saem pelo Amazon SES. No desenvolvimento não precisa de nada: sem `EMAIL_FROM`, o provider `local` do Medusa atende o canal, sem enviar (o quadro **E-mails** do admin mostra "Enviado"). Com `EMAIL_FROM`, e sempre em produção, todas estas são obrigatórias:
+
+| Variável | Valor |
+|---|---|
+| `EMAIL_FROM` | só o endereço do remetente (`pedidos@yespack.com.br`), sem nome |
+| `EMAIL_OWNER_TO` | quem recebe o aviso de pedido novo |
+| `SES_REGION` | região do SES (`us-east-1`) |
+| `SES_CONFIGURATION_SET` | o *configuration set* (`facilecommerce-yespack`) |
+| `ADMIN_PUBLIC_URL` | endereço do admin, usado no link do aviso ao dono (https em produção) |
+| `BACKEND_PUBLIC_URL` | endereço público do backend, de onde sai o logo (https em produção) |
+
+`SES_ENDPOINT` é opcional e existe só para os testes (um SES falso); em produção é recusada.
+
+Não há chave de acesso: na AWS o SDK usa o papel da instância. Na homologação os valores vêm do `cdk deploy`. Regras e rotas: [`docs/contratos/emails.md`](docs/contratos/emails.md); DNS, Google Workspace e sandbox do SES: [`docs/operacao/homologacao.md`](docs/operacao/homologacao.md#e-mails-amazon-ses-e-google-workspace).
+
 ## Verificações e testes
 
 | Comando (na raiz) | O que faz |
@@ -232,7 +249,7 @@ O procedimento automatizado é da Fase 5 (parte 5b). Hoje, à mão:
 
 ## Produção
 
-O deploy está em [Homologação](#homologação-deploy). Defina `NODE_ENV=production` (a variável é obrigatória; só em produção os segredos são validados). Em produção o backend recusa `REDIS_URL` ausente; CORS com `*` ou em forma de regex; `JWT_SECRET`, `COOKIE_SECRET` e `STORE_SERVER_SECRET` ausentes, curtos (menos de 32 caracteres) ou de exemplo; `STORE_PUBLIC_URL` sem https; `MERCADOPAGO_API_URL` diferente da API oficial; `MELHORENVIO_TOKEN`, `MELHORENVIO_ENVIRONMENT` ou `MELHORENVIO_USER_AGENT` ausentes; e `S3_FILE_BUCKET`, `S3_FILE_URL` ou `S3_REGION` ausentes.
+O deploy está em [Homologação](#homologação-deploy). Defina `NODE_ENV=production` (a variável é obrigatória; só em produção os segredos são validados). Em produção o backend recusa `REDIS_URL` ausente; CORS com `*` ou em forma de regex; `JWT_SECRET`, `COOKIE_SECRET` e `STORE_SERVER_SECRET` ausentes, curtos (menos de 32 caracteres) ou de exemplo; `STORE_PUBLIC_URL` sem https; `MERCADOPAGO_API_URL` diferente da API oficial; `MELHORENVIO_TOKEN`, `MELHORENVIO_ENVIRONMENT` ou `MELHORENVIO_USER_AGENT` ausentes; `EMAIL_FROM`, `EMAIL_OWNER_TO`, `SES_REGION`, `SES_CONFIGURATION_SET`, `ADMIN_PUBLIC_URL` ou `BACKEND_PUBLIC_URL` ausentes (as duas URLs sem https também); `SES_ENDPOINT` preenchida; e `S3_FILE_BUCKET`, `S3_FILE_URL` ou `S3_REGION` ausentes.
 
 ## Homologação (deploy)
 

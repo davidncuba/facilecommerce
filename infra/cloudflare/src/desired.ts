@@ -15,6 +15,25 @@ export interface DnsRecord {
   proxied: boolean
 }
 
+// Registro de e-mail, sempre só DNS. "exact" compara o registro do nome e tipo;
+// "spf" e "dmarc" trocam só o TXT daquele assunto e deixam os outros TXT.
+export interface MailRecord {
+  type: "MX" | "TXT" | "CNAME"
+  name: string
+  content: string
+  priority?: number
+  match: "exact" | "spf" | "dmarc"
+  // Aparece no plano, mas ainda não é aplicado (MX do Google sem --workspace-ready).
+  pending?: boolean
+}
+
+// O que o cdk deploy da FacileStore-yespack grava no SSM.
+export interface Ses {
+  dkim: { name: string; value: string }[]
+  mailFrom: string
+  mailFromMx: string
+}
+
 export interface SslRule {
   ref: string
   description: string
@@ -47,6 +66,7 @@ export interface AccessApp {
 
 export interface Desired {
   dns: DnsRecord[]
+  mail: MailRecord[]
   sslRule: SslRule
   headerRule: HeaderRule
   originCert: { hostnames: string[]; validityDays: number; requestType: "origin-ecc" }
@@ -58,8 +78,83 @@ const EMAILS_POLICY = "facilecommerce-emails"
 const BYPASS_POLICY = "facilecommerce-acme-bypass"
 const SESSION = "24h"
 
-export function desiredState({ appIp, accessEmails }: { appIp: string; accessEmails: string[] }): Desired {
+const hostname = (value: string) => value.trim().replace(/\.+$/, "").toLowerCase()
+
+// O SES devolve o nome completo; um nome relativo ganha a zona.
+const fqdn = (name: string) => {
+  const host = hostname(name)
+  return host === ZONE || host.endsWith(`.${ZONE}`) ? host : `${host}.${ZONE}`
+}
+
+// A Cloudflare pode devolver o TXT entre aspas, e o admin do Google copiar em pedaços.
+export const txtValue = (value: string) => {
+  const text = value.replace(/[\r\n]/g, "").trim()
+  return /^".*"$/.test(text) ? text.slice(1, -1).replace(/"\s*"/g, "") : text
+}
+
+function mailRecords({
+  ses,
+  googleDkim,
+  workspaceReady,
+}: {
+  ses: Ses
+  googleDkim: string | null
+  workspaceReady: boolean
+}): MailRecord[] {
+  const mailFrom = fqdn(ses.mailFrom)
+  // No raiz, o SPF do SES tomaria o lugar do SPF do Google.
+  if (hostname(ses.mailFrom) !== mailFrom || UNTOUCHABLE.includes(mailFrom)) {
+    throw new Error(`O MAIL FROM do SES precisa ser um subdomínio de ${ZONE}, como envio.${ZONE}.`)
+  }
+  const dkim = ses.dkim.map(({ name, value }): MailRecord => {
+    const record = fqdn(name)
+    if (!record.endsWith(`._domainkey.${ZONE}`)) {
+      throw new Error(`Nome de DKIM do SES inesperado: ${record}.`)
+    }
+    return { type: "CNAME", name: record, content: hostname(value), match: "exact" }
+  })
+  const google = googleDkim === null ? null : txtValue(googleDkim)
+  if (google !== null && !/^v=DKIM1;.*p=[A-Za-z0-9+/]/.test(google)) {
+    throw new Error("O valor de --google-dkim precisa ser o TXT do admin do Workspace (v=DKIM1; k=rsa; p=...).")
+  }
+  return [
+    ...dkim,
+    { type: "MX", name: mailFrom, content: hostname(ses.mailFromMx), priority: 10, match: "exact" },
+    { type: "TXT", name: mailFrom, content: "v=spf1 include:amazonses.com -all", match: "spf" },
+    {
+      type: "MX",
+      name: ZONE,
+      content: "smtp.google.com",
+      priority: 1,
+      match: "exact",
+      ...(workspaceReady ? {} : { pending: true }),
+    },
+    { type: "TXT", name: ZONE, content: "v=spf1 include:_spf.google.com -all", match: "spf" },
+    {
+      type: "TXT",
+      name: `_dmarc.${ZONE}`,
+      content: `v=DMARC1; p=reject; rua=mailto:contato@${ZONE}`,
+      match: "dmarc",
+    },
+    ...(google === null
+      ? []
+      : [{ type: "TXT" as const, name: `google._domainkey.${ZONE}`, content: google, match: "exact" as const }]),
+  ]
+}
+
+export function desiredState({
+  appIp,
+  accessEmails,
+  ...mail
+}: {
+  appIp: string
+  accessEmails: string[]
+  ses: Ses
+  googleDkim: string | null
+  workspaceReady: boolean
+}): Desired {
   return {
+    mail: mailRecords(mail),
     dns: [
       { type: "A", name: API, content: appIp, proxied: true },
       { type: "A", name: ADMIN, content: appIp, proxied: true },

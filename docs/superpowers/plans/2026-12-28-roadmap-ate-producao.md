@@ -155,6 +155,16 @@ Legenda: 🛑 = ponto que exige aprovação/insumo do responsável antes de segu
 
 **Feito:** parte 3c no código (frete do Melhor Envio no carrinho e no checkout, volumes de até 30 kg, frete grátis no admin, quadro "Frete" no pedido, contrato [`frete.md`](../../contratos/frete.md)), com testes contra uma API simulada. Aceite no sandbox feito com o responsável em 2026-12-31 (frete por CEP e quantidade, frete grátis, pedido `APRO` e quadro "Frete" no admin; o Melhor Envio fora do ar fica com os testes automáticos). No aceite saíram três ajustes do carrinho, já em `main`: pausa de 1 s na quantidade, spinner no frete e opções do mais barato ao mais caro ([design](../specs/2026-12-31-carrinho-pausa-quantidade-design.md)). Ver `2026-12-30-fase-3c-melhor-envio.md`. A compra da etiqueta e a NF-e são do FacilWork (Fase 4).
 
+**Feito no código:** parte 3d (e-mails do pedido pelo Amazon SES: confirmação, envio, cancelamento e aviso ao dono; quadro "E-mails" no admin com reenvio e correção do endereço; identidade do SES no CDK e registros de DNS no script da Cloudflare; contrato [`emails.md`](../../contratos/emails.md)), com testes contra um SES simulado. **O aceite com o responsável está pendente** (Workspace, `cdk deploy`, DNS e os itens da [spec](../specs/2026-12-31-fase-3d-emails-ses-design.md#aceite); ver [`homologacao.md`](../../operacao/homologacao.md#e-mails-amazon-ses-e-google-workspace)). Ver `2026-12-31-fase-3d-emails-ses.md`.
+
+**Pendências menores da 3d** (nenhuma impede o lançamento):
+- Migrar `@react-email/components` (descontinuado) para o sucessor `react-email`.
+- A falha transitória do SES é tentada de novo dentro do envio pelo SDK da AWS (até 3 tentativas); se ainda falhar, o e-mail fica como "Falhou" em `email_errors` e o dono usa "Reenviar". O evento não tenta de novo, porque os eventos do core saem com uma tentativa só.
+- Variável `id` sombreada na stack da loja do CDK (`infra/cdk/lib/store-stack.ts`).
+- Desestruturação frágil num teste de `main` do `infra/cloudflare`.
+- Se o SES aceitar o e-mail e a resposta se perder (tempo esgotado), a nova tentativa do SDK pode mandar o mesmo e-mail duas vezes. Raro; aceito, porque um e-mail repetido pesa menos que um que não sai.
+- Fases anteriores ainda gravam no log o texto cru do erro (`mercadopago-webhook.ts`, `sync-option-attributes.ts`, `recalculate-wholesale-on-price-change.ts`). Trocar pelo nome do erro, como já fazem os e-mails e o `scrub-cart-buyer.ts`.
+
 **Antes do lançamento, herdado da 3c:**
 - `MELHORENVIO_ENVIRONMENT=production`, com um token de produção (parâmetros no SSM, ver [`homologacao.md`](../../operacao/homologacao.md)).
 - Dados de envio reais dos produtos (folha aberta, espessura, peso ou gramatura, prazo de produção).
@@ -282,6 +292,10 @@ Legenda: 🛑 = ponto que exige aprovação/insumo do responsável antes de segu
 - Zerar o banco (tirar os dados de demonstração e de teste: produtos `[FICTÍCIO]`, pedidos e pagamentos do aceite da 5a; combinado com o responsável em 2026-12-30).
 - Apagar do S3 as exportações CSV antigas, que têm dados pessoais. Não há regra de expiração (o S3 não filtra pelo meio do nome): precisa de uma rotina no backend.
 - O M7 da 3b (Orders mortas no job de reconciliação), acima em "Antes da produção".
+
+**Antes do lançamento, herdado da 3d:**
+- Pedir à AWS o acesso de produção do SES (a conta começa no sandbox e só envia a endereços verificados).
+- Concedido o acesso, restringir o recurso da política de envio (`infra/cdk/lib/store-stack.ts`) de `identity/*` de volta à identidade do domínio `yespack.com.br`.
 
 **Entrega:** dados reais (catálogo via sincronização FacilWork com simulação aprovada, fotos, preços, faixas de atacado), páginas de políticas e dados empresariais (LGPD, CDC, Decreto 7.962/2013), testes E2E mobile/desktop, carga básica, checklist de segurança, projeto Vercel com domínio, Google Merchant Center (após validar feed), credenciais **live**.
 **Aceite:** checklist de produção aprovado e **pedido piloto real autorizado**, rastreável do checkout à expedição.

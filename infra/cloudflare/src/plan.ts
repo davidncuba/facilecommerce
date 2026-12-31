@@ -1,10 +1,13 @@
 import {
+  txtValue,
   UNTOUCHABLE,
+  ZONE,
   type AccessApp,
   type AccessPolicy,
   type Desired,
   type DnsRecord,
   type HeaderRule,
+  type MailRecord,
   type SslRule,
 } from "./desired"
 
@@ -14,6 +17,7 @@ export interface CurrentRecord {
   name: string
   content: string
   proxied: boolean
+  priority?: number
 }
 
 export interface CurrentRule {
@@ -71,6 +75,10 @@ export type Action =
   | ({ kind: "origin-cert" } & Desired["originCert"])
   | { kind: "dns-create"; record: DnsRecord }
   | { kind: "dns-update"; id: string; record: DnsRecord }
+  | { kind: "mail-create"; record: MailRecord }
+  // replaces: conteúdo que está na zona hoje.
+  | { kind: "mail-update"; id: string; record: MailRecord; replaces: string }
+  | { kind: "mail-pending"; record: MailRecord }
   | ({ kind: "ruleset-create" } & RuleAction)
   | ({ kind: "rule-add"; rulesetId: string } & RuleAction)
   | ({ kind: "rule-update"; rulesetId: string; ruleId: string } & RuleAction)
@@ -99,6 +107,70 @@ function planDns(records: DnsRecord[], current: CurrentRecord[]): Action[] {
     }
     if (first.content === record.content && first.proxied === record.proxied) return []
     return [{ kind: "dns-update", id: first.id, record }]
+  })
+}
+
+const mailContent = (type: string, content: string) =>
+  type === "TXT" ? txtValue(content) : content === "." ? content : content.replace(/\.$/, "").toLowerCase()
+
+const TAGS = { spf: /^v=spf1(\s|$)/i, dmarc: /^v=DMARC1\s*(;|$)/i }
+
+// O único registro que o desejado substitui; sem nenhum, ele é criado.
+function mailTarget(record: MailRecord, current: CurrentRecord[]): CurrentRecord | undefined {
+  const { type, name, match } = record
+  // No raiz, só MX e TXT; no www, nada.
+  if (UNTOUCHABLE.includes(name) && !(name === ZONE && type !== "CNAME")) {
+    throw new Error(`Este script não escreve ${type} em ${name}.`)
+  }
+  // Fora do raiz (onde a Cloudflare o achata), um CNAME não convive com MX nem TXT.
+  if (type !== "CNAME" && name !== ZONE && current.some((c) => c.name === name && c.type === "CNAME")) {
+    throw new Error(`Há um CNAME em ${name}, onde vai um ${type}. Apague-o no painel da Cloudflare antes.`)
+  }
+  const types = type === "CNAME" ? ADDRESS_TYPES : [type]
+  let found = current.filter((c) => c.name === name && types.includes(c.type))
+  if (match !== "exact") found = found.filter((c) => TAGS[match].test(txtValue(c.content)))
+  const [first] = found
+  if (found.length > 1 || (first && first.type !== type)) {
+    const what = match === "exact" ? type : `TXT ${match === "spf" ? "v=spf1" : "v=DMARC1"}`
+    throw new Error(
+      `Registro conflitante para o ${what} em ${name}: ${found.map((c) => `${c.type} ${c.content}`).join(", ")}. ` +
+        `Deixe um só, ou nenhum, no painel da Cloudflare.`
+    )
+  }
+  return first
+}
+
+function sameMail(record: MailRecord, found: CurrentRecord): boolean {
+  return (
+    mailContent(record.type, found.content) === record.content &&
+    (record.priority === undefined || found.priority === record.priority) &&
+    (record.type !== "CNAME" || !found.proxied)
+  )
+}
+
+function planMail(records: MailRecord[], current: CurrentRecord[]): Action[] {
+  return records.flatMap((record): Action[] => {
+    // Pendente não escreve nada, então um conflito ainda não impede o resto.
+    if (record.pending) {
+      const done = current.some(
+        (c) => c.name === record.name && c.type === record.type && sameMail(record, c)
+      )
+      return done ? [] : [{ kind: "mail-pending", record }]
+    }
+    const found = mailTarget(record, current)
+    if (!found) return [{ kind: "mail-create", record }]
+    if (sameMail(record, found)) return []
+    // No raiz só sai o MX nulo: outro MX pode estar recebendo e-mail.
+    if (
+      record.type === "MX" &&
+      record.name === ZONE &&
+      ![".", record.content].includes(mailContent("MX", found.content))
+    ) {
+      throw new Error(
+        `Há um MX em ${ZONE} apontando para ${found.content}. Apague-o no painel da Cloudflare antes.`
+      )
+    }
+    return [{ kind: "mail-update", id: found.id, record, replaces: mailContent(record.type, found.content) }]
   })
 }
 
@@ -177,6 +249,7 @@ export function plan(desired: Desired, current: Current): Action[] {
   return [
     ...(current.originCertExists ? [] : [{ kind: "origin-cert" as const, ...desired.originCert }]),
     ...planDns(desired.dns, current.dns),
+    ...planMail(desired.mail, current.dns),
     ...planRule(
       { phase: "http_config_settings", rule: desired.sslRule },
       current.configRuleset,
@@ -213,6 +286,10 @@ function describeRecord(record: DnsRecord): string {
   return `${record.type} ${record.name} -> ${record.content}${record.proxied ? " (proxied)" : ""}`
 }
 
+function describeMail({ type, name, content, priority }: MailRecord): string {
+  return `${type} ${name} -> ${content}${priority === undefined ? "" : ` (prioridade ${priority})`}`
+}
+
 export function describe(action: Action): string {
   switch (action.kind) {
     case "origin-cert":
@@ -221,6 +298,12 @@ export function describe(action: Action): string {
       return `criar DNS ${describeRecord(action.record)}`
     case "dns-update":
       return `atualizar DNS ${describeRecord(action.record)}`
+    case "mail-create":
+      return `criar DNS ${describeMail(action.record)}`
+    case "mail-update":
+      return `atualizar DNS ${describeMail(action.record)} (no lugar de ${action.replaces})`
+    case "mail-pending":
+      return `pendente: ${describeMail(action.record)}. Crie o Workspace e rode com --workspace-ready`
     case "ruleset-create":
     case "rule-add":
       return `criar ${describeRule(action)}`

@@ -1,7 +1,7 @@
 import { describe as suite, expect, it } from "vitest"
 import { createApi } from "../src/api"
-import { run } from "../src/main"
-import type { Secrets } from "../src/secrets"
+import { parseArgs, run } from "../src/main"
+import { ssmSecrets, type Secrets } from "../src/secrets"
 
 const TOKEN = "cf-token-muito-secreto"
 const ORIGIN = "segredo-de-origem-0123456789abcdef"
@@ -12,6 +12,12 @@ interface Call {
   method: string
   path: string
   body?: any
+}
+
+const SES = {
+  dkim: [1, 2, 3].map((i) => ({ name: `t${i}._domainkey.yespack.com.br`, value: `t${i}.dkim.amazonses.com` })),
+  mailFrom: "envio.yespack.com.br",
+  mailFromMx: "feedback-smtp.us-east-1.amazonses.com",
 }
 
 // Cloudflare em memória: começa com a zona vazia e guarda o que é escrito.
@@ -66,16 +72,24 @@ function fakeSecrets(overrides: Partial<Secrets> = {}) {
     hasOriginAuthSecret: async () => true,
     hasOriginCert: async () => false,
     saveOriginCert: async (cert, key) => void saved.push({ cert, key }),
+    ses: async () => SES,
     ...overrides,
   }
   return { secrets, reads, saved }
 }
 
-async function execute(apply: boolean, cloudflare = fakeCloudflare(), ssm = fakeSecrets()) {
+async function execute(
+  apply: boolean,
+  cloudflare = fakeCloudflare(),
+  ssm = fakeSecrets(),
+  flags: { workspaceReady?: boolean; googleDkim?: string } = {}
+) {
   const output: string[] = []
   let error = ""
   await run({
     apply,
+    workspaceReady: flags.workspaceReady ?? true,
+    googleDkim: flags.googleDkim ?? null,
     secrets: ssm.secrets,
     appIp: async () => "203.0.113.10",
     fetch: cloudflare.fetchImpl,
@@ -118,6 +132,7 @@ suite("aplicação", () => {
       "POST /zones/z/dns_records",
       "POST /zones/z/dns_records",
       "POST /zones/z/dns_records",
+      ...Array(8).fill("POST /zones/z/dns_records"),
       "PUT /zones/z/rulesets/phases/http_config_settings/entrypoint",
       "PUT /zones/z/rulesets/phases/http_request_late_transform/entrypoint",
       "POST /accounts/acc/access/identity_providers",
@@ -127,7 +142,7 @@ suite("aplicação", () => {
       "POST /accounts/acc/access/apps",
       "POST /accounts/acc/access/apps",
     ])
-    const [certificate, , , , ssl, header, otp, policy, bypass, admin, , acme] = result.writes.map((call) => call.body)
+    const [certificate, , , , , , , , , , , , ssl, header, otp, policy, bypass, admin, , acme] = result.writes.map((call) => call.body)
     expect(certificate).toEqual({
       csr: "CSR",
       hostnames: ["api.yespack.com.br", "admin.yespack.com.br"],
@@ -145,9 +160,9 @@ suite("aplicação", () => {
       domain: "admin.yespack.com.br",
       type: "self_hosted",
       session_duration: "24h",
-      // ids devolvidos pelas criações do provedor (6º) e da política (7º)
-      allowed_idps: ["novo-6"],
-      policies: [{ id: "novo-7", precedence: 1 }],
+      // ids devolvidos pelas criações do provedor (14º) e da política (15º)
+      allowed_idps: ["novo-14"],
+      policies: [{ id: "novo-15", precedence: 1 }],
     })
     expect(bypass).toEqual({
       name: "facilecommerce-acme-bypass",
@@ -161,7 +176,7 @@ suite("aplicação", () => {
       domain: "homolog.yespack.com.br/.well-known/acme-challenge",
       type: "self_hosted",
       session_duration: "24h",
-      policies: [{ id: "novo-8", precedence: 1 }],
+      policies: [{ id: "novo-16", precedence: 1 }],
     })
   })
 
@@ -230,5 +245,87 @@ suite("cliente da API", () => {
     }) as typeof fetch)
     const error = await api.get("/zones", "Zone: Read").catch((e: Error) => e)
     assertNoSecrets(String((error as Error).message) + String((error as Error).cause ?? ""))
+  })
+})
+
+suite("e-mail", () => {
+  const dns = (writes: Call[]) => writes.filter((call) => call.path.endsWith("/dns_records")).map((call) => call.body)
+
+  it("manda só os campos que a API aceita em cada tipo", async () => {
+    const bodies = dns((await execute(true)).writes)
+    expect(bodies).toContainEqual({
+      type: "CNAME",
+      name: "t1._domainkey.yespack.com.br",
+      content: "t1.dkim.amazonses.com",
+      proxied: false,
+    })
+    expect(bodies).toContainEqual({ type: "MX", name: "yespack.com.br", content: "smtp.google.com", priority: 1 })
+    expect(bodies).toContainEqual({
+      type: "TXT",
+      name: "envio.yespack.com.br",
+      content: "v=spf1 include:amazonses.com -all",
+    })
+  })
+
+  it("sem --workspace-ready mostra o MX do Google como pendente e não o grava", async () => {
+    const cloudflare = fakeCloudflare()
+    const ssm = fakeSecrets()
+    const first = await execute(true, cloudflare, ssm, { workspaceReady: false })
+    expect(first.output).toContain("pendente")
+    expect(dns(first.writes).map((body) => body.content)).not.toContain("smtp.google.com")
+    cloudflare.calls.length = 0
+    ssm.secrets.hasOriginCert = async () => true
+    const second = await execute(true, cloudflare, ssm, { workspaceReady: false })
+    expect(second.writes).toEqual([])
+    expect(second.output).toContain("pendente")
+    expect(second.output).not.toContain("Aplicado")
+  })
+
+  it("grava o DKIM do Google informado", async () => {
+    const result = await execute(true, fakeCloudflare(), fakeSecrets(), { googleDkim: "v=DKIM1; k=rsa; p=AAAA" })
+    expect(dns(result.writes)).toContainEqual({
+      type: "TXT",
+      name: "google._domainkey.yespack.com.br",
+      content: "v=DKIM1; k=rsa; p=AAAA",
+    })
+  })
+
+  it("lê os valores do SES no SSM", async () => {
+    const names: string[] = []
+    const ssm = {
+      send: async (command: { input: { Name: string } }) => {
+        names.push(command.input.Name)
+        return { Parameter: { Value: command.input.Name.split("/").at(-1) } }
+      },
+    }
+    expect(await ssmSecrets(ssm as never).ses()).toEqual({
+      dkim: [1, 2, 3].map((i) => ({ name: `ses-dkim-${i}-name`, value: `ses-dkim-${i}-value` })),
+      mailFrom: "ses-mail-from",
+      mailFromMx: "ses-mail-from-mx",
+    })
+    expect(names.every((name) => name.startsWith("/facilecommerce/dns/"))).toBe(true)
+  })
+
+  it("parâmetro do SES ausente → pede o cdk deploy", async () => {
+    const ssm = {
+      send: async () => {
+        throw Object.assign(new Error("x"), { name: "ParameterNotFound" })
+      },
+    }
+    await expect(ssmSecrets(ssm as never).ses()).rejects.toThrow(
+      /\/facilecommerce\/dns\/ses-.*cdk deploy.*FacileStore-yespack/
+    )
+  })
+
+  it("lê as opções da linha de comando", () => {
+    expect(parseArgs([])).toEqual({ apply: false, workspaceReady: false, googleDkim: null })
+    expect(parseArgs(["--apply", "--workspace-ready", "--google-dkim", "v=DKIM1; p=A"])).toEqual({
+      apply: true,
+      workspaceReady: true,
+      googleDkim: "v=DKIM1; p=A",
+    })
+    for (const args of [["--outra"], ["--google-dkim"], ["--google-dkim", "--apply"]]) {
+      expect(() => parseArgs(args)).toThrow(/Uso/)
+    }
   })
 })

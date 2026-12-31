@@ -5,6 +5,7 @@ import {
   PutParameterCommand,
   SSMClient,
 } from "@aws-sdk/client-ssm"
+import type { Ses } from "./desired"
 
 export const PARAMETERS = {
   apiToken: "/facilecommerce/cloudflare/api-token",
@@ -14,6 +15,9 @@ export const PARAMETERS = {
   accessEmails: "/facilecommerce/config/access-emails",
 }
 
+// Gravados pelo CDK (store-stack): não são segredos.
+const DNS_PREFIX = "/facilecommerce/dns"
+
 export interface Secrets {
   apiToken(): Promise<string>
   accessEmails(): Promise<string>
@@ -22,6 +26,7 @@ export interface Secrets {
   // Verdadeiro só com certificado e chave: um sem o outro não serve.
   hasOriginCert(): Promise<boolean>
   saveOriginCert(cert: string, key: string): Promise<void>
+  ses(): Promise<Ses>
 }
 
 export function ssmSecrets(ssm: SSMClient): Secrets {
@@ -58,7 +63,26 @@ export function ssmSecrets(ssm: SSMClient): Secrets {
     }
   }
 
+  const dnsValue = async (suffix: string) => {
+    const name = `${DNS_PREFIX}/${suffix}`
+    const value = (await get(name, false))?.trim()
+    if (!value) {
+      throw new Error(`Falta o parâmetro ${name} no SSM. Rode antes o cdk deploy da FacileStore-yespack.`)
+    }
+    return value
+  }
+
   return {
+    ses: async () => ({
+      dkim: await Promise.all(
+        [1, 2, 3].map(async (i) => ({
+          name: await dnsValue(`ses-dkim-${i}-name`),
+          value: await dnsValue(`ses-dkim-${i}-value`),
+        }))
+      ),
+      mailFrom: await dnsValue("ses-mail-from"),
+      mailFromMx: await dnsValue("ses-mail-from-mx"),
+    }),
     apiToken: () => required(PARAMETERS.apiToken),
     accessEmails: () => required(PARAMETERS.accessEmails),
     originAuthSecret: () => required(PARAMETERS.originAuthSecret),

@@ -13,9 +13,14 @@ const melhorenvio = {
   MELHORENVIO_TOKEN: "token-me", MELHORENVIO_ENVIRONMENT: "sandbox",
   MELHORENVIO_USER_AGENT: "Loja (contato@loja.example)",
 }
+const email = {
+  EMAIL_FROM: "pedidos@yespack.com.br", EMAIL_OWNER_TO: "contato@yespack.com.br",
+  SES_REGION: "us-east-1", SES_CONFIGURATION_SET: "yespack",
+  ADMIN_PUBLIC_URL: "https://admin.yespack.com.br", BACKEND_PUBLIC_URL: "https://api.yespack.com.br",
+}
 const profilePath = `${__dirname}/../../../../../../stores/yespack/profile.json`
 const prod = {
-  ...base, ...mercadopago, ...s3, ...melhorenvio, STORE_PROFILE_PATH: profilePath, NODE_ENV: "production", REDIS_URL: "redis://r:6379/0",
+  ...base, ...mercadopago, ...s3, ...melhorenvio, ...email, STORE_PROFILE_PATH: profilePath, NODE_ENV: "production", REDIS_URL: "redis://r:6379/0",
   STORE_SERVER_SECRET: "s".repeat(32),
 }
 
@@ -189,4 +194,55 @@ it("produção exige o Melhor Envio", () => {
 it("o build da imagem passa sem o Melhor Envio", () => {
   const build = { ...prod, FACILE_BUILD: "1", MELHORENVIO_TOKEN: undefined, MELHORENVIO_ENVIRONMENT: undefined, MELHORENVIO_USER_AGENT: undefined }
   expect(validateEnv(build).melhorenvio).toBeNull()
+})
+
+it("sem EMAIL_FROM, email é null", () => expect(validateEnv(base).email).toBeNull())
+
+it("com o e-mail configurado, monta o bloco email", () =>
+  expect(validateEnv({ ...base, ...email, SES_ENDPOINT: "http://127.0.0.1:9878" }).email).toEqual({
+    from: "pedidos@yespack.com.br", ownerTo: "contato@yespack.com.br", region: "us-east-1",
+    configurationSet: "yespack", endpoint: "http://127.0.0.1:9878",
+    adminUrl: "https://admin.yespack.com.br", backendUrl: "https://api.yespack.com.br",
+  }))
+
+it("com EMAIL_FROM sem SES_REGION, lista \"SES_REGION: é obrigatória com EMAIL_FROM\"", () => {
+  for (const name of Object.keys(email).filter((key) => key !== "EMAIL_FROM")) {
+    expect(() => validateEnv({ ...base, ...email, [name]: "" })).toThrow(`${name}: é obrigatória com EMAIL_FROM`)
+  }
+})
+
+it("em produção sem EMAIL_FROM, lista \"EMAIL_FROM: é obrigatória em produção\"", () => {
+  for (const name of Object.keys(email)) {
+    expect(() => validateEnv({ ...prod, [name]: undefined })).toThrow(`${name}: é obrigatória em produção`)
+  }
+})
+
+it("EMAIL_FROM com nome ou <> é recusado: o provider monta o \"Yespack <...>\"", () => {
+  for (const value of ["Yespack <pedidos@yespack.com.br>", "<pedidos@yespack.com.br>", "pedidos"]) {
+    expect(() => validateEnv({ ...base, ...email, EMAIL_FROM: value }))
+      .toThrow("EMAIL_FROM: precisa ser só o endereço (pedidos@yespack.com.br)")
+  }
+})
+
+it("em produção, SES_ENDPOINT é recusado", () =>
+  expect(() => validateEnv({ ...prod, SES_ENDPOINT: "http://127.0.0.1:9878" })).toThrow(/SES_ENDPOINT/))
+
+it("em produção, ADMIN_PUBLIC_URL http:// é recusada", () => {
+  for (const name of ["ADMIN_PUBLIC_URL", "BACKEND_PUBLIC_URL"]) {
+    expect(() => validateEnv({ ...prod, [name]: "http://admin.yespack.com.br" }))
+      .toThrow(`${name}: precisa ser https em produção`)
+  }
+})
+
+it("URLs perdem a barra final", () =>
+  expect(validateEnv({
+    ...base, ...email,
+    ADMIN_PUBLIC_URL: "https://admin.yespack.com.br/", BACKEND_PUBLIC_URL: "https://api.yespack.com.br//",
+  }).email).toMatchObject({
+    adminUrl: "https://admin.yespack.com.br", backendUrl: "https://api.yespack.com.br",
+  }))
+
+it("o build da imagem passa sem o e-mail", () => {
+  const semEmail = Object.fromEntries(Object.keys(email).map((key) => [key, undefined]))
+  expect(validateEnv({ ...prod, ...semEmail, FACILE_BUILD: "1" }).email).toBeNull()
 })

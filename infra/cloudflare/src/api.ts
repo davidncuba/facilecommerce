@@ -174,7 +174,14 @@ export async function readCurrent(
     (r) => (r as PromiseFulfilledResult<any>).value
   )
   return {
-    dns: dns.map((r: any) => ({ id: r.id, type: r.type, name: r.name, content: r.content, proxied: !!r.proxied })),
+    dns: dns.map((r: any) => ({
+      id: r.id,
+      type: r.type,
+      name: r.name,
+      content: r.content,
+      proxied: !!r.proxied,
+      priority: r.priority,
+    })),
     configRuleset,
     transformRuleset,
     originCertExists,

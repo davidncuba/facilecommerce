@@ -98,10 +98,11 @@ describe("chaves reservadas do metadata do carrinho", () => {
       buyer: { name: "x" },
       payment_flags: [],
       payment_received: { mp_order_id: "ORD" },
+      email_errors: { "order_confirmed:order_1": { reason: "x", at: "y" } },
     }
     stripReservedMetadata(metadata)
     expect(metadata).toEqual({ buyer: { name: "x" } })
-    expect(RESERVED_METADATA_KEYS).toEqual(["payment_flags", "payment_received"])
+    expect(RESERVED_METADATA_KEYS).toEqual(["payment_flags", "payment_received", "email_errors"])
     expect(() => stripReservedMetadata(undefined)).not.toThrow()
     expect(() => stripReservedMetadata("x")).not.toThrow()
   })

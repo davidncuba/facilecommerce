@@ -1,5 +1,6 @@
 import type { SubscriberArgs, SubscriberConfig } from "@medusajs/framework"
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
+import { errorName } from "../lib/error-name"
 
 /** Caracteres do documento que a confirmação do pedido mostra. */
 const VISIBLE = 3
@@ -45,9 +46,8 @@ export default async function scrubCartBuyer({
       },
     })
   } catch (error) {
-    const reason = (error as { message?: string })?.message ?? String(error)
     logger.error(
-      `Falha ao limpar o comprador do carrinho do pedido ${data.id}: ${reason}`
+      `Falha ao limpar o comprador do carrinho do pedido ${data.id} (${errorName(error)})`
     )
   }
 }
