@@ -31,6 +31,8 @@ const withProductionEnv = async (fn: () => Promise<unknown>) => {
     S3_FILE_BUCKET: "balde-de-teste",
     S3_FILE_URL: "https://arquivos.loja.invalid",
     S3_REGION: "us-east-1",
+    // O SES falso da suíte (test-env.js) não vale em produção.
+    SES_ENDPOINT: "",
   })
   try {
     await fn()

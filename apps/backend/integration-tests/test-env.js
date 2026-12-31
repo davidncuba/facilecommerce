@@ -41,6 +41,20 @@ process.env.MELHORENVIO_TOKEN = "test-only-melhorenvio-token"
 process.env.MELHORENVIO_ENVIRONMENT = "sandbox"
 process.env.MELHORENVIO_USER_AGENT = "facilecommerce-testes (dev@example.com)"
 
+// SES de mentira: a suíte http sobe um servidor falso em SES_ENDPOINT
+// (global-setup.js). Atribuição direta pelo mesmo motivo do Mercado Pago. As
+// credenciais são fictícias: só para o SDK assinar o pedido ao servidor falso.
+process.env.EMAIL_FROM = "pedidos@yespack.com.br"
+process.env.EMAIL_OWNER_TO = "contato@yespack.com.br"
+process.env.SES_REGION = "us-east-1"
+process.env.SES_CONFIGURATION_SET = "test"
+process.env.SES_ENDPOINT = "http://127.0.0.1:9878"
+process.env.ADMIN_PUBLIC_URL = "https://admin.test"
+process.env.BACKEND_PUBLIC_URL = "https://api.test"
+process.env.AWS_ACCESS_KEY_ID = "test-only-aws-key"
+process.env.AWS_SECRET_ACCESS_KEY = "test-only-aws-secret"
+process.env.AWS_EC2_METADATA_DISABLED = "true"
+
 // Testes nunca usam o Redis local (compartilhado com o `pnpm dev`). O
 // jest.config.js e o medusa-config chamam loadEnv, que sempre carrega o .env
 // (com REDIS_URL). Uma string vazia não basta: o dotenv-expand trata "" como

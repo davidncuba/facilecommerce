@@ -49,7 +49,12 @@ type Metadata = Record<string, unknown>
  * carrinho (`api/middlewares.ts`): o core copia o `metadata` do carrinho para
  * o pedido, e o comprador poderia forjar marcas ou o bloqueio de pagamento.
  */
-export const RESERVED_METADATA_KEYS = ["payment_flags", "payment_received"] as const
+export const RESERVED_METADATA_KEYS = [
+  "payment_flags",
+  "payment_received",
+  // Falhas dos e-mails do pedido (`lib/email/send-order-email.ts`).
+  "email_errors",
+] as const
 
 /** Tira as chaves reservadas de um `metadata` enviado pela Store API. */
 export function stripReservedMetadata(metadata: unknown): void {
