@@ -139,7 +139,7 @@ Legenda: 🛑 = ponto que exige aprovação/insumo do responsável antes de segu
 **Feito:** parte 3b (Mercado Pago com PIX e cartão: provider, webhook assinado, reconciliação, página de retorno, marcas no pedido e "Pagamentos sem pedido", estorno pelo cancelamento no admin), com testes contra uma API do MP simulada. Ver `2026-12-29-fase-3b-mercadopago.md` e [`mercadopago-sandbox.md`](../../operacao/mercadopago-sandbox.md).
 
 **Pendente da 3b, o responsável precisa saber:**
-- O aceite no sandbox (os oito itens da spec) ainda não foi feito. Nele, confirmar também que `ticket` é o boleto e onde configurar as parcelas sem juros.
+- Aceite no sandbox: itens 1 (cartão `APRO`), 4 (assinatura errada recusada; avisos repetidos do MP caem no mesmo pedido, conferido nos logs) e 8 (testes) feitos em 2026-12-31. **Os itens 2, 3, 5, 6 e 7 ficam para antes do go-live** (decisão do responsável, 2026-12-31). Nele, confirmar também que `ticket` é o boleto e onde configurar as parcelas sem juros.
 - Antes de produção: credenciais de produção, URL fixa na AWS (a Fase 5 é a próxima) e conferir a configuração das parcelas sem juros.
 - **Antes da produção** (revisão final da 3b, M7 a M9):
   - Orders mortas (`expired`/`canceled`) mantêm a sessão do Medusa `pending`, e o job as consulta a cada 2 min por 48 h. Só as 50 mais novas entram por rodada: com muitos checkouts abandonados, um PIX antigo pago tarde pode ficar sem vez se o webhook se perder. Marcar a sessão como `canceled`/`error` quando a Order for terminal, ou revezar pela última consulta.
