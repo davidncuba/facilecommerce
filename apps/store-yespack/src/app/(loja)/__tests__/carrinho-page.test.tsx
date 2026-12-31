@@ -103,6 +103,22 @@ describe("página do carrinho", () => {
     expect(screen.getByRole("textbox", { name: "CEP" })).toHaveValue("01310100")
   })
 
+  it("sem cupom, mudar a quantidade não repete o formulário de cupom", async () => {
+    const page = () => Carrinho({ searchParams: Promise.resolve({}) })
+    const { rerender } = render(await page())
+
+    for (const quantity of [150, 200]) {
+      retrieveCart.mockResolvedValue({
+        ...cartWithItem,
+        items: [{ ...cartWithItem.items[0], quantity }],
+      })
+      rerender(await page())
+    }
+
+    expect(screen.getAllByRole("textbox", { name: "Cupom" })).toHaveLength(1)
+    expect(screen.getAllByRole("textbox", { name: "CEP" })).toHaveLength(1)
+  })
+
   it.each([undefined, "outro", "<b>x</b>", ["payment_failed", "x"]])(
     "error=%s não mostra mensagem",
     async (error) => {

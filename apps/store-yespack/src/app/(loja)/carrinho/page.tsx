@@ -182,15 +182,15 @@ export default async function Carrinho(props: Props) {
         >
           {/* As linhas mudaram: o aviso do último cupom já não vale. */}
           <CouponForm
-            key={items.map((item) => `${item.id}:${item.quantity}`).join()}
+            key={`coupon-${items.map((item) => `${item.id}:${item.quantity}`).join()}`}
             codes={codes}
           />
           {/* Linhas ou cupom mudaram: a cotação é outra. */}
           <CartFreight
-            key={[
+            key={`freight-${[
               ...items.map((item) => `${item.id}:${item.quantity}`),
               ...codes,
-            ].join()}
+            ].join()}`}
             cartId={cart.id}
             initialCep={cart.shipping_address?.postal_code ?? ""}
             selected={chosen}
