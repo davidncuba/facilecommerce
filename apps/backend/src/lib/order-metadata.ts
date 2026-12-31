@@ -49,7 +49,9 @@ export async function updateOrderEmail(
     const order = await orders.retrieveOrder(orderId, {
       select: ["id", "email", "metadata"],
     })
-    if (order.email === email) {
+    // A caixa e as pontas não fazem um endereço diferente.
+    const normalize = (value: string) => value.trim().toLowerCase()
+    if (order.email && normalize(order.email) === normalize(email)) {
       return false
     }
     const metadata: Metadata = { ...(order.metadata ?? {}) }

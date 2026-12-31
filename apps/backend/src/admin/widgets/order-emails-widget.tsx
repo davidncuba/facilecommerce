@@ -20,6 +20,7 @@ import {
   orderEmailsKey,
   useOrderEmails,
 } from "../lib/emails"
+import { resendBody } from "../lib/resend-body"
 import { sdk } from "../lib/sdk"
 
 type LineProps = {
@@ -32,25 +33,23 @@ type LineProps = {
 
 const EmailLine = ({ orderId, line, title, email }: LineProps) => {
   const queryClient = useQueryClient()
-  // `null` com o campo fechado.
-  const [address, setAddress] = useState<string | null>(null)
+  // `null` com o campo fechado; `opened` é o valor com que ele abriu.
+  const [form, setForm] = useState<{ opened: string; value: string } | null>(
+    null
+  )
 
   const resend = useMutation({
-    mutationFn: (to: string) =>
+    mutationFn: ({ opened, value }: { opened: string; value: string }) =>
       sdk.client.fetch<{ status: string; reason?: string }>(
         `/admin/orders/${orderId}/emails/resend`,
         {
           method: "POST",
-          body: {
-            kind: line.kind,
-            fulfillment_id: line.fulfillment_id ?? undefined,
-            email: to,
-          },
+          body: resendBody(line, opened, value),
         }
       ),
     onSuccess: (result) => {
       if (result.status === "sent") {
-        setAddress(null)
+        setForm(null)
         toast.success("E-mail enviado.")
       } else {
         toast.error(result.reason ?? "O e-mail não foi enviado.")
@@ -77,12 +76,12 @@ const EmailLine = ({ orderId, line, title, email }: LineProps) => {
             {orderEmailBadge(line)}
           </Badge>
         </div>
-        {line.kind !== "owner_new_order" && address === null && (
+        {line.kind !== "owner_new_order" && form === null && (
           <Button
             size="small"
             variant="secondary"
             type="button"
-            onClick={() => setAddress(email)}
+            onClick={() => setForm({ opened: email, value: email })}
           >
             Reenviar
           </Button>
@@ -93,12 +92,12 @@ const EmailLine = ({ orderId, line, title, email }: LineProps) => {
           {line.reason}
         </Text>
       )}
-      {address !== null && (
+      {form !== null && (
         <form
           className="flex flex-col gap-2 md:flex-row md:items-center"
           onSubmit={(event) => {
             event.preventDefault()
-            resend.mutate(address)
+            resend.mutate(form)
           }}
         >
           <Input
@@ -106,8 +105,10 @@ const EmailLine = ({ orderId, line, title, email }: LineProps) => {
             type="email"
             required
             aria-label={`E-mail para reenviar: ${title}`}
-            value={address}
-            onChange={(event) => setAddress(event.target.value)}
+            value={form.value}
+            onChange={(event) =>
+              setForm({ ...form, value: event.target.value })
+            }
           />
           <div className="flex gap-x-2">
             <Button size="small" type="submit" isLoading={resend.isPending}>
@@ -118,7 +119,7 @@ const EmailLine = ({ orderId, line, title, email }: LineProps) => {
               variant="secondary"
               type="button"
               disabled={resend.isPending}
-              onClick={() => setAddress(null)}
+              onClick={() => setForm(null)}
             >
               Cancelar
             </Button>

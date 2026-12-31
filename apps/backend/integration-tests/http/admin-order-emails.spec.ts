@@ -205,6 +205,23 @@ medusaIntegrationTestRunner({
         expect(await lineOf(other.id, "order_canceled")).toMatchObject({ status: "sent" })
       })
 
+      it("dois envios com um e-mail falho: cada linha com o seu fulfillment e status", async () => {
+        const { id, email } = await placeOrder()
+        const first = await ship(id, 2)
+        await fakeSes.failFor(email, "MessageRejected")
+        const second = await ship(id, 2)
+
+        const shipped = (await list(id)).data.emails.filter(
+          (l: any) => l.kind === "order_shipped"
+        )
+        expect(
+          shipped.map((l: any) => [l.fulfillment_id, l.status, l.reason])
+        ).toEqual([
+          [first, "sent", null],
+          [second, "failed", REFUSED],
+        ])
+      })
+
       it("pedido que não existe → 404", async () => {
         expect((await list("order_nao_existe")).status).toBe(404)
       })
@@ -283,6 +300,24 @@ medusaIntegrationTestRunner({
         expect(res.data).toEqual({ status: "sent" })
         expect((await orderRow(id)).email).toBe("outro.endereco@example.com")
         expect((await fakeSes.emails()).map(toOf)).toEqual([["outro.endereco@example.com"]])
+      })
+
+      it("o mesmo endereço com outra caixa não troca o order.email nem entra em email_changes", async () => {
+        const { id } = await placeOrder()
+        const stored = "Maria.Silva@Example.com"
+        await getContainer().resolve(Modules.ORDER).updateOrders(id, { email: stored })
+        await fakeSes.reset()
+
+        const res = await resend(id, {
+          kind: "order_confirmed",
+          email: "maria.silva@example.com",
+        })
+
+        expect(res.data).toEqual({ status: "sent" })
+        const order = await orderRow(id)
+        expect(order.email).toBe(stored)
+        expect(order.metadata.email_changes).toBeUndefined()
+        expect((await fakeSes.emails()).map(toOf)).toEqual([[stored]])
       })
 
       it('endereço inválido → 400 com "Informe um e-mail válido." e nada é enviado', async () => {
