@@ -162,6 +162,8 @@ Legenda: 🛑 = ponto que exige aprovação/insumo do responsável antes de segu
 - A falha transitória do SES é tentada de novo dentro do envio pelo SDK da AWS (até 3 tentativas); se ainda falhar, o e-mail fica como "Falhou" em `email_errors` e o dono usa "Reenviar". O evento não tenta de novo, porque os eventos do core saem com uma tentativa só.
 - Variável `id` sombreada na stack da loja do CDK (`infra/cdk/lib/store-stack.ts`).
 - Desestruturação frágil num teste de `main` do `infra/cloudflare`.
+- Se o SES aceitar o e-mail e a resposta se perder (tempo esgotado), a nova tentativa do SDK pode mandar o mesmo e-mail duas vezes. Raro; aceito, porque um e-mail repetido pesa menos que um que não sai.
+- Fases anteriores ainda gravam no log o texto cru do erro (`mercadopago-webhook.ts`, `sync-option-attributes.ts`, `recalculate-wholesale-on-price-change.ts`). Trocar pelo nome do erro, como já fazem os e-mails e o `scrub-cart-buyer.ts`.
 
 **Antes do lançamento, herdado da 3c:**
 - `MELHORENVIO_ENVIRONMENT=production`, com um token de produção (parâmetros no SSM, ver [`homologacao.md`](../../operacao/homologacao.md)).
