@@ -79,6 +79,8 @@ docker compose version            # 2.30 ou mais novo
 
 ### 4. Cloudflare
 
+O script também cuida dos registros de e-mail e lê do SSM os valores que a stack da loja grava (passo 3): sem eles, ele para com `Falta o parâmetro /facilecommerce/dns/...`. Antes de aplicar, leia [E-mails](#e-mails-amazon-ses-e-google-workspace).
+
 1. Ative o **Zero Trust** na conta Cloudflare (plano Free), se ainda não estiver. Sem ele a API responde `access.api.error.not_enabled` e o script acusa falta de permissão do Access.
 2. Em **My Profile > API Tokens > Create Token > Create Custom Token**, crie **dois blocos** (policies): um **Zone policy** só para a zona `yespack.com.br` e um **Account policy** só para a sua conta. Antes de criar, confira na aba **JSON Payload** que há duas entradas em `policies` e que a segunda tem em `resources` `com.cloudflare.api.account.<id>` (sem `zone`). As permissões do Access no bloco de zona **não** servem: o script usa as rotas de conta.
 
@@ -183,7 +185,7 @@ docker compose run --rm -T --no-deps -e DEMO_SEED_ALLOW_PRODUCTION=homologacao b
 docker compose run --rm -T --no-deps backend-yespack npx medusa exec ./src/scripts/print-publishable-key.js
 ```
 
-Antes do primeiro deploy, grave também os valores do [frete](#frete-melhor-envio).
+Antes do primeiro deploy, grave também os valores do [frete](#frete-melhor-envio) e crie os [parâmetros de e-mail](#e-mails-amazon-ses-e-google-workspace) (passo 2 da seção).
 
 ### 7. Loja na Vercel
 
@@ -291,6 +293,94 @@ aws ssm get-parameter --profile facilecommerce --no-cli-pager --name /facilecomm
 **Produtos de demonstração:** num banco que já tinha o seed de demonstração, rode-o de novo ([passo 6](#6-admin-dados-de-demonstração-e-chave-publicável)) para os produtos `[FICTÍCIO]` ganharem as medidas da folha aberta; produto sem folha ou sem peso e gramatura não é cotado.
 
 O aceite do frete são os oito itens da [spec da 3c](../superpowers/specs/2026-12-30-fase-3c-melhor-envio-design.md#aceite). No sandbox, confira também os ids dos serviços do perfil (1 PAC, 2 SEDEX, 3 .Package, 4 .Com).
+
+## E-mails (Amazon SES e Google Workspace)
+
+Os e-mails do pedido saem pelo SES, de `pedidos@yespack.com.br`, e as respostas chegam à caixa `contato@` no Google Workspace. O que cada e-mail faz: [contrato](../contratos/emails.md).
+
+Em produção (`NODE_ENV=production`, como na homologação) o backend **não sobe sem a configuração de e-mail**. Ela vem da stack da loja, então faça o `cdk deploy` (passo 2) **antes** do push no `main` que leva a Fase 3d; senão o deploy falha e volta à release anterior.
+
+### 1. Google Workspace
+
+No [admin do Google](https://admin.google.com): crie o Workspace do `yespack.com.br`, a caixa `contato@yespack.com.br` e, nela, o apelido `pedidos@yespack.com.br`. A verificação do domínio pede um TXT na Cloudflare; crie-o à mão no painel (o script não mexe nele).
+
+### 2. Recursos na AWS
+
+```bash
+(cd infra/cdk && npx cdk diff)
+(cd infra/cdk && npx cdk deploy --all)
+```
+
+A stack da loja cria:
+
+- a identidade `yespack.com.br` no SES, com Easy DKIM e o MAIL FROM `envio.yespack.com.br`;
+- o *configuration set* `facilecommerce-yespack`, com supressão de *bounces* e reclamações;
+- a permissão de envio no papel do servidor (só com o remetente `pedidos@`);
+- em `/facilecommerce/yespack/`, os parâmetros `EMAIL_FROM`, `EMAIL_OWNER_TO`, `SES_REGION`, `SES_CONFIGURATION_SET`, `ADMIN_PUBLIC_URL` e `BACKEND_PUBLIC_URL` (nada a gravar à mão);
+- em `/facilecommerce/dns/`, os valores de DNS do SES (`ses-dkim-{1,2,3}-name` e `-value`, `ses-mail-from`, `ses-mail-from-mx`), que o script da Cloudflare lê.
+
+### 3. DNS
+
+O script da Cloudflare cuida destes registros, e de nenhum outro de e-mail:
+
+| Registro | Valor | Quando |
+|---|---|---|
+| 3 CNAMEs `*._domainkey` | DKIM do SES | sempre |
+| `envio` MX (10) e TXT | `feedback-smtp.us-east-1.amazonses.com` e `v=spf1 include:amazonses.com -all` | sempre |
+| raiz TXT (SPF) | `v=spf1 include:_spf.google.com -all` (no lugar de `v=spf1 -all`) | sempre |
+| `_dmarc` TXT | `v=DMARC1; p=reject; rua=mailto:contato@yespack.com.br` | sempre |
+| raiz MX (1) | `smtp.google.com` (no lugar do MX nulo) | só com `--workspace-ready` |
+| `google._domainkey` TXT | DKIM do Google | só com `--google-dkim` |
+
+Os dois parâmetros, **sem** `--` antes deles:
+
+- `--workspace-ready`: o Workspace e a caixa `contato@` já existem. Sem ele, o MX do Google aparece no plano como `pendente` e não é aplicado.
+- `--google-dkim "v=DKIM1; k=rsa; p=..."`: o TXT gerado no admin do Google, em **Apps > Google Workspace > Gmail > Autenticar e-mail** (o valor não é segredo). Sem ele, o registro não é tocado.
+
+Simule, leia a lista inteira e só então aplique (com `AWS_PROFILE=facilecommerce` no terminal):
+
+```bash
+pnpm --filter @facilecommerce/infra-cloudflare plan --workspace-ready
+pnpm --filter @facilecommerce/infra-cloudflare apply --workspace-ready
+```
+
+Depois que o TXT do DKIM do Google existir no admin:
+
+```bash
+pnpm --filter @facilecommerce/infra-cloudflare plan --workspace-ready --google-dkim "v=DKIM1; k=rsa; p=..."
+pnpm --filter @facilecommerce/infra-cloudflare apply --workspace-ready --google-dkim "v=DKIM1; k=rsa; p=..."
+```
+
+Em seguida, no admin do Google, clique em **Iniciar autenticação**.
+
+O script para, sem aplicar nada, quando há conflito: um CNAME num nome que precisa de MX ou TXT (fora do raiz), mais de um registro do mesmo assunto ou um MX no raiz que não seja o nulo. Apague o registro indicado no painel da Cloudflare e simule de novo.
+
+No console da AWS, em **SES > Identities > yespack.com.br**, espere o DKIM e o MAIL FROM ficarem verificados (pode levar algumas horas).
+
+### 4. Endereços de teste (sandbox do SES)
+
+A conta começa no **sandbox** do SES: só envia a endereços verificados, com limite baixo. Em **SES > Identities > Create identity > Email address** (região `us-east-1`, tag `project=facilecommerce`), cadastre cada endereço que vai comprar na homologação e clique no link que a AWS manda. Os endereços `@yespack.com.br`, como `contato@`, já valem pela identidade do domínio.
+
+Depois do deploy do backend, abra `https://api.yespack.com.br/email/logo` (o logo dos e-mails, público).
+
+### 5. Conferir SPF, DKIM e DMARC
+
+Faça um pedido de teste, abra o e-mail no Gmail e, em **⋮ > Mostrar original**, confira:
+
+- **SPF:** `PASS`, com o domínio `envio.yespack.com.br`;
+- **DKIM:** `PASS`, com o domínio `yespack.com.br`;
+- **DMARC:** `PASS`;
+- o e-mail está na caixa de entrada, não no spam.
+
+Responda o e-mail: a resposta tem que chegar a `contato@`. Mande também um e-mail de `contato@` para um endereço seu e confira os mesmos três (ali o SPF é o do Google, no raiz).
+
+O aceite completo são os itens da [spec da 3d](../superpowers/specs/2026-12-31-fase-3d-emails-ses-design.md#aceite). Um e-mail que falhou aparece no quadro **E-mails** do pedido, com a razão e o botão **Reenviar**; não há nova tentativa automática.
+
+### 6. Acesso de produção do SES (antes do lançamento)
+
+No console, em **SES > Account dashboard > Request production access**: tipo **Transactional**, site `https://yespack.com.br`, e descreva os e-mails (pedido confirmado, envio e cancelamento, só para quem comprou; *bounces* e reclamações entram na lista de supressão). A resposta costuma levar cerca de um dia. Sem esse acesso, o cliente real não recebe nada.
+
+Com o acesso concedido, restrinja a permissão de envio em `infra/cdk/lib/store-stack.ts`: o recurso `identity/*` (exigido pelo sandbox, que autoriza também a identidade de cada destinatário) volta a ser só a identidade `yespack.com.br`; depois, `cdk diff`, `cdk deploy` e um pedido de teste.
 
 ## Operação
 

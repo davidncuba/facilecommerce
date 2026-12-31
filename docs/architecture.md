@@ -154,6 +154,29 @@ Spec: [`superpowers/specs/2026-12-30-fase-3c-melhor-envio-design.md`](superpower
 | Preço calculado no backend | O navegador não escolhe valor nem escreve o registro do frete. |
 | O valor pago é honrado | Mudança de frete depois do pagamento marca o pedido, nunca o recusa. |
 
+## E-mails do pedido (Fase 3, parte 4)
+
+Spec: [`superpowers/specs/2026-12-31-fase-3d-emails-ses-design.md`](superpowers/specs/2026-12-31-fase-3d-emails-ses-design.md). Contrato: [`contratos/emails.md`](contratos/emails.md). Como ligar: [`operacao/homologacao.md`](operacao/homologacao.md#e-mails-amazon-ses-e-google-workspace). Caminhos relativos a `apps/backend/src`.
+
+| Onde | O quê |
+|---|---|
+| `modules/ses-notification` | provider `ses` do Notification Module (canal `email`), pela API v2 do SES, com tempo-limite e razões fixas de falha |
+| `lib/config/modules.ts` | registra o `ses` quando há configuração de e-mail; sem ela, o provider `local` atende `email` além do `feed` |
+| `subscribers/order-emails.ts`, `shipment-email.ts`, `order-canceled-email.ts` | `order.placed`, `shipment.created` e `order.canceled` |
+| `lib/email` | visão do pedido, modelos em React Email, envio idempotente (`send-order-email.ts`) e lista para o admin |
+| `lib/order-metadata.ts` | a trava única de quem escreve em `order.metadata` |
+| `api/admin/orders/[id]/emails` e `admin/widgets/order-emails-widget.tsx` | quadro **E-mails** do pedido: status, reenvio e correção do endereço |
+| `api/email/logo` | o logo em PNG, público |
+| `infra/cdk`, `infra/cloudflare` | identidade do SES, *configuration set*, permissão e parâmetros; registros de DNS do SES e do Google Workspace |
+
+| Decisão | Efeito |
+|---|---|
+| Provider próprio no Notification Module | O status de cada e-mail é o da notificação; nenhuma tabela nova. |
+| Chave por tipo e pedido (no envio, por fulfillment), sob trava | Evento repetido não repete o e-mail. |
+| Falha de e-mail vai para `order.metadata.email_errors` | Nunca desfaz pedido, envio ou cancelamento; o dono reenvia. |
+| Sem chave de acesso da AWS | O SDK usa o papel da instância. |
+| DMARC continua `p=reject` | SES e Google assinam com DKIM do `yespack.com.br`; o SPF do SES fica no MAIL FROM `envio.`. |
+
 ## Marcas (`packages/ui`)
 
 Duas marcas: Yespack e MakeCub (loja UK, ainda sem frontend). Os componentes são os mesmos; cada marca tem:
