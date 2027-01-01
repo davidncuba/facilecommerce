@@ -14,15 +14,27 @@ const UNIQUE_FIELDS: [string, (store: StoreDeploy) => string | number | null][] 
   ["storefront.host", (s) => s.storefront.host],
 ]
 
-function readStore(storesDir: string, folder: string): StoreDeploy {
-  const file = join(storesDir, folder, "deploy.json")
-
-  let json: unknown
+function readJson(file: string): unknown {
   try {
-    json = JSON.parse(readFileSync(file, "utf8"))
+    return JSON.parse(readFileSync(file, "utf8"))
   } catch (error) {
     throw new Error(`${file}: não consegui ler o JSON (${(error as Error).message})`)
   }
+}
+
+// O backend lê o logo ao lado do profile.json; sem ele o e-mail sai quebrado.
+function checkEmailLogo(storesDir: string, folder: string) {
+  const file = join(storesDir, folder, "profile.json")
+  const profile = readJson(file) as { email?: { logoFile?: unknown } } | null
+  const logoFile = profile?.email?.logoFile
+  if (typeof logoFile === "string" && !existsSync(join(storesDir, folder, logoFile))) {
+    throw new Error(`${file}: email.logoFile: falta o arquivo ${join(storesDir, folder, logoFile)}`)
+  }
+}
+
+function readStore(storesDir: string, folder: string): StoreDeploy {
+  const file = join(storesDir, folder, "deploy.json")
+  const json = readJson(file)
 
   const result = StoreDeploySchema.safeParse(json, { error: z.locales.pt().localeError })
   if (!result.success) {
@@ -40,6 +52,7 @@ function readStore(storesDir: string, folder: string): StoreDeploy {
     const required = join(storesDir, folder, name)
     if (!existsSync(required)) throw new Error(`${file}: falta o arquivo ${required}`)
   }
+  checkEmailLogo(storesDir, folder)
   return store
 }
 

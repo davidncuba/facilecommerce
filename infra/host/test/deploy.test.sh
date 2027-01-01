@@ -29,6 +29,10 @@ fail() {
 mkdir -p "$work/bin"
 export CALLS="$work/calls" UPPED="$work/upped"
 
+# A release tem os arquivos que o gerador grava na imagem.
+(cd "$host_dir/../.." && pnpm -s --filter @facilecommerce/infra-stores generate \
+  --stores "$PWD/stores" --out "$work/gen") > /dev/null || fail "gerador"
+
 cat > "$work/bin/aws" <<'FAKE'
 #!/usr/bin/env bash
 echo "aws $*" >> "$CALLS"
@@ -88,8 +92,7 @@ setup() {
   : > "$UPPED"
   for sha in "$old_sha" "$new_sha"; do
     mkdir -p "$root/releases/$sha"
-    cp "$host_dir/compose.yml" "$host_dir/Caddyfile" "$host_dir/yespack.env" \
-      "$host_dir/deploy.sh" "$root/releases/$sha/"
+    cp "$work/gen/"* "$host_dir/deploy.sh" "$root/releases/$sha/"
   done
   echo "IMAGE=$registry:$old_sha" > "$root/releases/$old_sha/.env"
   ln -s "$root/releases/$old_sha" "$root/current"
@@ -147,6 +150,8 @@ for file in yespack.env caddy.env edge/origin.pem edge/origin-key.pem; do
 done
 for line in \
   STORE_SLUG=yespack \
+  STORE_PROFILE_PATH=/app/stores/yespack/profile.json \
+  STORE_FEATURES=payments,shipping,email,files \
   JWT_SECRET=fake-jwt-value \
   STORE_SERVER_SECRET=fake-store-server-value \
   S3_FILE_BUCKET=fake-bucket \

@@ -42,7 +42,7 @@ afterEach(() => {
 function addStore(folder: string, data: unknown, files = ["profile.json", "host.env"]) {
   mkdirSync(join(dir, folder))
   writeFileSync(join(dir, folder, "deploy.json"), JSON.stringify(data))
-  for (const file of files) writeFileSync(join(dir, folder, file), "")
+  for (const file of files) writeFileSync(join(dir, folder, file), file === "profile.json" ? "{}" : "")
 }
 
 describe("loadStores", () => {
@@ -107,6 +107,23 @@ describe("loadStores", () => {
     addStore("alfa", deploy("alfa", 9001), ["profile.json", "host.env"].filter((f) => f !== missing))
 
     expect(() => loadStores(dir)).toThrow(missing)
+  })
+
+  it("exige o logo do e-mail ao lado do profile.json", () => {
+    addStore("alfa", deploy("alfa", 9001))
+    writeFileSync(join(dir, "alfa", "profile.json"), JSON.stringify({ email: { logoFile: "logo.png" } }))
+
+    expect(() => loadStores(dir)).toThrow(/alfa\/profile\.json.*logo\.png/s)
+
+    writeFileSync(join(dir, "alfa", "logo.png"), "")
+    expect(loadStores(dir)).toHaveLength(1)
+  })
+
+  it("cita o profile.json quando o JSON dele é inválido", () => {
+    addStore("alfa", deploy("alfa", 9001))
+    writeFileSync(join(dir, "alfa", "profile.json"), "{")
+
+    expect(() => loadStores(dir)).toThrow(/alfa\/profile\.json.*JSON/s)
   })
 
   it("cita o arquivo quando o JSON é inválido", () => {

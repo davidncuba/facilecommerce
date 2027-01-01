@@ -25,8 +25,17 @@ fi
 uid="$(docker run --rm --entrypoint id "$image" -u)"
 [ "$uid" != "0" ] || fail "a imagem roda como root"
 
-for path in /app/stores/yespack/profile.json /opt/facile-host; do
+# O deploy.sh usa os arquivos que o gerador grava em /opt/facile-host.
+for path in /app/stores/yespack/profile.json /app/stores/yespack/email-logo.png \
+  /opt/facile-host/deploy.sh /opt/facile-host/compose.yml \
+  /opt/facile-host/Caddyfile /opt/facile-host/stores.tsv \
+  /opt/facile-host/yespack.host.env; do
   docker run --rm --entrypoint test "$image" -e "$path" || fail "falta $path"
 done
+
+# O perfil vem do <slug>.env de cada loja, não da imagem.
+if grep -q '^STORE_PROFILE_PATH=' <<< "$config_env"; then
+  fail "STORE_PROFILE_PATH está no ENV da imagem"
+fi
 
 echo "OK: higiene da imagem $image"

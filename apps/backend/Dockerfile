@@ -29,9 +29,15 @@ RUN corepack enable
 WORKDIR /repo
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
 COPY apps/backend/package.json apps/backend/
-RUN pnpm install --frozen-lockfile --filter @facilecommerce/backend...
+COPY infra/stores/package.json infra/stores/
+RUN pnpm install --frozen-lockfile --filter @facilecommerce/backend... \
+      --filter @facilecommerce/infra-stores...
 COPY apps/backend apps/backend
-COPY stores/yespack/profile.json stores/yespack/
+COPY infra/stores infra/stores
+COPY stores stores
+# compose.yml, Caddyfile, stores.tsv e <slug>.host.env, a partir de stores/*/deploy.json.
+RUN pnpm --filter @facilecommerce/infra-stores generate \
+      --stores /repo/stores --out /repo/host-gen
 # Valores de exemplo, só para o medusa-config carregar durante o build.
 # FACILE_BUILD pula as exigências de produção e não pode virar ENV.
 RUN cd apps/backend && \
@@ -52,14 +58,15 @@ RUN cd apps/backend && \
     pnpm exec medusa build
 
 FROM node:${NODE_VERSION}-bookworm-slim
+# STORE_PROFILE_PATH vem do <slug>.env de cada loja.
 ENV NODE_ENV=production \
-    STORE_PROFILE_PATH=/app/stores/yespack/profile.json \
     MEDUSA_DISABLE_TELEMETRY=true
 WORKDIR /app
 COPY --from=prod-deps /repo/node_modules ./node_modules
 COPY --from=build /repo/apps/backend/.medusa/server ./
-COPY stores/yespack/profile.json stores/yespack/email-logo.png stores/yespack/
+COPY stores /app/stores
 COPY infra/host /opt/facile-host
+COPY --from=build /repo/host-gen/ /opt/facile-host/
 USER node
 EXPOSE 9000
 CMD ["npx", "medusa", "start"]

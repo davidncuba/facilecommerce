@@ -5,6 +5,7 @@
   "type": "module",
   "exports": "./src/index.ts",
   "scripts": {
+    "generate": "tsx src/cli.ts generate",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },

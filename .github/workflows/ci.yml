@@ -97,6 +97,12 @@ jobs:
           pnpm --filter @facilecommerce/infra-cloudflare test
           bash infra/scripts/test/init-secrets.test.sh
 
+      # Usam o gerador de infra-stores para montar o compose.yml e o Caddyfile.
+      - name: Testes da configuração do servidor
+        run: |
+          bash infra/host/test/caddy-routes.sh
+          bash infra/host/test/deploy.test.sh
+
       - name: Testes do pacote de UI
         run: pnpm --filter @facilecommerce/ui test
 
@@ -184,11 +190,6 @@ jobs:
       - name: Higiene da imagem
         run: bash infra/host/test/image-hygiene.sh facile-backend:${{ github.sha }}
 
-      - name: Testes da configuração do servidor
-        run: |
-          bash infra/host/test/caddy-routes.sh
-          bash infra/host/test/deploy.test.sh
-
       # Valores só de CI, sem segredo real: longos e sem as marcas que a
       # validação de produção recusa.
       - name: Smoke test em produção
@@ -197,6 +198,7 @@ jobs:
           docker run -d --name backend --network host \
             -e NODE_ENV=production \
             -e STORE_SLUG=yespack \
+            -e STORE_PROFILE_PATH=/app/stores/yespack/profile.json \
             -e DATABASE_URL=postgres://fc:fc_ci_password@localhost:5432/fc_yespack \
             -e REDIS_URL=redis://localhost:6379/0 \
             -e JWT_SECRET=ci-smoke-jwt-8f41c2a9d7e35b60a1f4c8d2 \

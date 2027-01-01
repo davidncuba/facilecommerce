@@ -137,7 +137,7 @@ origin_key="$(ssm_value /facilecommerce/edge/origin-key)"
 # Só printf, que é do próprio shell: nenhum valor vai para a linha de comando.
 backend_env() {
   local line name
-  grep -vE '^[[:space:]]*(#|$)' "$release/yespack.env"
+  grep -vE '^[[:space:]]*(#|$)' "$release/yespack.host.env"
   while IFS= read -r line; do
     line="$(trim_end "$line")"
     [ -n "$line" ] || continue
