@@ -1,0 +1,47 @@
+import { z } from "zod"
+
+const HOSTNAME = /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/
+
+const hostname = z.string().regex(HOSTNAME, "não é um nome de domínio válido")
+
+const origin = z
+  .string()
+  .refine(
+    (value) => URL.canParse(value) && /^https?:/.test(value) && new URL(value).origin === value,
+    "não é uma origem (esquema e domínio, sem caminho nem barra no fim)"
+  )
+
+// Objetos estritos: um campo com nome errado não pode passar calado.
+export const StoreDeploySchema = z
+  .strictObject({
+    slug: z.string().regex(/^[a-z][a-z0-9]{1,19}$/, "use de 2 a 20 letras minúsculas ou números, começando por letra"),
+    zone: hostname,
+    domains: z.strictObject({ api: hostname, admin: hostname }),
+    storefront: z.strictObject({ host: hostname.nullable(), origins: z.array(origin) }),
+    port: z.int().min(1024).max(65535),
+    database: z.string(),
+    memLimit: z.string().regex(/^\d+m$/, 'use megabytes, como "1400m"'),
+    nodeHeapMb: z.int().positive(),
+    features: z.strictObject({
+      payments: z.literal("mercadopago").nullable(),
+      shipping: z.literal("melhorenvio").nullable(),
+      email: z.boolean(),
+      files: z.enum(["s3", "local"]),
+    }),
+    email: z
+      .strictObject({ domain: hostname, from: z.email(), ownerTo: z.email() })
+      .nullable(),
+  })
+  .superRefine((store, ctx) => {
+    if (store.database !== `fc_${store.slug}`) {
+      ctx.addIssue({ code: "custom", path: ["database"], message: `precisa ser "fc_${store.slug}"` })
+    }
+    if (store.features.email && !store.email) {
+      ctx.addIssue({ code: "custom", path: ["email"], message: "obrigatório com features.email ligado" })
+    }
+    if (!store.features.email && store.email) {
+      ctx.addIssue({ code: "custom", path: ["email"], message: "precisa ser null com features.email desligado" })
+    }
+  })
+
+export type StoreDeploy = z.infer<typeof StoreDeploySchema>

@@ -92,6 +92,7 @@ jobs:
 
       - name: Testes da infraestrutura
         run: |
+          pnpm --filter @facilecommerce/infra-stores test
           pnpm --filter @facilecommerce/infra-cdk test
           pnpm --filter @facilecommerce/infra-cloudflare test
           bash infra/scripts/test/init-secrets.test.sh
