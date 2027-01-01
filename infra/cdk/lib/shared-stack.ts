@@ -32,6 +32,10 @@ const GITHUB_SUBJECT = "repo:davidncuba@43184034/facilecommerce@1515234673:ref:r
 // Fixo: a stack de cada loja cita o papel pelo nome.
 export const INSTANCE_ROLE_NAME = "facilecommerce-app-instance"
 
+// Grupo do servidor (Caddy, Redis) e da Yespack, criado antes de haver várias
+// lojas. As outras lojas criam o próprio grupo na stack delas.
+export const HOST_LOG_GROUP = "/facilecommerce/yespack"
+
 // Precisa ser 2.30 ou mais novo (env_file com format: raw).
 const COMPOSE_VERSION = "v2.40.3"
 const COMPOSE_SHA256 =
@@ -99,7 +103,7 @@ export class SharedStack extends Stack {
 
     // O driver awslogs do compose não cria o grupo.
     new logs.LogGroup(this, "LogGroup", {
-      logGroupName: "/facilecommerce/yespack",
+      logGroupName: HOST_LOG_GROUP,
       retention: logs.RetentionDays.TWO_WEEKS,
       removalPolicy: RemovalPolicy.RETAIN_ON_UPDATE_OR_DELETE,
     })
@@ -163,23 +167,25 @@ export class SharedStack extends Stack {
         ),
       ],
     })
-    // O servidor lê a configuração da loja e os segredos da borda, e mais
-    // nada: o token da Cloudflare fica fora do alcance dele.
-    const store = [
-      this.arn("ssm", "parameter/facilecommerce/yespack"),
-      this.arn("ssm", "parameter/facilecommerce/yespack/*"),
+    // O servidor lê a configuração de todas as lojas e os segredos da borda,
+    // e mais nada: o token da Cloudflare fica fora do alcance dele.
+    const project = this.arn("ssm", "parameter/facilecommerce/*")
+    const read = [
+      "ssm:GetParameter",
+      "ssm:GetParameters",
+      "ssm:GetParameterHistory",
+      "ssm:GetParametersByPath",
     ]
-    const edge = this.arn("ssm", "parameter/facilecommerce/edge/*")
     role.addToPrincipalPolicy(
       new iam.PolicyStatement({
         actions: ["ssm:GetParametersByPath"],
-        resources: store,
+        resources: [project],
       })
     )
     role.addToPrincipalPolicy(
       new iam.PolicyStatement({
         actions: ["ssm:GetParameter", "ssm:GetParameters"],
-        resources: [store[1], edge],
+        resources: [project],
       })
     )
     // A AmazonSSMManagedInstanceCore dá GetParameter em "*", e só um Deny
@@ -187,13 +193,22 @@ export class SharedStack extends Stack {
     role.addToPrincipalPolicy(
       new iam.PolicyStatement({
         effect: iam.Effect.DENY,
-        actions: [
-          "ssm:GetParameter",
-          "ssm:GetParameters",
-          "ssm:GetParameterHistory",
-          "ssm:GetParametersByPath",
+        actions: read,
+        notResources: [project],
+      })
+    )
+    // O GetParametersByPath só confere o caminho pedido: um recursivo em
+    // /facilecommerce/ ou /facilecommerce/cloudflare traria o token, por isso
+    // esses caminhos também são negados.
+    role.addToPrincipalPolicy(
+      new iam.PolicyStatement({
+        effect: iam.Effect.DENY,
+        actions: read,
+        resources: [
+          this.arn("ssm", "parameter/facilecommerce/"),
+          this.arn("ssm", "parameter/facilecommerce/cloudflare"),
+          this.arn("ssm", "parameter/facilecommerce/cloudflare/*"),
         ],
-        notResources: [...store, edge],
       })
     )
     role.addToPrincipalPolicy(

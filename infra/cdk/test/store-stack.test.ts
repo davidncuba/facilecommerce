@@ -4,21 +4,48 @@ import { App, Stack } from "aws-cdk-lib"
 import { Template } from "aws-cdk-lib/assertions"
 import { describe, expect, it } from "vitest"
 
+import { loadStores, type StoreDeploy } from "@facilecommerce/infra-stores"
+
 import cdkJson from "../cdk.json"
 import { SharedStack } from "../lib/shared-stack"
 import { StoreStack } from "../lib/store-stack"
+import before from "./fixtures/yespack-resources-before.json"
+import { resourceNames } from "./resource-names"
 
 const ACCOUNT = "887970540108"
 const REGION = "us-east-1"
 const BUCKET = `facilecommerce-yespack-files-${ACCOUNT}`
 const env = { account: ACCOUNT, region: REGION }
 
+const yespack = loadStores(join(__dirname, "../../../stores")).find(
+  (store) => store.slug === "yespack"
+)!
+
+// Loja só do teste: na zona antiga, sem nenhuma feature.
+const teste: StoreDeploy = {
+  slug: "teste",
+  zone: "yespack.com.br",
+  domains: { api: "api-teste.yespack.com.br", admin: "admin-teste.yespack.com.br" },
+  storefront: { host: null, origins: [] },
+  port: 9001,
+  database: "fc_teste",
+  memLimit: "600m",
+  nodeHeapMb: 400,
+  features: { payments: null, shipping: null, email: false, files: "local" },
+  email: null,
+}
+
 const app = new App({ context: cdkJson.context })
 const shared = new SharedStack(app, "FacileShared", { env })
 const store = new StoreStack(app, "FacileStore-yespack", {
   env,
   shared,
-  slug: "yespack",
+  store: yespack,
+})
+const testeStack = new StoreStack(app, "FacileStore-teste", {
+  env,
+  shared,
+  store: teste,
 })
 const template = Template.fromStack(store)
 const json = template.toJSON()
@@ -297,7 +324,7 @@ describe("permissão do servidor", () => {
   // nem referência fraca entre as stacks.
   it("cita o papel do servidor pelo nome, sem referência entre stacks", () => {
     const policies = ofType(store, "AWS::IAM::Policy")
-    expect(policies).toHaveLength(2)
+    expect(policies).toHaveLength(3)
     for (const policy of policies) {
       expect(policy.Properties.Roles).toEqual(["facilecommerce-app-instance"])
     }
@@ -418,5 +445,126 @@ describe("política do usuário de deploy", () => {
       }
     }
     expect(JSON.stringify(policy)).not.toContain("*:*")
+  })
+})
+
+// Um recurso com outro ID lógico, tipo ou nome seria recriado no cdk deploy: o
+// balde e o SES da Yespack não podem ser trocados.
+describe("nada muda de nome na Yespack", () => {
+  const now = new Map(resourceNames(store).map((item) => [item.id, item]))
+
+  it("mantém todo recurso de antes com o mesmo ID, tipo e nome", () => {
+    for (const previous of before["FacileStore-yespack"]) {
+      expect(now.get(previous.id), previous.id).toEqual(previous)
+    }
+  })
+
+  it("só acrescenta o segredo e a política do banco", () => {
+    const previousIds = new Set(before["FacileStore-yespack"].map((item) => item.id))
+    const added = [...now.values()]
+      .filter((item) => !previousIds.has(item.id))
+      .map(({ type, name }) => ({ type, name }))
+    expect(added).toEqual(
+      expect.arrayContaining([
+        { type: "AWS::SecretsManager::Secret", name: "facilecommerce/db/yespack" },
+        { type: "AWS::IAM::Policy", name: "facilecommerce-yespack-db" },
+      ])
+    )
+    expect(added).toHaveLength(2)
+  })
+})
+
+describe("usuário de banco da loja", () => {
+  for (const [slug, stack] of [
+    ["yespack", store],
+    ["teste", testeStack],
+  ] as const) {
+    describe(slug, () => {
+      const stackJson = () => Template.fromStack(stack).toJSON()
+      const secretEntry = () => {
+        const found = Object.entries(
+          stackJson().Resources as Record<string, Resource>
+        ).filter(([, resource]) => resource.Type === "AWS::SecretsManager::Secret")
+        expect(found).toHaveLength(1)
+        return found[0]
+      }
+
+      it("gera o segredo com o usuário da loja e senha sem pontuação", () => {
+        const [, secret] = secretEntry()
+        expect(secret.Properties.Name).toBe(`facilecommerce/db/${slug}`)
+        expect(secret.Properties.GenerateSecretString).toEqual({
+          SecretStringTemplate: JSON.stringify({ username: `fc_${slug}_app` }),
+          GenerateStringKey: "password",
+          PasswordLength: 40,
+          ExcludePunctuation: true,
+        })
+        // Apagar a pilha não apaga a senha: quem tira a loja apaga o segredo.
+        expect(secret.DeletionPolicy).toBe("Retain")
+        expect(secret.UpdateReplacePolicy).toBe("Retain")
+        expect(secret.Properties.Tags).toContainEqual({
+          Key: "project",
+          Value: "facilecommerce",
+        })
+      })
+
+      it("deixa o servidor ler só esse segredo", () => {
+        const [secretId] = secretEntry()
+        const policies = ofType(stack, "AWS::IAM::Policy").filter(
+          (policy) => policy.Properties.PolicyName === `facilecommerce-${slug}-db`
+        )
+        expect(policies).toHaveLength(1)
+        expect(policies[0].Properties.Roles).toEqual(["facilecommerce-app-instance"])
+        expect(policies[0].Properties.PolicyDocument.Statement).toEqual([
+          {
+            Action: "secretsmanager:GetSecretValue",
+            Effect: "Allow",
+            Resource: { Ref: secretId },
+          },
+        ])
+      })
+    })
+  }
+})
+
+describe("loja sem features", () => {
+  it("não cria balde nem SES", () => {
+    for (const type of [
+      "AWS::S3::Bucket",
+      "AWS::S3::BucketPolicy",
+      "AWS::SES::ConfigurationSet",
+      "AWS::SES::EmailIdentity",
+    ]) {
+      expect(ofType(testeStack, type), type).toEqual([])
+    }
+    expect(Template.fromStack(testeStack).toJSON().Outputs).toBeUndefined()
+  })
+
+  it("publica só as URLs públicas", () => {
+    const parameters = Object.fromEntries(
+      ofType(testeStack, "AWS::SSM::Parameter").map(({ Properties }) => [
+        Properties.Name,
+        Properties.Value,
+      ])
+    )
+    expect(parameters).toEqual({
+      "/facilecommerce/teste/ADMIN_PUBLIC_URL": "https://admin-teste.yespack.com.br",
+      "/facilecommerce/teste/BACKEND_PUBLIC_URL": "https://api-teste.yespack.com.br",
+    })
+  })
+
+  it("só tem a política do banco", () => {
+    expect(
+      ofType(testeStack, "AWS::IAM::Policy").map((p) => p.Properties.PolicyName)
+    ).toEqual(["facilecommerce-teste-db"])
+  })
+
+  // O grupo da Yespack é o do servidor e fica na stack compartilhada.
+  it("cria o próprio grupo de logs, e a Yespack não", () => {
+    const [group] = ofType(testeStack, "AWS::Logs::LogGroup")
+    expect(ofType(testeStack, "AWS::Logs::LogGroup")).toHaveLength(1)
+    expect(group.Properties.LogGroupName).toBe("/facilecommerce/teste")
+    expect(group.Properties.RetentionInDays).toBe(14)
+    expect(group.DeletionPolicy).toBe("RetainExceptOnCreate")
+    expect(ofType(store, "AWS::Logs::LogGroup")).toEqual([])
   })
 })
