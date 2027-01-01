@@ -3,6 +3,7 @@ import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import type { NotificationDTO } from "@medusajs/framework/types"
 import {
   cancelOrderWorkflow,
+  capturePaymentWorkflow,
   createOrderFulfillmentWorkflow,
   createOrderShipmentWorkflow,
 } from "@medusajs/medusa/core-flows"
@@ -471,6 +472,23 @@ medusaIntegrationTestRunner({
     it('cancelamento manda "foi cancelado"', async () => {
       const { id, email } = await placeOrder()
       const order = await orderRow(id)
+      const confirmation = (await fakeSes.emails()).find((e: SesEmail) =>
+        subjectOf(e).startsWith("Recebemos")
+      )
+      const totalLine = /Total R\$\s?[\d.,]+/.exec(flat(textOf(confirmation!)))?.[0]
+      expect(totalLine).toBeDefined()
+      // Pago, como na loja: o cancelamento devolve o valor e zera o total corrente.
+      const {
+        data: [paid],
+      } = await getContainer()
+        .resolve(ContainerRegistrationKeys.QUERY)
+        .graph({
+          entity: "order",
+          fields: ["payment_collections.payments.id"],
+          filters: { id },
+        })
+      const paymentId = (paid as any).payment_collections[0].payments[0].id as string
+      await capturePaymentWorkflow(getContainer()).run({ input: { payment_id: paymentId } })
       await fakeSes.reset()
 
       const canceled = TestEventUtils.waitSubscribersExecution("order.canceled", eventBus())
@@ -484,6 +502,8 @@ medusaIntegrationTestRunner({
       expect(flat(textOf(emails[0]))).toContain(
         "Se houve cobrança, o valor será devolvido pelo Mercado Pago."
       )
+      // O cancelamento zera o total corrente do pedido; o e-mail mostra o original.
+      expect(flat(textOf(emails[0]))).toContain(totalLine)
     })
 
     it("SES recusa o destinatário: o pedido existe, a notificação fica failure e email_errors guarda a razão", async () => {

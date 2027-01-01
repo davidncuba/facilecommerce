@@ -102,6 +102,21 @@ describe("buildOrderEmailView", () => {
     expect(view.items[0]).toMatchObject({ quantity: 4, total: 80 })
   })
 
+  it("pedido cancelado mostra o total original, não o total corrente zerado", () => {
+    const view = buildOrderEmailView(
+      order({
+        total: 0,
+        summary: { original_order_total: { value: "442.5", precision: 20 } },
+      })
+    )
+
+    expect(view.total).toBe(442.5)
+  })
+
+  it("sem summary, usa o total do pedido", () => {
+    expect(buildOrderEmailView(order({ total: 72, summary: null })).total).toBe(72)
+  })
+
   it("cupom e frete grátis juntos", () => {
     const view = buildOrderEmailView(
       order({
@@ -240,6 +255,7 @@ describe("buildOrderEmailView", () => {
         "display_id",
         "email",
         "total",
+        "summary",
         "discount_total",
         "metadata",
         "items.*",
