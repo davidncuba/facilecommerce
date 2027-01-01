@@ -2,6 +2,7 @@ import { setTimeout as sleep } from "timers/promises"
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import { RECALCULATE_WHOLESALE_PRICES_WORKFLOW } from "../../workflows/wholesale/workflow-ids"
+import { describeExternalError } from "../log/safe-error"
 
 export const BOOT_RECALCULATE_ATTEMPTS = 3
 const RETRY_DELAY_MS = 1000
@@ -34,7 +35,7 @@ export async function recalculateWholesalePricesOnBoot(
       )
       return
     } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error)
+      const reason = describeExternalError(error)
       if (attempt === BOOT_RECALCULATE_ATTEMPTS) {
         logger.error(
           `Falha ao recalcular as faixas de atacado na subida depois de ${attempt} tentativas: ${reason}`

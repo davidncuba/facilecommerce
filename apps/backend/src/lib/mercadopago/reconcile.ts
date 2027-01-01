@@ -43,6 +43,7 @@ import {
   reconcileLockKey,
 } from "./over-stock"
 import type { MpOrder } from "./types"
+import { describeExternalError } from "../log/safe-error"
 
 export type ReconcileOutcome = {
   kind:
@@ -114,7 +115,12 @@ type ReconcileCart = {
 export const isRetryableMercadoPagoError = (error: unknown) =>
   error instanceof MercadoPagoError && (error.transient || error.status === 429)
 
-const reason = (error: unknown) =>
+// A mensagem de um erro do MP (ou de um workflow) pode repetir dados do
+// comprador: no log vão só nome, código e status.
+const reason = describeExternalError
+
+/** A mensagem inteira fica só no registro do pagamento sem pedido, no banco. */
+const fullMessage = (error: unknown) =>
   (error as { message?: string })?.message ?? String(error)
 
 async function loadCart(
@@ -597,7 +603,7 @@ async function reconcileLocked(
         mp_order_id: mpOrderId,
         cart_id: cartId,
         amount: paidBaseCents(current) / 100,
-        reason: reason(retryError),
+        reason: fullMessage(retryError),
       })
       return { kind: "unplaced" }
     }

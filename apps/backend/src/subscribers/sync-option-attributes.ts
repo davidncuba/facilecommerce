@@ -2,6 +2,7 @@ import type { SubscriberArgs, SubscriberConfig } from "@medusajs/framework"
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import { syncOptionAttributesWorkflow } from "../workflows/product-specs/sync-option-attributes"
+import { describeExternalError } from "../lib/log/safe-error"
 
 /** Produtos atingidos pelo evento, cujo payload é `{ id }` da entidade. */
 async function productIdsFor(
@@ -47,7 +48,7 @@ export default async function syncOptionAttributes({
     }
   } catch (error) {
     // Erros de workflow chegam como objeto com `message`.
-    const reason = (error as { message?: string })?.message ?? String(error)
+    const reason = describeExternalError(error)
     logger.error(
       `Falha ao copiar cor e visor das opções para a ficha (${name} ${data.id}): ${reason}`
     )

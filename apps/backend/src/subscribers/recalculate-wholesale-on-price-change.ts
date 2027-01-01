@@ -2,6 +2,7 @@ import { setTimeout as sleep } from "timers/promises"
 import type { SubscriberArgs, SubscriberConfig } from "@medusajs/framework"
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import { recalculateWholesalePricesWorkflow } from "../workflows/wholesale/recalculate-wholesale-prices"
+import { describeExternalError } from "../lib/log/safe-error"
 
 /**
  * Tentativas do recálculo. A retentativa fica aqui porque nenhum event bus
@@ -33,7 +34,7 @@ export default async function recalculateWholesaleOnPriceChange({
       })
       return
     } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error)
+      const reason = describeExternalError(error)
       if (attempt === RECALCULATE_ATTEMPTS) {
         logger.error(
           `Falha ao recalcular as faixas de atacado da variante ${data.id} depois de ${attempt} tentativas: ${reason}`

@@ -1,5 +1,6 @@
 import { logger } from "@medusajs/framework/logger"
 import { MedusaError } from "@medusajs/framework/utils"
+import { describeExternalError } from "../log/safe-error"
 
 export type CepResult = {
   postal_code: string
@@ -110,7 +111,7 @@ async function query(cep: string, fetcher: typeof fetch): Promise<Answer> {
     } catch (error) {
       // Sem o CEP no log.
       logger.warn(
-        `Consulta de CEP: ${name} falhou: ${(error as Error).message}`
+        `Consulta de CEP: ${name} falhou: ${describeExternalError(error)}`
       )
     }
   }

@@ -79,6 +79,18 @@ const emailSettings = (): EmailSettings =>
     ownerTo: process.env.EMAIL_OWNER_TO?.trim() || LOCAL_EMAIL.ownerTo,
   })
 
+let emailOff: boolean | undefined
+
+/**
+ * Loja em produção sem o SES (sem o recurso `email`): nenhum provider atende o
+ * canal (config/modules.ts). Lido uma vez, como `emailSettings`.
+ */
+const storeWithoutEmail = (): boolean =>
+  (emailOff ??= (() => {
+    const env = validateEnv(process.env)
+    return env.nodeEnv === "production" && !env.email
+  })())
+
 /** A razão de qualquer outra falha: a mensagem pode ter dados pessoais. */
 const PREPARE_FAILURE = "Falha ao preparar o e-mail."
 
@@ -298,6 +310,16 @@ export async function sendOrderEmail(
 ): Promise<SendOrderEmailResult> {
   let key: string | undefined
   try {
+    if (storeWithoutEmail()) {
+      // Nada gravado: sem notificação `success`, ligar o SES depois não pula
+      // o e-mail deste pedido num reenvio ou num evento repetido.
+      container
+        .resolve(ContainerRegistrationKeys.LOGGER)
+        .info(
+          `E-mail ${input.kind}: não enviado no pedido ${input.orderId}, a loja está sem e-mail`
+        )
+      return { status: "skipped", reason: "A loja está sem e-mail configurado." }
+    }
     key = emailKey(input.kind, input.orderId, input.fulfillmentId)
     const lockKey = `email:${key}`
     const emailId = key

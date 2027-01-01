@@ -113,7 +113,9 @@ describe("hitRateLimit no Redis", () => {
 
       expect(await hitRateLimit("rl:203.0.113.9", opts)).toBe(false)
       expect(warn).toHaveBeenCalledTimes(1)
-      expect(warn.mock.calls[0][0]).toContain(`ERR ${command}`)
+      // Só o nome do erro: a mensagem crua do Redis fica de fora.
+      expect(warn.mock.calls[0][0]).toBe("Limite de envios ignorado por erro no Redis: Error")
+      expect(warn.mock.calls[0][0]).not.toContain(`ERR ${command}`)
       expect(warn.mock.calls[0][0]).not.toContain("203.0.113.9")
     }
   )

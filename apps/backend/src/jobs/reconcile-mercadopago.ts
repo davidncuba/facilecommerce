@@ -10,6 +10,7 @@ import { reconcileMercadoPagoOrder } from "../lib/mercadopago/reconcile"
 import { MERCADOPAGO_PROVIDER_ID } from "../modules/mercadopago-payment"
 import { PAYMENT_INCIDENTS_MODULE } from "../modules/payment-incidents"
 import type PaymentIncidentsModuleService from "../modules/payment-incidents/service"
+import { describeExternalError } from "../lib/log/safe-error"
 
 const WINDOW_MS = 48 * 60 * 60 * 1000
 const MAX_PER_RUN = 50
@@ -282,7 +283,7 @@ export async function runReconcileMercadoPago(container: MedusaContainer) {
   try {
     await releaseLeftoverBackorders(container)
   } catch (error) {
-    const reason = (error as { message?: string })?.message ?? String(error)
+    const reason = describeExternalError(error)
     logger.error(`Mercado Pago: job não desligou o allow_backorder pendente: ${reason}`)
   }
 
@@ -306,7 +307,7 @@ export async function runReconcileMercadoPago(container: MedusaContainer) {
         await incidentsOf(container).resolveMercadoPagoOrderRefs([mpOrderId])
       }
     } catch (error) {
-      const reason = (error as { message?: string })?.message ?? String(error)
+      const reason = describeExternalError(error)
       logger.warn(`Mercado Pago: job não reconciliou a Order ${mpOrderId}: ${reason}`)
     }
   }

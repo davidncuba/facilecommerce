@@ -162,3 +162,13 @@ it("sem email, o provider local atende o canal email", () =>
   expect(buildModules(env())).toContainEqual(
     notificationModule([localProvider(["feed", "email"])])
   ))
+
+// Sem o canal email, o envio é pulado antes (send-order-email): o provider
+// local escreveria no log o endereço e os dados do cliente.
+it("em produção sem email, nenhum provider atende o canal email", () =>
+  expect(
+    buildModules(env({
+      NODE_ENV: "production", STORE_FEATURES: "", REDIS_URL: "redis://r:6379/0",
+      STORE_SERVER_SECRET: "s".repeat(32),
+    }))
+  ).toContainEqual(notificationModule([localProvider(["feed"])])))

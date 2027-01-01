@@ -3,6 +3,7 @@ import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import { updateProductVariantsWorkflow } from "@medusajs/medusa/core-flows"
 import { PAYMENT_INCIDENTS_MODULE } from "../../modules/payment-incidents"
 import type PaymentIncidentsModuleService from "../../modules/payment-incidents/service"
+import { describeExternalError } from "../log/safe-error"
 
 /** Item do carrinho pago acima do que o estoque cobre. */
 export type OverStockItem = {
@@ -190,8 +191,8 @@ const setBackorder = (
     },
   })
 
-const reason = (error: unknown) =>
-  (error as { message?: string })?.message ?? String(error)
+// A mensagem de um erro do MP (ou de um workflow) pode repetir dados do comprador.
+const reason = describeExternalError
 
 /**
  * Conclui o carrinho pago mesmo sem estoque ("pagou pagou"): as variantes sem
