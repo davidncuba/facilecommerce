@@ -12,8 +12,8 @@ const SES: Ses = {
   mailFrom: "envio.yespack.com.br",
   mailFromMx: "feedback-smtp.us-east-1.amazonses.com",
 }
-// A Yespack como está em stores/, a única loja de hoje.
-const STORES = loadStores(join(import.meta.dirname, "../../../stores"))
+// Só a Yespack de stores/: uma loja nova não muda o que estes testes esperam.
+const STORES = loadStores(join(import.meta.dirname, "../../../stores")).filter((store) => store.slug === "yespack")
 const [YESPACK] = STORES
 // Loja nova na mesma zona, sem e-mail e sem vitrine.
 const TESTE: StoreDeploy = {

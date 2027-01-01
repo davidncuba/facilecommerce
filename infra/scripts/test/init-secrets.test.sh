@@ -63,7 +63,8 @@ run() {
   : > "$EXISTING"
   [ "$#" = 0 ] || printf '%s\n' "$@" > "$EXISTING"
   status=0
-  PATH="$work/bin:$PATH" bash "$scripts_dir/init-secrets.sh" \
+  # shellcheck disable=SC2086
+  PATH="$work/bin:$PATH" bash "$scripts_dir/init-secrets.sh" ${SLUG:-} \
     > "$work/out" 2>&1 || status=$?
 }
 
@@ -119,5 +120,19 @@ FAKE_ACCOUNT=542672133452 run
 if grep -q "aws ssm" "$CALLS"; then
   fail "chamou o SSM na conta errada"
 fi
+
+# Com um slug, os segredos são os da loja; o de origem continua o mesmo.
+SLUG=teste run
+[ "$status" = 0 ] || fail "saiu $status"
+[ "$(cut -f1 "$VALUES" | tr '\n' ' ')" = "/facilecommerce/teste/JWT_SECRET /facilecommerce/teste/COOKIE_SECRET /facilecommerce/teste/STORE_SERVER_SECRET /facilecommerce/edge/origin-auth-secret " ] ||
+  fail "nomes errados para o slug teste"
+no_leak
+
+# Slug inválido ou reservado: nenhuma chamada à AWS.
+for bad in Teste a ../yespack x/y edge cloudflare "teste outra"; do
+  SLUG="$bad" run
+  [ "$status" != 0 ] || fail "aceitou o slug '$bad'"
+  [ ! -s "$CALLS" ] || fail "chamou a AWS com o slug '$bad'"
+done
 
 echo "OK: init-secrets.sh"

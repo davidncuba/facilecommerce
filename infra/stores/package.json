@@ -6,6 +6,7 @@
   "exports": "./src/index.ts",
   "scripts": {
     "generate": "tsx src/cli.ts generate",
+    "new-store": "tsx src/new-store.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },

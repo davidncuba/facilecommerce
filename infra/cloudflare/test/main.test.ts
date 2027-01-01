@@ -22,7 +22,8 @@ const SES = {
   mailFromMx: "feedback-smtp.us-east-1.amazonses.com",
 }
 
-const STORES = loadStores(join(import.meta.dirname, "../../../stores"))
+// Só a Yespack: uma loja nova em stores/ não muda o que estes testes esperam.
+const STORES = loadStores(join(import.meta.dirname, "../../../stores")).filter((store) => store.slug === "yespack")
 const TESTE: StoreDeploy = {
   ...STORES[0],
   slug: "teste",

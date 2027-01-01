@@ -11,10 +11,17 @@ const origin = z
     "não é uma origem (esquema e domínio, sem caminho nem barra no fim)"
   )
 
+// Já são pastas do SSM ou dos segredos em /facilecommerce/: uma loja com um
+// destes nomes misturaria a configuração dela com a da plataforma.
+const RESERVED_SLUGS = ["cloudflare", "edge", "dns", "config", "db", "host"]
+
 // Objetos estritos: um campo com nome errado não pode passar calado.
 export const StoreDeploySchema = z
   .strictObject({
-    slug: z.string().regex(/^[a-z][a-z0-9]{1,19}$/, "use de 2 a 20 letras minúsculas ou números, começando por letra"),
+    slug: z
+      .string()
+      .regex(/^[a-z][a-z0-9]{1,19}$/, "use de 2 a 20 letras minúsculas ou números, começando por letra")
+      .refine((slug) => !RESERVED_SLUGS.includes(slug), `nome reservado da plataforma (${RESERVED_SLUGS.join(", ")})`),
     zone: hostname,
     domains: z.strictObject({ api: hostname, admin: hostname }),
     storefront: z.strictObject({ host: hostname.nullable(), origins: z.array(origin) }),
