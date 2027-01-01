@@ -9,6 +9,8 @@ export const ORDER_EMAIL_FIELDS: string[] = [
   "created_at",
   "metadata",
   "total",
+  // Totais do pedido; `original_order_total` não zera no cancelamento.
+  "summary",
   "discount_total",
   "items.*",
   "items.adjustments.*",
@@ -62,6 +64,7 @@ type OrderInput = {
   created_at?: Date | string | null
   metadata?: Record<string, unknown> | null
   total?: Amount
+  summary?: { original_order_total?: Amount } | null
   discount_total?: Amount
   items?:
     | ({
@@ -187,7 +190,9 @@ export function buildOrderEmailView(order: OrderInput): OrderEmailView {
           free: freight ? freight.free_shipping : amount === 0,
         }
       : null,
-    total: toNumber(order.total),
+    // O cancelamento lança um crédito que zera `total`; o e-mail mostra o
+    // valor do pedido como foi feito.
+    total: toNumber(order.summary?.original_order_total ?? order.total),
     freight: freight
       ? {
           productionDays: freight.production_days,
