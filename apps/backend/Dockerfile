@@ -12,6 +12,7 @@ RUN corepack enable
 WORKDIR /repo
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
 COPY apps/backend/package.json apps/backend/
+COPY packages/observability/package.json packages/observability/
 
 # Dependências de produção, nas versões do pnpm-lock.yaml e na arquitetura da
 # imagem. O node-linker hoisted gera um node_modules comum, copiável para /app.
@@ -29,9 +30,15 @@ RUN corepack enable
 WORKDIR /repo
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
 COPY apps/backend/package.json apps/backend/
+COPY packages/observability/package.json packages/observability/
 COPY infra/stores/package.json infra/stores/
 RUN pnpm install --frozen-lockfile --filter @facilecommerce/backend... \
       --filter @facilecommerce/infra-stores...
+# O backend roda compilado: o pacote do workspace entra já em JavaScript.
+COPY packages/observability/package.json packages/observability/tsconfig.json \
+     packages/observability/tsconfig.build.json packages/observability/
+COPY packages/observability/src packages/observability/src
+RUN pnpm --filter @facilecommerce/observability build
 COPY apps/backend apps/backend
 COPY infra/stores infra/stores
 COPY stores stores
@@ -63,6 +70,10 @@ ENV NODE_ENV=production \
     MEDUSA_DISABLE_TELEMETRY=true
 WORKDIR /app
 COPY --from=prod-deps /repo/node_modules ./node_modules
+# O pnpm não põe o pacote do workspace no node_modules da raiz: ele entra
+# aqui, já compilado (não tem dependências de produção).
+COPY --from=build /repo/packages/observability/package.json ./node_modules/@facilecommerce/observability/
+COPY --from=build /repo/packages/observability/dist ./node_modules/@facilecommerce/observability/dist
 COPY --from=build /repo/apps/backend/.medusa/server ./
 COPY stores /app/stores
 COPY infra/host /opt/facile-host

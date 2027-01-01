@@ -81,6 +81,11 @@ jobs:
       - name: Instalar dependências
         run: pnpm install --frozen-lockfile
 
+      # O backend e a loja importam o pacote compilado (dist/): ele vem antes
+      # do lint, do typecheck e dos testes.
+      - name: Build do pacote de observabilidade
+        run: pnpm --filter @facilecommerce/observability build
+
       - name: Lint
         run: pnpm lint
 
@@ -115,6 +120,9 @@ jobs:
 
       - name: Testes do pacote de UI
         run: pnpm --filter @facilecommerce/ui test
+
+      - name: Testes do pacote de observabilidade
+        run: pnpm --filter @facilecommerce/observability test
 
       - name: Testes da loja
         run: pnpm --filter @facilecommerce/store-yespack test

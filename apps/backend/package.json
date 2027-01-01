@@ -26,6 +26,7 @@
   },
   "dependencies": {
     "@aws-sdk/client-sesv2": "^3.1200.0",
+    "@facilecommerce/observability": "workspace:*",
     "@medusajs/admin-sdk": "2.25.5",
     "@medusajs/admin-shared": "2.25.5",
     "@medusajs/caching": "2.25.5",
@@ -39,6 +40,7 @@
     "@medusajs/ui": "4.3.7",
     "@react-email/components": "^1.0.12",
     "@react-email/render": "^2.3.3",
+    "@sentry/node": "^11.30.0",
     "@tanstack/react-query": "5.107.1",
     "ioredis": "6.0.0",
     "react": "^19.3.1",

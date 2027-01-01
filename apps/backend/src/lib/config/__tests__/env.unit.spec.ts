@@ -313,3 +313,18 @@ it("integração não declarada, mas informada, continua validada", () => {
   expect(() => validateEnv({ ...none, S3_FILE_BUCKET: "balde" })).toThrow(/S3_FILE_URL/)
   expect(validateEnv({ ...none, ...s3 }).files).toBeDefined()
 })
+
+it("sem SENTRY_DSN o Sentry fica desligado", () => {
+  expect(validateEnv(base).sentry).toBeNull()
+  expect(validateEnv({ ...base, SENTRY_DSN: " " }).sentry).toBeNull()
+})
+it("com SENTRY_DSN liga o Sentry, em homolog se o ambiente não vier", () => {
+  expect(validateEnv({ ...base, SENTRY_DSN: "https://k@o1.ingest.sentry.io/2" }).sentry).toEqual({
+    dsn: "https://k@o1.ingest.sentry.io/2",
+    environment: "homolog",
+  })
+  expect(
+    validateEnv({ ...base, SENTRY_DSN: "https://k@o1.ingest.sentry.io/2", SENTRY_ENVIRONMENT: "production" })
+      .sentry?.environment
+  ).toBe("production")
+})

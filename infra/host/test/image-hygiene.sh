@@ -36,6 +36,11 @@ for path in /app/stores/yespack/profile.json /app/stores/yespack/email-logo.png 
   docker run --rm --entrypoint test "$image" -e "$path" || fail "falta $path"
 done
 
+# O pacote do workspace precisa chegar compilado ao node_modules da imagem.
+docker run --rm --workdir /app --entrypoint node "$image" \
+  -e "require('@facilecommerce/observability')" \
+  || fail "o @facilecommerce/observability não carrega na imagem"
+
 # O perfil vem do <slug>.env de cada loja, não da imagem.
 if grep -q '^STORE_PROFILE_PATH=' <<< "$config_env"; then
   fail "STORE_PROFILE_PATH está no ENV da imagem"

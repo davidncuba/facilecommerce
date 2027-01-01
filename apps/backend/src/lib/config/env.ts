@@ -55,6 +55,11 @@ export type AppEnv = {
     adminUrl: string
     backendUrl: string
   } | null
+  /** `null` sem `SENTRY_DSN`: nenhum erro vai ao Sentry. */
+  sentry: {
+    dsn: string
+    environment: string
+  } | null
 }
 
 export class EnvError extends Error {
@@ -130,6 +135,8 @@ const EnvSchema = z.object({
   S3_FILE_URL: optional(z.string().optional()),
   S3_REGION: optional(z.string().optional()),
   STORE_SERVER_SECRET: optional(z.string().optional()),
+  SENTRY_DSN: optional(z.string().optional()),
+  SENTRY_ENVIRONMENT: optional(z.string().optional()),
   /** Só no `RUN` do build da imagem, onde os segredos ainda não existem. */
   FACILE_BUILD: optional(z.string().optional()),
 })
@@ -404,6 +411,12 @@ function emailConfig(data: z.infer<typeof EnvSchema>): AppEnv["email"] {
   }
 }
 
+/** Sem ambiente declarado, o evento conta como de homologação. */
+const sentryConfig = (data: z.infer<typeof EnvSchema>): AppEnv["sentry"] =>
+  data.SENTRY_DSN
+    ? { dsn: data.SENTRY_DSN, environment: data.SENTRY_ENVIRONMENT ?? "homolog" }
+    : null
+
 const envError = (issues: string[]) =>
   new EnvError(
     `Variáveis de ambiente inválidas:\n${issues.map((i) => `- ${i}`).join("\n")}`
@@ -454,5 +467,6 @@ export function validateEnv(env: Record<string, string | undefined>): AppEnv {
     mercadopago: mercadoPagoConfig(data),
     melhorenvio: melhorEnvioConfig(data),
     email: emailConfig(data),
+    sentry: sentryConfig(data),
   }
 }
