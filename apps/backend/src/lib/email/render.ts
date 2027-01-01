@@ -1,5 +1,6 @@
 import { render } from "@react-email/render"
 import { createElement, type ReactElement } from "react"
+import type { EmailBrand } from "../store-profile"
 import { formatBRL } from "./format"
 import { OrderCanceled } from "./templates/order-canceled"
 import { OrderConfirmed } from "./templates/order-confirmed"
@@ -13,7 +14,11 @@ export type EmailKind =
   | "order_canceled"
   | "owner_new_order"
 
-type BaseInput = { view: OrderEmailView; logoUrl: string }
+type BaseInput = {
+  view: OrderEmailView
+  logoUrl: string
+  brand: EmailBrand
+}
 
 export type EmailInputs = {
   order_confirmed: BaseInput

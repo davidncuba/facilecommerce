@@ -32,6 +32,19 @@ export const StoreProfileSchema = z.strictObject({
   publishableKeyTitle: text,
   features: z.strictObject({ wholesale: z.boolean() }),
   /**
+   * Marca dos e-mails. Ausente, a loja não manda e-mail do pedido e
+   * `/email/logo` responde 404. `logoFile` fica ao lado do profile.json.
+   */
+  email: z
+    .strictObject({
+      brandName: text,
+      footer: text,
+      logoFile: text.regex(/^[\w-]+\.png$/),
+      logoWidth: z.int().positive(),
+      logoHeight: z.int().positive(),
+    })
+    .optional(),
+  /**
    * Títulos das opções de produto cujos valores vêm das listas de Atributos
    * (cor e visor). Ausente, nenhuma opção é conferida.
    */
@@ -62,6 +75,8 @@ export const StoreProfileSchema = z.strictObject({
 })
 
 export type StoreProfile = z.infer<typeof StoreProfileSchema>
+
+export type EmailBrand = NonNullable<StoreProfile["email"]>
 
 export class StoreProfileError extends Error {
   name = "StoreProfileError"

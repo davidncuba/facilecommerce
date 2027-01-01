@@ -1,4 +1,5 @@
 import { Link, Text } from "@react-email/components"
+import type { EmailBrand } from "../../store-profile"
 import type { OrderEmailView } from "../order-view"
 import { Layout, STYLES } from "./layout"
 
@@ -11,10 +12,16 @@ export type Shipment = {
 export type OrderShippedProps = {
   view: OrderEmailView
   logoUrl: string
+  brand: EmailBrand
   shipment: Shipment
 }
 
-export function OrderShipped({ view, logoUrl, shipment }: OrderShippedProps) {
+export function OrderShipped({
+  view,
+  logoUrl,
+  brand,
+  shipment,
+}: OrderShippedProps) {
   // Um volume por etiqueta pode repetir o código e o link.
   const numbers = [...new Set(shipment.trackingNumbers.filter(Boolean))]
   // O admin aceita qualquer texto no link: só endereço da web vira link, o
@@ -23,7 +30,7 @@ export function OrderShipped({ view, logoUrl, shipment }: OrderShippedProps) {
     ...new Set(shipment.trackingUrls.filter((url) => /^https?:\/\//i.test(url))),
   ]
   return (
-    <Layout logoUrl={logoUrl} title="O seu pedido foi enviado">
+    <Layout logoUrl={logoUrl} brand={brand} title="O seu pedido foi enviado">
       <Text style={STYLES.muted}>Pedido nº {view.displayId}</Text>
       {shipment.carrier ? (
         <Text style={STYLES.text}>

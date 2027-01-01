@@ -299,7 +299,7 @@ function emailIssues(
   const issues = EMAIL_KEYS.filter((key) => !data[key]).map(
     (key) => `${key}: é obrigatória ${when}`
   )
-  // O provider monta `Yespack <EMAIL_FROM>`: um nome aqui sairia em dobro.
+  // O provider monta `<marca> <EMAIL_FROM>`: um nome aqui sairia em dobro.
   if (data.EMAIL_FROM && !/^[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+$/.test(data.EMAIL_FROM)) {
     issues.push("EMAIL_FROM: precisa ser só o endereço (pedidos@yespack.com.br)")
   }

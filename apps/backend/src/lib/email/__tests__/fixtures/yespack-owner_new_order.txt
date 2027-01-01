@@ -1,0 +1,38 @@
+PEDIDO NOVO
+
+Pedido nº 1042 · 31/12/2026
+
+Total: R$ 390,00
+Cliente: cliente@exemplo.com.br
+
+Atenção: Total divergente
+
+Atenção: Frete honrado
+
+Caixa de Papelão
+P / Kraft · 100 × R$ 3,50
+R$ 350,00
+
+Sacola Kraft
+3 × R$ 20,00
+R$ 60,00
+
+Subtotal
+R$ 410,00
+
+Desconto
+BEMVINDO
+− R$ 20,00
+
+Frete
+PAC
+R$ 0,00 grátis
+
+Total
+R$ 390,00
+
+Abrir o pedido no admin https://admin.exemplo.com.br/app/orders/order_1
+
+Dúvidas? É só responder este e-mail.
+
+Yespack · Botucatu/SP

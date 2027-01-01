@@ -58,7 +58,7 @@ ENV NODE_ENV=production \
 WORKDIR /app
 COPY --from=prod-deps /repo/node_modules ./node_modules
 COPY --from=build /repo/apps/backend/.medusa/server ./
-COPY stores/yespack/profile.json stores/yespack/
+COPY stores/yespack/profile.json stores/yespack/email-logo.png stores/yespack/
 COPY infra/host /opt/facile-host
 USER node
 EXPOSE 9000

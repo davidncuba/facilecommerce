@@ -1,0 +1,15 @@
+O SEU PEDIDO FOI ENVIADO
+
+Pedido nº 1042
+
+Transportadora: Correios
+
+Código de rastreio: AA123456789BR
+
+Acompanhe a entrega: https://rastreio.exemplo.com.br/AA123456789BR
+
+Entrega em: Rua Exemplo, 100 — Centro — São Paulo/SP — 01310-100
+
+Dúvidas? É só responder este e-mail.
+
+Yespack · Botucatu/SP

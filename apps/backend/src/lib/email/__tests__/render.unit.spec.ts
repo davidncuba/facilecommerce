@@ -1,63 +1,31 @@
-import { readFileSync } from "node:fs"
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
 import path from "node:path"
 import { GET } from "../../../api/email/logo/route"
-import type { OrderEmailView } from "../order-view"
+import { loadCurrentStoreProfile } from "../../store-profile"
 import { renderEmail } from "../render"
+import { adminOrderUrl, logoUrl, shipment, view } from "./fixtures/order"
 
-const view: OrderEmailView = {
-  id: "order_1",
-  displayId: 1042,
-  email: "cliente@exemplo.com.br",
-  placedAt: "2026-12-31T12:00:00.000Z",
-  items: [
-    {
-      title: "Caixa de Papelão",
-      variant: "P / Kraft",
-      quantity: 100,
-      unitPrice: 3.5,
-      total: 350,
-    },
-    {
-      title: "Sacola Kraft",
-      variant: null,
-      quantity: 3,
-      unitPrice: 20,
-      total: 60,
-    },
-  ],
-  subtotal: 410,
-  discount: 20,
-  promoCodes: ["BEMVINDO"],
-  shipping: { name: "PAC", carrier: "Correios", amount: 0, free: true },
-  total: 390,
-  freight: { productionDays: 3, carrierDays: 7, totalDays: 10 },
-  address: "Rua Exemplo, 100 — Centro — São Paulo/SP — 01310-100",
-  flags: ["Total divergente", "Frete honrado"],
-}
-
-const logoUrl = "https://api.exemplo.com.br/email/logo"
-const adminOrderUrl = "https://admin.exemplo.com.br/app/orders/order_1"
-const shipment = {
-  carrier: "Correios",
-  trackingNumbers: ["AA123456789BR"],
-  trackingUrls: ["https://rastreio.exemplo.com.br/AA123456789BR"],
-}
+const yespackDir = path.resolve(__dirname, "../../../../../../stores/yespack")
+const brand = loadCurrentStoreProfile().email!
 
 /** Sem comentários do React nem negrito, e com todo espaço como espaço comum. */
 const flat = (value: string) =>
   value.replace(/<!--.*?-->|<\/?strong>/gs, "").replace(/[\s\u00a0]+/g, " ")
 
 const all = async () => ({
-  order_confirmed: await renderEmail("order_confirmed", { view, logoUrl }),
+  order_confirmed: await renderEmail("order_confirmed", { view, logoUrl, brand }),
   order_shipped: await renderEmail("order_shipped", {
     view,
     logoUrl,
+    brand,
     shipment,
   }),
-  order_canceled: await renderEmail("order_canceled", { view, logoUrl }),
+  order_canceled: await renderEmail("order_canceled", { view, logoUrl, brand }),
   owner_new_order: await renderEmail("owner_new_order", {
     view,
     logoUrl,
+    brand,
     adminOrderUrl,
   }),
 })
@@ -99,6 +67,7 @@ describe("renderEmail", () => {
     const { html, text } = await renderEmail("order_confirmed", {
       view,
       logoUrl,
+      brand,
     })
 
     for (const body of [flat(html), flat(text)]) {
@@ -137,6 +106,7 @@ describe("renderEmail", () => {
         promoCodes: [],
       },
       logoUrl,
+      brand,
     })
 
     for (const body of [flat(html), flat(text)]) {
@@ -149,6 +119,7 @@ describe("renderEmail", () => {
     const { html, text } = await renderEmail("order_shipped", {
       view,
       logoUrl,
+      brand,
       shipment,
     })
 
@@ -165,6 +136,7 @@ describe("renderEmail", () => {
     const { html, text } = await renderEmail("order_shipped", {
       view,
       logoUrl,
+      brand,
       shipment: { carrier: null, trackingNumbers: [], trackingUrls: [] },
     })
 
@@ -178,6 +150,7 @@ describe("renderEmail", () => {
     const { html, text } = await renderEmail("order_shipped", {
       view,
       logoUrl,
+      brand,
       shipment: {
         carrier: "Correios",
         trackingNumbers: ["AA123456789BR", "AA123456789BR", "BB987654321BR"],
@@ -197,6 +170,7 @@ describe("renderEmail", () => {
     const { html, text } = await renderEmail("order_shipped", {
       view,
       logoUrl,
+      brand,
       shipment: {
         carrier: "Correios",
         trackingNumbers: ["AA123456789BR"],
@@ -216,6 +190,7 @@ describe("renderEmail", () => {
     const { html, text } = await renderEmail("order_canceled", {
       view,
       logoUrl,
+      brand,
     })
 
     for (const body of [flat(html), flat(text)]) {
@@ -229,6 +204,7 @@ describe("renderEmail", () => {
     const { html, text } = await renderEmail("owner_new_order", {
       view,
       logoUrl,
+      brand,
       adminOrderUrl,
     })
 
@@ -244,8 +220,53 @@ describe("renderEmail", () => {
   })
 })
 
+describe("marca do perfil", () => {
+  const fixture = (name: string) =>
+    readFileSync(path.join(__dirname, "fixtures", name), "utf-8")
+
+  it("os e-mails da Yespack saem iguais, byte a byte, aos de antes do perfil", async () => {
+    for (const [kind, { html, text }] of Object.entries(await all())) {
+      expect(html).toBe(fixture(`yespack-${kind}.html`))
+      expect(text).toBe(fixture(`yespack-${kind}.txt`))
+    }
+  })
+
+  it("outra loja leva o nome, o rodapé e o tamanho do logo dela", async () => {
+    const { html, text } = await renderEmail("order_confirmed", {
+      view,
+      logoUrl,
+      brand: {
+        brandName: "Loja Teste",
+        footer: "Loja Teste · Lisboa",
+        logoFile: "logo.png",
+        logoWidth: 120,
+        logoHeight: 40,
+      },
+    })
+
+    expect(html).toContain('alt="Loja Teste"')
+    expect(html).toContain('width="120"')
+    expect(html).toContain('height="40"')
+    for (const body of [flat(html), flat(text)]) {
+      expect(body).toContain("Loja Teste · Lisboa")
+      expect(body).not.toContain("Yespack")
+    }
+  })
+})
+
 describe("GET /email/logo", () => {
-  it("devolve o PNG de src/assets com cache público", async () => {
+  const original = process.env.STORE_PROFILE_PATH
+  let dir: string
+
+  beforeAll(() => {
+    dir = mkdtempSync(path.join(tmpdir(), "logo-"))
+  })
+  afterEach(() => {
+    process.env.STORE_PROFILE_PATH = original
+  })
+  afterAll(() => rmSync(dir, { recursive: true, force: true }))
+
+  const call = async () => {
     const headers: Record<string, string> = {}
     let sent: Buffer | undefined
     const res = {
@@ -254,17 +275,42 @@ describe("GET /email/logo", () => {
         sent = body
       },
     }
-
     await GET({} as never, res as never)
+    return { headers, sent }
+  }
+
+  const useProfile = (name: string, email: object | undefined) => {
+    const profile = JSON.parse(
+      readFileSync(path.join(yespackDir, "profile.json"), "utf-8")
+    )
+    const file = path.join(dir, name)
+    writeFileSync(file, JSON.stringify({ ...profile, email }))
+    process.env.STORE_PROFILE_PATH = file
+  }
+
+  it("devolve o PNG ao lado do perfil, com cache público", async () => {
+    const { headers, sent } = await call()
 
     expect(headers).toEqual({
       "Content-Type": "image/png",
       "Cache-Control": "public, max-age=86400",
     })
-    const file = readFileSync(
-      path.resolve(__dirname, "../../../assets/email/yespack-logo.png")
-    )
-    // O build só compila TypeScript: a cópia em base64 tem de ser a do arquivo.
+    const file = readFileSync(path.join(yespackDir, "email-logo.png"))
     expect(sent?.equals(file)).toBe(true)
+  })
+
+  it("lê o arquivo uma vez só", async () => {
+    useProfile("cache.json", { ...brand, logoFile: "cache.png" })
+    writeFileSync(path.join(dir, "cache.png"), "primeiro")
+    await call()
+    writeFileSync(path.join(dir, "cache.png"), "segundo")
+
+    expect((await call()).sent?.toString()).toBe("primeiro")
+  })
+
+  it("perfil sem email responde 404", async () => {
+    useProfile("sem-email.json", undefined)
+
+    await expect(call()).rejects.toMatchObject({ type: "not_found" })
   })
 })
