@@ -17,6 +17,7 @@ describe("legacyNames", () => {
       logGroup: "/facilecommerce/yespack",
       dnsParameterPrefix: "/facilecommerce/dns",
       accessAppPrefix: "facilecommerce",
+      storefrontAccessApp: "facilecommerce-homolog",
     })
   })
 
@@ -26,6 +27,7 @@ describe("legacyNames", () => {
       logGroup: "/facilecommerce/teste",
       dnsParameterPrefix: "/facilecommerce/dns/teste",
       accessAppPrefix: "facilecommerce-teste",
+      storefrontAccessApp: "facilecommerce-teste-storefront",
     })
   })
 
@@ -38,6 +40,7 @@ describe("legacyNames", () => {
       originCertHostnamesParameter: "/facilecommerce/edge/makecub.co.uk/origin-cert-hostnames",
       edgeDir: "makecub.co.uk",
       accessAppPrefix: "facilecommerce-makecub",
+      storefrontAccessApp: "facilecommerce-makecub-storefront",
     })
   })
 })

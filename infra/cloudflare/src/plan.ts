@@ -1,7 +1,6 @@
 import {
   txtValue,
-  UNTOUCHABLE,
-  ZONE,
+  untouchable,
   type AccessApp,
   type AccessPolicy,
   type Desired,
@@ -62,6 +61,8 @@ export interface Current {
   configRuleset: CurrentRuleset | null
   transformRuleset: CurrentRuleset | null
   originCertExists: boolean
+  // Lista gravada na última emissão; null quando o parâmetro não existe.
+  originCertHostnames: string[] | null
   access: { otpId: string | null; policies: CurrentPolicy[]; apps: CurrentApp[] }
 }
 
@@ -73,6 +74,8 @@ type RuleAction =
 
 export type Action =
   | ({ kind: "origin-cert" } & Desired["originCert"])
+  // previous: nomes do certificado que está no SSM, que continua válido.
+  | ({ kind: "reissue-origin-cert"; previous: string[] } & Desired["originCert"])
   | { kind: "dns-create"; record: DnsRecord }
   | { kind: "dns-update"; id: string; record: DnsRecord }
   | { kind: "mail-create"; record: MailRecord }
@@ -91,9 +94,9 @@ export type Action =
 
 const ADDRESS_TYPES = ["A", "AAAA", "CNAME"]
 
-function planDns(records: DnsRecord[], current: CurrentRecord[]): Action[] {
+function planDns(zone: string, records: DnsRecord[], current: CurrentRecord[]): Action[] {
   return records.flatMap((record): Action[] => {
-    if (UNTOUCHABLE.includes(record.name)) {
+    if (untouchable(zone).includes(record.name)) {
       throw new Error(`Este script não escreve em ${record.name}.`)
     }
     const found = current.filter((c) => c.name === record.name && ADDRESS_TYPES.includes(c.type))
@@ -116,14 +119,14 @@ const mailContent = (type: string, content: string) =>
 const TAGS = { spf: /^v=spf1(\s|$)/i, dmarc: /^v=DMARC1\s*(;|$)/i }
 
 // O único registro que o desejado substitui; sem nenhum, ele é criado.
-function mailTarget(record: MailRecord, current: CurrentRecord[]): CurrentRecord | undefined {
+function mailTarget(zone: string, record: MailRecord, current: CurrentRecord[]): CurrentRecord | undefined {
   const { type, name, match } = record
   // No raiz, só MX e TXT; no www, nada.
-  if (UNTOUCHABLE.includes(name) && !(name === ZONE && type !== "CNAME")) {
+  if (untouchable(zone).includes(name) && !(name === zone && type !== "CNAME")) {
     throw new Error(`Este script não escreve ${type} em ${name}.`)
   }
   // Fora do raiz (onde a Cloudflare o achata), um CNAME não convive com MX nem TXT.
-  if (type !== "CNAME" && name !== ZONE && current.some((c) => c.name === name && c.type === "CNAME")) {
+  if (type !== "CNAME" && name !== zone && current.some((c) => c.name === name && c.type === "CNAME")) {
     throw new Error(`Há um CNAME em ${name}, onde vai um ${type}. Apague-o no painel da Cloudflare antes.`)
   }
   const types = type === "CNAME" ? ADDRESS_TYPES : [type]
@@ -148,7 +151,7 @@ function sameMail(record: MailRecord, found: CurrentRecord): boolean {
   )
 }
 
-function planMail(records: MailRecord[], current: CurrentRecord[]): Action[] {
+function planMail(zone: string, records: MailRecord[], current: CurrentRecord[]): Action[] {
   return records.flatMap((record): Action[] => {
     // Pendente não escreve nada, então um conflito ainda não impede o resto.
     if (record.pending) {
@@ -157,17 +160,17 @@ function planMail(records: MailRecord[], current: CurrentRecord[]): Action[] {
       )
       return done ? [] : [{ kind: "mail-pending", record }]
     }
-    const found = mailTarget(record, current)
+    const found = mailTarget(zone, record, current)
     if (!found) return [{ kind: "mail-create", record }]
     if (sameMail(record, found)) return []
     // No raiz só sai o MX nulo: outro MX pode estar recebendo e-mail.
     if (
       record.type === "MX" &&
-      record.name === ZONE &&
+      record.name === zone &&
       ![".", record.content].includes(mailContent("MX", found.content))
     ) {
       throw new Error(
-        `Há um MX em ${ZONE} apontando para ${found.content}. Apague-o no painel da Cloudflare antes.`
+        `Há um MX em ${zone} apontando para ${found.content}. Apague-o no painel da Cloudflare antes.`
       )
     }
     return [{ kind: "mail-update", id: found.id, record, replaces: mailContent(record.type, found.content) }]
@@ -244,12 +247,20 @@ function planAccess(desired: Desired, current: Current["access"]): Action[] {
   return actions
 }
 
+function planOriginCert(desired: Desired, current: Current): Action[] {
+  if (!current.originCertExists) return [{ kind: "origin-cert", ...desired.originCert }]
+  // O certificado de antes da lista no SSM cobre só api e admin da zona.
+  const previous = current.originCertHostnames ?? [`api.${desired.zone}`, `admin.${desired.zone}`]
+  if (sorted(previous) === sorted(desired.originCert.hostnames)) return []
+  return [{ kind: "reissue-origin-cert", ...desired.originCert, previous }]
+}
+
 // A ordem das ações é a ordem de aplicação: certificado, DNS, regras, Access.
 export function plan(desired: Desired, current: Current): Action[] {
   return [
-    ...(current.originCertExists ? [] : [{ kind: "origin-cert" as const, ...desired.originCert }]),
-    ...planDns(desired.dns, current.dns),
-    ...planMail(desired.mail, current.dns),
+    ...planOriginCert(desired, current),
+    ...planDns(desired.zone, desired.dns, current.dns),
+    ...planMail(desired.zone, desired.mail, current.dns),
     ...planRule(
       { phase: "http_config_settings", rule: desired.sslRule },
       current.configRuleset,
@@ -294,6 +305,12 @@ export function describe(action: Action): string {
   switch (action.kind) {
     case "origin-cert":
       return `pedir certificado de origem ECDSA para ${action.hostnames.join(", ")} (${action.validityDays} dias) e gravar no SSM`
+    case "reissue-origin-cert":
+      return (
+        `reemitir o certificado de origem ECDSA para ${action.hostnames.join(", ")} (${action.validityDays} dias), ` +
+        `no lugar do que cobre ${action.previous.join(", ")}, e regravar no SSM. ` +
+        "O antigo continua válido e pode ser revogado no painel da Cloudflare"
+      )
     case "dns-create":
       return `criar DNS ${describeRecord(action.record)}`
     case "dns-update":

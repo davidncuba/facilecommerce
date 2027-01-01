@@ -274,6 +274,9 @@ importers:
       '@aws-sdk/credential-providers':
         specifier: ^3.1199.0
         version: 3.1199.0
+      '@facilecommerce/infra-stores':
+        specifier: workspace:*
+        version: link:../stores
     devDependencies:
       '@types/node':
         specifier: ^22.20.5

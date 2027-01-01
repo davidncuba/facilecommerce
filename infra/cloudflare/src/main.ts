@@ -1,15 +1,19 @@
 import { isIPv4 } from "node:net"
-import { pathToFileURL } from "node:url"
+import { fileURLToPath, pathToFileURL } from "node:url"
+import { legacyNames, loadStores, storesInZone, type StoreDeploy } from "@facilecommerce/infra-stores"
 import { CloudFormationClient, DescribeStacksCommand } from "@aws-sdk/client-cloudformation"
 import { SSMClient } from "@aws-sdk/client-ssm"
 import { fromIni } from "@aws-sdk/credential-providers"
 import { createApi, entrypoint, findZone, PERMISSIONS, readCurrent, verifyToken, type Api, type Zone } from "./api"
 import { desiredState, type AccessPolicy, type Desired, type MailRecord } from "./desired"
 import { describe, isBypass, plan, type Action } from "./plan"
-import { createCsr, PARAMETERS, ssmSecrets, type Secrets } from "./secrets"
+import { createCsr, PARAMETERS, ssmSecrets, type EdgeParameters, type Secrets } from "./secrets"
 
 export interface Deps {
   apply: boolean
+  zone: string
+  // Todas as lojas de stores/; valem só as da zona.
+  stores: StoreDeploy[]
   // O Workspace existe: o MX do Google pode entrar.
   workspaceReady: boolean
   googleDkim: string | null
@@ -24,6 +28,7 @@ interface Context {
   api: Api
   zone: Zone
   secrets: Secrets
+  edge: EdgeParameters
   originSecret: string
   createCsr: typeof createCsr
   desired: Desired
@@ -54,7 +59,9 @@ async function applyAction(action: Action, ctx: Context) {
   const { api, zone } = ctx
   const access = `/accounts/${zone.accountId}/access`
   switch (action.kind) {
-    case "origin-cert": {
+    // Reemitir é pedir outro e sobrescrever no SSM: o antigo não é revogado aqui.
+    case "origin-cert":
+    case "reissue-origin-cert": {
       const { key, csr } = ctx.createCsr(action.hostnames[0])
       const result = await api.send("POST", "/certificates", PERMISSIONS.ssl, {
         csr,
@@ -62,7 +69,7 @@ async function applyAction(action: Action, ctx: Context) {
         request_type: action.requestType,
         requested_validity: action.validityDays,
       })
-      await ctx.secrets.saveOriginCert(result.certificate, key)
+      await ctx.secrets.saveOriginCert(ctx.edge, result.certificate, key, action.hostnames)
       return
     }
     case "dns-create":
@@ -149,16 +156,20 @@ function parseEmails(list: string): string[] {
   return emails
 }
 
-export async function run({ apply, workspaceReady, googleDkim, secrets, appIp, fetch, createCsr, log }: Deps) {
+export async function run(deps: Deps) {
+  const { apply, zone: zoneName, workspaceReady, googleDkim, secrets, appIp, fetch, createCsr, log } = deps
+  // Antes de qualquer leitura: uma zona errada não chega à Cloudflare nem ao SSM.
+  const stores = storesInZone(deps.stores, zoneName)
+  if (!stores.length) throw new Error(`Não há nenhuma loja na zona ${zoneName} em stores/*/deploy.json.`)
+  // O certificado é da zona: qualquer loja dela dá os mesmos parâmetros.
+  const edge = legacyNames(stores[0])
+
   const ip = await appIp()
   if (!isIPv4(ip)) throw new Error("O output AppPublicIp da FacileShared não é um IPv4.")
-  const desired = desiredState({
-    appIp: ip,
-    accessEmails: parseEmails(await secrets.accessEmails()),
-    ses: await secrets.ses(),
-    googleDkim,
-    workspaceReady,
-  })
+  const accessEmails = parseEmails(await secrets.accessEmails())
+  const ses: Record<string, Awaited<ReturnType<Secrets["ses"]>>> = {}
+  for (const store of stores) if (store.features.email) ses[store.slug] = await secrets.ses(store)
+  const desired = desiredState({ zone: zoneName, stores, appIp: ip, accessEmails, ses, googleDkim, workspaceReady })
 
   const hasOriginSecret = await secrets.hasOriginAuthSecret()
   if (apply && !hasOriginSecret) {
@@ -169,11 +180,13 @@ export async function run({ apply, workspaceReady, googleDkim, secrets, appIp, f
 
   const api = createApi(await secrets.apiToken(), fetch)
   if (originSecret) api.protect(originSecret)
-  const zone = await findZone(api)
+  const zone = await findZone(api, zoneName)
   await verifyToken(api, zone)
+  const originCertExists = await secrets.hasOriginCert(edge)
   const current = await readCurrent(api, zone, desired, {
     originSecret,
-    originCertExists: await secrets.hasOriginCert(),
+    originCertExists,
+    originCertHostnames: originCertExists ? await secrets.originCertHostnames(edge) : null,
   })
   const actions = plan(desired, current)
 
@@ -188,6 +201,7 @@ export async function run({ apply, workspaceReady, googleDkim, secrets, appIp, f
     api,
     zone,
     secrets,
+    edge,
     originSecret: originSecret ?? "",
     createCsr,
     desired,
@@ -199,33 +213,47 @@ export async function run({ apply, workspaceReady, googleDkim, secrets, appIp, f
     if (apply) await applyAction(action, ctx)
   }
   if (apply && actions.some((action) => action.kind !== "mail-pending")) log("Aplicado.")
+  if (apply && actions.some((action) => action.kind === "reissue-origin-cert")) {
+    log(
+      "O certificado de origem anterior continua válido: revogue-o no painel da Cloudflare " +
+        "(SSL/TLS > Origin Server) depois do próximo deploy, que leva o novo para o Caddy."
+    )
+  }
 }
 
 const PROFILE = "facilecommerce"
 const REGION = "us-east-1"
 
-const USAGE = 'Uso: tsx src/main.ts [--apply] [--workspace-ready] [--google-dkim "v=DKIM1; k=rsa; p=..."]'
+const DEFAULT_ZONE = "yespack.com.br"
+// infra/cloudflare/src -> raiz do repositório.
+const STORES_DIR = fileURLToPath(new URL("../../../stores", import.meta.url))
+
+const USAGE =
+  'Uso: tsx src/main.ts [--apply] [--zone yespack.com.br] [--workspace-ready] [--google-dkim "v=DKIM1; k=rsa; p=..."]'
 
 export function parseArgs(args: string[]) {
-  const options = { apply: false, workspaceReady: false, googleDkim: null as string | null }
+  const options = { apply: false, workspaceReady: false, googleDkim: null as string | null, zone: DEFAULT_ZONE }
+  const value = (i: number) => args[i + 1] && !args[i + 1].startsWith("--")
   for (let i = 0; i < args.length; i++) {
     if (args[i] === "--apply") options.apply = true
     else if (args[i] === "--workspace-ready") options.workspaceReady = true
-    else if (args[i] === "--google-dkim" && args[i + 1] && !args[i + 1].startsWith("--")) {
-      options.googleDkim = args[++i]
-    } else throw new Error(USAGE)
+    else if (args[i] === "--google-dkim" && value(i)) options.googleDkim = args[++i]
+    else if (args[i] === "--zone" && value(i)) options.zone = args[++i].trim().toLowerCase()
+    else throw new Error(USAGE)
   }
   return options
 }
 
 async function cli(args: string[]) {
   const options = parseArgs(args)
+  const stores = loadStores(STORES_DIR)
   // As credenciais padrão desta máquina são de outro projeto.
   if (process.env.AWS_PROFILE !== PROFILE) throw new Error(`Rode com AWS_PROFILE=${PROFILE}.`)
   const aws = { region: REGION, credentials: fromIni({ profile: PROFILE }) }
 
   await run({
     ...options,
+    stores,
     secrets: ssmSecrets(new SSMClient(aws)),
     appIp: async () => {
       const { Stacks } = await new CloudFormationClient(aws).send(

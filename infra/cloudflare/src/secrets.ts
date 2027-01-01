@@ -5,18 +5,20 @@ import {
   PutParameterCommand,
   SSMClient,
 } from "@aws-sdk/client-ssm"
+import { legacyNames, type StoreDeploy } from "@facilecommerce/infra-stores"
 import type { Ses } from "./desired"
 
 export const PARAMETERS = {
   apiToken: "/facilecommerce/cloudflare/api-token",
   originAuthSecret: "/facilecommerce/edge/origin-auth-secret",
-  originCert: "/facilecommerce/edge/origin-cert",
-  originKey: "/facilecommerce/edge/origin-key",
   accessEmails: "/facilecommerce/config/access-emails",
 }
 
-// Gravados pelo CDK (store-stack): não são segredos.
-const DNS_PREFIX = "/facilecommerce/dns"
+// Onde fica o certificado de origem de uma zona.
+export type EdgeParameters = Pick<
+  ReturnType<typeof legacyNames>,
+  "originCertParameter" | "originKeyParameter" | "originCertHostnamesParameter"
+>
 
 export interface Secrets {
   apiToken(): Promise<string>
@@ -24,9 +26,12 @@ export interface Secrets {
   originAuthSecret(): Promise<string>
   hasOriginAuthSecret(): Promise<boolean>
   // Verdadeiro só com certificado e chave: um sem o outro não serve.
-  hasOriginCert(): Promise<boolean>
-  saveOriginCert(cert: string, key: string): Promise<void>
-  ses(): Promise<Ses>
+  hasOriginCert(edge: EdgeParameters): Promise<boolean>
+  // null quando o parâmetro não existe (certificado de antes da lista).
+  originCertHostnames(edge: EdgeParameters): Promise<string[] | null>
+  // Sobrescreve: numa reemissão, o certificado anterior sai do SSM.
+  saveOriginCert(edge: EdgeParameters, cert: string, key: string, hostnames: string[]): Promise<void>
+  ses(store: StoreDeploy): Promise<Ses>
 }
 
 export function ssmSecrets(ssm: SSMClient): Secrets {
@@ -63,35 +68,44 @@ export function ssmSecrets(ssm: SSMClient): Secrets {
     }
   }
 
-  const dnsValue = async (suffix: string) => {
-    const name = `${DNS_PREFIX}/${suffix}`
+  // Gravados pelo CDK (store-stack): não são segredos.
+  const dnsValue = async (store: StoreDeploy, suffix: string) => {
+    const name = `${legacyNames(store).dnsParameterPrefix}/${suffix}`
     const value = (await get(name, false))?.trim()
     if (!value) {
-      throw new Error(`Falta o parâmetro ${name} no SSM. Rode antes o cdk deploy da FacileStore-yespack.`)
+      throw new Error(`Falta o parâmetro ${name} no SSM. Rode antes o cdk deploy da FacileStore-${store.slug}.`)
     }
     return value
   }
 
   return {
-    ses: async () => ({
+    ses: async (store) => ({
       dkim: await Promise.all(
         [1, 2, 3].map(async (i) => ({
-          name: await dnsValue(`ses-dkim-${i}-name`),
-          value: await dnsValue(`ses-dkim-${i}-value`),
+          name: await dnsValue(store, `ses-dkim-${i}-name`),
+          value: await dnsValue(store, `ses-dkim-${i}-value`),
         }))
       ),
-      mailFrom: await dnsValue("ses-mail-from"),
-      mailFromMx: await dnsValue("ses-mail-from-mx"),
+      mailFrom: await dnsValue(store, "ses-mail-from"),
+      mailFromMx: await dnsValue(store, "ses-mail-from-mx"),
     }),
     apiToken: () => required(PARAMETERS.apiToken),
     accessEmails: () => required(PARAMETERS.accessEmails),
     originAuthSecret: () => required(PARAMETERS.originAuthSecret),
     hasOriginAuthSecret: () => has(PARAMETERS.originAuthSecret),
-    hasOriginCert: async () => (await has(PARAMETERS.originCert)) && (await has(PARAMETERS.originKey)),
-    // O certificado por último: se algo falhar no meio, a próxima execução pede outro.
-    saveOriginCert: async (cert, key) => {
-      await put(PARAMETERS.originKey, key)
-      await put(PARAMETERS.originCert, cert)
+    hasOriginCert: async (edge) =>
+      (await has(edge.originCertParameter)) && (await has(edge.originKeyParameter)),
+    originCertHostnames: async (edge) => {
+      const value = await get(edge.originCertHostnamesParameter, true)
+      if (value === undefined) return null
+      return value.split(",").map((host) => host.trim().toLowerCase()).filter(Boolean)
+    },
+    // O certificado depois da chave, e a lista por último: se algo falhar no meio,
+    // a lista continua a antiga e a próxima execução emite outro.
+    saveOriginCert: async (edge, cert, key, hostnames) => {
+      await put(edge.originKeyParameter, key)
+      await put(edge.originCertParameter, cert)
+      await put(edge.originCertHostnamesParameter, hostnames.join(","))
     },
   }
 }

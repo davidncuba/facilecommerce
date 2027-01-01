@@ -1,4 +1,4 @@
-import { ZONE, type Desired } from "./desired"
+import type { Desired } from "./desired"
 import type { Current, CurrentRuleset, Phase } from "./plan"
 
 const BASE = "https://api.cloudflare.com/client/v4"
@@ -85,11 +85,11 @@ export interface Zone {
   accountId: string
 }
 
-export async function findZone(api: Api): Promise<Zone> {
-  const zones = await api.list(`/zones?name=${ZONE}`, PERMISSIONS.zone)
-  const zone = zones.find((z) => z.name === ZONE)
+export async function findZone(api: Api, name: string): Promise<Zone> {
+  const zones = await api.list(`/zones?name=${name}`, PERMISSIONS.zone)
+  const zone = zones.find((z) => z.name === name)
   if (!zone?.account?.id) {
-    throw new Error(`Zona ${ZONE} não encontrada com este token. Nada foi alterado.`)
+    throw new Error(`Zona ${name} não encontrada com este token. Nada foi alterado.`)
   }
   return { id: zone.id, accountId: zone.account.id }
 }
@@ -148,7 +148,11 @@ export async function readCurrent(
   api: Api,
   zone: Zone,
   desired: Desired,
-  { originSecret, originCertExists }: { originSecret?: string; originCertExists: boolean }
+  {
+    originSecret,
+    originCertExists,
+    originCertHostnames,
+  }: { originSecret?: string; originCertExists: boolean; originCertHostnames: string[] | null }
 ): Promise<Current> {
   const access = `/accounts/${zone.accountId}/access`
   const reads = await Promise.allSettled([
@@ -185,6 +189,7 @@ export async function readCurrent(
     configRuleset,
     transformRuleset,
     originCertExists,
+    originCertHostnames,
     access: {
       otpId: idps.find((idp: any) => idp.type === "onetimepin")?.id ?? null,
       policies: policies.map((p: any) => ({

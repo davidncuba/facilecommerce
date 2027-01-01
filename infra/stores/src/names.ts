@@ -13,6 +13,8 @@ export function legacyNames(store: StoreDeploy) {
   // Certificado e pasta da borda são da zona; o resto é da loja.
   const edgePrefix = legacyZone ? "/facilecommerce/edge" : `/facilecommerce/edge/${zone}`
 
+  const accessAppPrefix = legacyStore ? "facilecommerce" : `facilecommerce-${slug}`
+
   return {
     logGroup: `/facilecommerce/${slug}`,
     dnsParameterPrefix: legacyStore ? "/facilecommerce/dns" : `/facilecommerce/dns/${slug}`,
@@ -20,6 +22,8 @@ export function legacyNames(store: StoreDeploy) {
     originKeyParameter: `${edgePrefix}/origin-key`,
     originCertHostnamesParameter: `${edgePrefix}/origin-cert-hostnames`,
     edgeDir: legacyZone ? "" : zone,
-    accessAppPrefix: legacyStore ? "facilecommerce" : `facilecommerce-${slug}`,
+    accessAppPrefix,
+    // Aplicativo do Access da vitrine; o do desafio ACME ganha "-acme".
+    storefrontAccessApp: legacyStore ? "facilecommerce-homolog" : `${accessAppPrefix}-storefront`,
   }
 }
