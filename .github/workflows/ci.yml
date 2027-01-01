@@ -102,6 +102,16 @@ jobs:
         run: |
           bash infra/host/test/caddy-routes.sh
           bash infra/host/test/deploy.test.sh
+          bash infra/host/test/drop-store.test.sh
+
+      # No Postgres do serviço, como um mestre sem superusuário (como o do RDS).
+      - name: Teste do usuário de banco por loja
+        env:
+          PGHOST: localhost
+          PGPORT: "5432"
+          PGUSER: fc
+          PGPASSWORD: fc_ci_password
+        run: bash infra/host/test/db-user.test.sh
 
       - name: Testes do pacote de UI
         run: pnpm --filter @facilecommerce/ui test

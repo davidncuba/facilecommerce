@@ -25,9 +25,12 @@ fi
 uid="$(docker run --rm --entrypoint id "$image" -u)"
 [ "$uid" != "0" ] || fail "a imagem roda como root"
 
-# O deploy.sh usa os arquivos que o gerador grava em /opt/facile-host.
+# O deploy.sh usa os arquivos que o gerador grava em /opt/facile-host e os que
+# vão ao lado dele (db-lib.sh, db-user.sql; o drop-store.sh roda dali).
 for path in /app/stores/yespack/profile.json /app/stores/yespack/email-logo.png \
-  /opt/facile-host/deploy.sh /opt/facile-host/compose.yml \
+  /opt/facile-host/deploy.sh /opt/facile-host/db-lib.sh \
+  /opt/facile-host/db-user.sql /opt/facile-host/drop-store.sh \
+  /opt/facile-host/compose.yml \
   /opt/facile-host/Caddyfile /opt/facile-host/stores.tsv \
   /opt/facile-host/yespack.host.env; do
   docker run --rm --entrypoint test "$image" -e "$path" || fail "falta $path"
