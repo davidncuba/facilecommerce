@@ -1,4 +1,4 @@
-import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs"
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -73,6 +73,23 @@ describe("new-store", () => {
     expect(json("outra", "deploy.json").port).toBe(9002)
   })
 
+  // As filas e o cache do Medusa têm nomes fixos: no mesmo banco do Redis, uma
+  // loja consumiria os eventos e leria o cache da outra.
+  it("dá a cada loja um banco do Redis próprio", () => {
+    run(["teste", ...hosts])
+    run(["outra", "--zone", "yespack.com.br", "--api", "o-api.yespack.com.br", "--admin", "o-admin.yespack.com.br"])
+
+    expect(env("teste").REDIS_URL).toBe("redis://redis:6379/1")
+    expect(env("outra").REDIS_URL).toBe("redis://redis:6379/2")
+  })
+
+  it("para quando os bancos do Redis acabam", () => {
+    writeFileSync(join(stores, "yespack", "host.env"), "REDIS_URL=redis://redis:6379/15\n")
+
+    expect(() => run(["teste", ...hosts])).toThrow(/Redis/)
+    expect(readdirSync(stores)).toEqual(["yespack"])
+  })
+
   it("preenche o perfil neutro", () => {
     run(["teste", ...hosts])
     const profile = json("teste", "profile.json")
@@ -103,7 +120,6 @@ describe("new-store", () => {
       MEDUSA_DISABLE_TELEMETRY: "true",
     })
     expect(env("teste").STORE_PUBLIC_URL).toBeUndefined()
-    expect(env("teste").REDIS_URL).toMatch(/^redis:\/\/redis:6379\/\d+$/)
   })
 
   it("com vitrine, o CORS leva os dois endereços", () => {

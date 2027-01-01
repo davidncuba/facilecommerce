@@ -14,6 +14,8 @@ const USAGE =
 
 // A primeira porta do compose, para o caso de stores/ estar vazia.
 const FIRST_PORT = 9000
+// O Redis tem os bancos 0 a 15.
+const LAST_REDIS_DB = 15
 
 const fromHere = (path: string) => fileURLToPath(new URL(path, import.meta.url))
 const TEMPLATES_DIR = fromHere("../templates")
@@ -78,11 +80,26 @@ function buildDeploy(options: ReturnType<typeof parse>, existing: StoreDeploy[])
   return store
 }
 
-function renderEnv(store: StoreDeploy): string {
+// Um banco do Redis por loja: as filas, o cache e as travas do Medusa têm nomes
+// fixos, e no mesmo banco uma loja pegaria os da outra.
+function nextRedisDb(storesDir: string, existing: StoreDeploy[]): number {
+  const used = existing.map((store) => {
+    const env = readFileSync(join(storesDir, store.slug, "host.env"), "utf8")
+    return Number(/^REDIS_URL=redis:\/\/[^/\n]+\/(\d+)/m.exec(env)?.[1] ?? 0)
+  })
+  const next = Math.max(-1, ...used) + 1
+  if (next > LAST_REDIS_DB) {
+    throw new Error(`não há banco do Redis livre depois do ${LAST_REDIS_DB}: escolha um à mão no host.env`)
+  }
+  return next
+}
+
+function renderEnv(store: StoreDeploy, redisDb: number): string {
   const admin = `https://${store.domains.admin}`
   const site = store.storefront.host ? `https://${store.storefront.host}` : null
   const values: Record<string, string | null> = {
     SLUG: store.slug,
+    REDIS_DB: String(redisDb),
     STORE_CORS: site ?? admin,
     ADMIN_CORS: admin,
     AUTH_CORS: [...new Set([site ?? admin, admin])].join(","),
@@ -144,10 +161,11 @@ export function newStore(argv: string[], { storesDir, initSecrets, log }: Deps) 
   const { slug } = options
   if (existsSync(join(storesDir, slug))) throw new Error(`a loja ${slug} já existe em stores/${slug}`)
 
-  const store = buildDeploy(options, loadStores(storesDir))
+  const existing = loadStores(storesDir)
+  const store = buildDeploy(options, existing)
   const files = {
     "deploy.json": `${JSON.stringify(store, null, 2)}\n`,
-    "host.env": renderEnv(store),
+    "host.env": renderEnv(store, nextRedisDb(storesDir, existing)),
     "profile.json": renderProfile(store),
   }
   validate(storesDir, slug, files)

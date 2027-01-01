@@ -31,6 +31,8 @@ bash infra/scripts/new-store <slug> --zone <zona> --api <host-da-api> --admin <h
 
 Depois rode sem `--dry-run`. Com vitrine, acrescente `--storefront <host>` (o script cuida do DNS e do CORS; o aplicativo da loja na Vercel é à parte). Ele grava `deploy.json`, `host.env` e `profile.json` e cria `JWT_SECRET`, `COOKIE_SECRET` e `STORE_SERVER_SECRET` em `/facilecommerce/<slug>/`. Se só os segredos falharem, repita com `bash infra/scripts/init-secrets.sh <slug>`.
 
+O `host.env` dá à loja um banco do Redis só dela (`REDIS_URL=.../1`, `/2`...; a Yespack usa o `/0`). Não repita o número: filas e cache têm nomes fixos, e uma loja pegaria os da outra.
+
 ### 2. Conferir o perfil e fazer o commit
 
 - `profile.json`: troque tudo o que está `[FICTÍCIO]` (nome e endereço do estoque, CEP) e confira o nome da loja. **Faça isso antes do primeiro deploy**: canal de venda e região são achados pelo nome, e mudar o nome depois cria outros.
@@ -116,6 +118,8 @@ A loja perde o acesso ao S3 e ao SES na hora. O segredo do banco, o grupo de log
 
 ### 2. Tirar a pasta e publicar
 
+Anote antes o número do banco do Redis da loja (o fim de `REDIS_URL` em `stores/<slug>/host.env`).
+
 ```bash
 git rm -r stores/<slug>
 git commit -m "chore(lojas): remove a loja <slug>"
@@ -123,6 +127,13 @@ git push   # no main
 ```
 
 Espere o deploy terminar verde: o `docker compose up --remove-orphans` tira o container da loja.
+
+Depois, no servidor, limpe o banco do Redis dela (**[apaga]** as filas e o cache da loja). Confira o número: o `0` é o da Yespack.
+
+```bash
+cd /opt/facilecommerce/current
+docker compose exec redis redis-cli -n <número> flushdb
+```
 
 ### 3. Banco e usuário do banco (**[apaga]** o banco com todos os dados)
 
