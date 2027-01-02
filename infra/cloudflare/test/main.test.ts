@@ -459,6 +459,30 @@ suite("SSM do certificado", () => {
     expect(puts[2].Value).toBe("api.makecub.co.uk,admin.makecub.co.uk")
   })
 
+  it("falha ao gravar o certificado numa reemissão: não grava a lista e manda rodar o apply de novo", async () => {
+    const sent: string[] = []
+    const ssm = {
+      send: async (command: { constructor: { name: string }; input: any }) => {
+        if (command.constructor.name === "PutParameterCommand") {
+          if (command.input.Name === EDGE.originCertParameter) {
+            throw Object.assign(new Error(`valor ${CERT}`), { name: "ThrottlingException" })
+          }
+          sent.push(command.input.Name)
+        }
+        return {}
+      },
+    }
+    const error = await ssmSecrets(ssm as never)
+      .saveOriginCert(EDGE, CERT, KEY, ["api.makecub.co.uk", "admin.makecub.co.uk", "api2.makecub.co.uk"])
+      .catch((e: Error) => e)
+    expect(error).toBeInstanceOf(Error)
+    const message = (error as Error).message
+    expect(message).toContain(`Falha ao gravar ${EDGE.originCertParameter}`)
+    expect(message).toContain("rode o apply de novo antes de qualquer deploy")
+    expect(message).not.toContain(CERT)
+    expect(sent).toEqual([EDGE.originKeyParameter])
+  })
+
   it("lê a lista da zona, ou nada quando o parâmetro não existe", async () => {
     const { secrets } = recorder({ [EDGE.originCertHostnamesParameter]: "api.makecub.co.uk, admin.makecub.co.uk" })
     expect(await secrets.originCertHostnames(EDGE)).toEqual(["api.makecub.co.uk", "admin.makecub.co.uk"])

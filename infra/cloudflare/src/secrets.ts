@@ -100,12 +100,20 @@ export function ssmSecrets(ssm: SSMClient): Secrets {
       if (value === undefined) return null
       return value.split(",").map((host) => host.trim().toLowerCase()).filter(Boolean)
     },
-    // O certificado depois da chave, e a lista por último: se algo falhar no meio,
-    // a lista continua a antiga e a próxima execução emite outro.
+    // Chave, certificado e a lista por último. Uma falha no meio pode deixar no
+    // SSM a chave nova com o certificado antigo, que o Caddy não aceita; como a
+    // lista continua a antiga, o próximo apply emite outro e acerta o par.
     saveOriginCert: async (edge, cert, key, hostnames) => {
-      await put(edge.originKeyParameter, key)
-      await put(edge.originCertParameter, cert)
-      await put(edge.originCertHostnamesParameter, hostnames.join(","))
+      try {
+        await put(edge.originKeyParameter, key)
+        await put(edge.originCertParameter, cert)
+        await put(edge.originCertHostnamesParameter, hostnames.join(","))
+      } catch (error) {
+        throw new Error(
+          `${(error as Error).message} O certificado e a chave no SSM podem não combinar: ` +
+            "rode o apply de novo antes de qualquer deploy."
+        )
+      }
     },
   }
 }
