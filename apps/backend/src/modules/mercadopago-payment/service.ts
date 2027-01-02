@@ -341,8 +341,8 @@ export default class MercadoPagoPaymentProviderService extends AbstractPaymentPr
 
   /**
    * Cria a Order com o comprador, a fatura e o 3DS. Se o MP recusar o pedido
-   * (400), tenta uma vez só com o essencial, com outra chave: um campo extra
-   * nunca impede o pagamento.
+   * (400), tenta uma vez sem os dados que vêm do comprador, com outra chave:
+   * um campo do comprador nunca impede o pagamento. 3DS e fatura continuam.
    */
   private async createOrder_(
     input: { cartId: string; email: string; cents: number; data: SessionData },
@@ -364,9 +364,11 @@ export default class MercadoPagoPaymentProviderService extends AbstractPaymentPr
       if (!(error instanceof MercadoPagoError) || error.status !== 400) {
         throw error
       }
-      this.logger_?.warn(
-        `Mercado Pago recusou a Order completa (${error.code ?? "sem código"}); ` +
-          "tentando só com o essencial"
+      // Erro, não aviso: se passar a acontecer sempre, a Order perde os dados
+      // do antifraude sem ninguém notar.
+      this.logger_?.error(
+        `Mercado Pago recusou a Order com os dados do comprador (${error.code ?? "sem código"}); ` +
+          "tentando sem eles"
       )
       return await this.client_.createOrder(body(true), idempotencyKey(`${key}:basico`))
     }

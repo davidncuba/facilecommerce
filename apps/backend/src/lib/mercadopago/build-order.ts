@@ -18,8 +18,9 @@ export function buildCheckoutOrder(input: {
   itemDescription?: string
   registrationDate?: string
   /**
-   * Só o essencial (e-mail, item com o total, retorno): a segunda tentativa
-   * quando o MP recusa algum campo extra. Sem 3DS, fatura nem comprador.
+   * Sem o que vem do comprador (nome, documento, telefone, descrição, data de
+   * cadastro): a segunda tentativa quando o MP recusa a Order. 3DS, fatura e
+   * categoria são da loja e ficam: o comprador não pode desligá-los.
    */
   plain?: boolean
 }): MpCreateOrderBody {
@@ -34,12 +35,10 @@ export function buildCheckoutOrder(input: {
     title: brand.itemTitle,
     quantity: 1,
     unit_price: amount,
+    category_id: brand.categoryId,
   }
-  if (!input.plain) {
-    item.category_id = brand.categoryId
-    if (input.itemDescription) {
-      item.description = input.itemDescription
-    }
+  if (input.itemDescription && !input.plain) {
+    item.description = input.itemDescription
   }
 
   const body: MpCreateOrderBody = {
@@ -63,9 +62,6 @@ export function buildCheckoutOrder(input: {
       payment_method: { max_installments: 12, not_allowed_types: ["ticket"] },
     },
   }
-  if (input.plain) {
-    return body
-  }
   // 3DS só quando o MP vê risco; a responsabilidade pela contestação passa à
   // bandeira.
   body.config.online.transaction_security = {
@@ -75,7 +71,7 @@ export function buildCheckoutOrder(input: {
   if (brand.statementDescriptor) {
     body.config.statement_descriptor = brand.statementDescriptor
   }
-  if (input.registrationDate) {
+  if (input.registrationDate && !input.plain) {
     body.additional_info = { "payer.registration_date": input.registrationDate }
   }
   return body

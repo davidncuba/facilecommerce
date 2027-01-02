@@ -115,10 +115,10 @@ describe("initiatePayment", () => {
     expect(JSON.stringify(result.data)).not.toContain("52998224725")
   })
 
-  it("com 400 na Order completa, tenta uma vez só com o essencial e outra chave", async () => {
+  it("com 400, tenta uma vez sem os dados do comprador, mantendo 3DS e fatura", async () => {
     const { client, provider } = setup()
-    const warn = jest.fn()
-    ;(provider as any).logger_ = { warn, error: jest.fn() }
+    const error = jest.fn()
+    ;(provider as any).logger_ = { warn: jest.fn(), error }
     client.createOrder.mockRejectedValueOnce(
       new MercadoPagoError({ status: 400, code: "invalid_identification", transient: false })
     )
@@ -138,18 +138,23 @@ describe("initiatePayment", () => {
     const [[full, key1], [plain, key2]] = client.createOrder.mock.calls
     expect(full.payer.first_name).toBe("Maria")
     expect(plain.payer).toEqual({ email: "a@b.com" })
-    expect(plain.items).toEqual([{ title: "Pedido Loja", quantity: 1, unit_price: "123.40" }])
-    expect(plain.config.statement_descriptor).toBeUndefined()
-    expect(plain.config.online.transaction_security).toBeUndefined()
+    expect(plain.items).toEqual([
+      { title: "Pedido Loja", quantity: 1, unit_price: "123.40", category_id: "others" },
+    ])
+    expect(plain.config.statement_descriptor).toBe("LOJA")
+    expect(plain.config.online.transaction_security).toEqual({
+      validation: "on_fraud_risk",
+      liability_shift: "required",
+    })
     expect(key2).not.toBe(key1)
-    expect(warn.mock.calls[0][0]).toContain("invalid_identification")
-    expect(warn.mock.calls[0][0]).not.toContain("52998224725")
+    expect(error.mock.calls[0][0]).toContain("invalid_identification")
+    expect(error.mock.calls[0][0]).not.toContain("52998224725")
   })
 
   it.each([
     ["erro 500", new MercadoPagoError({ status: 500, transient: true })],
     ["erro sem resposta", new Error("rede")],
-  ])("%s na Order não tenta o essencial", async (_label, failure) => {
+  ])("%s na Order não tenta de novo", async (_label, failure) => {
     const { client, provider } = setup()
     client.createOrder.mockRejectedValueOnce(failure)
 

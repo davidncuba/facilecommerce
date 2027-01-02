@@ -105,7 +105,7 @@ describe("buildCheckoutOrder", () => {
     expect(body.payer.email).toBe("a@b.com")
   })
 
-  it("no modo essencial manda só e-mail, item com o total e retorno", () => {
+  it("sem os dados do comprador, mantém 3DS, fatura e categoria da loja", () => {
     const body = buildCheckoutOrder({
       ...input,
       brand: { itemTitle: "Pedido Loja", categoryId: "home", statementDescriptor: "LOJA" },
@@ -116,9 +116,14 @@ describe("buildCheckoutOrder", () => {
     })
 
     expect(body.payer).toEqual({ email: "a@b.com" })
-    expect(body.items).toEqual([{ title: "Pedido Loja", quantity: 1, unit_price: "123.40" }])
-    expect(body.config.statement_descriptor).toBeUndefined()
-    expect(body.config.online.transaction_security).toBeUndefined()
+    expect(body.items).toEqual([
+      { title: "Pedido Loja", quantity: 1, unit_price: "123.40", category_id: "home" },
+    ])
+    expect(body.config.statement_descriptor).toBe("LOJA")
+    expect(body.config.online.transaction_security).toEqual({
+      validation: "on_fraud_risk",
+      liability_shift: "required",
+    })
     expect(body.additional_info).toBeUndefined()
   })
 })
