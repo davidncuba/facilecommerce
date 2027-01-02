@@ -36,6 +36,7 @@ O `host.env` dá à loja um banco do Redis só dela: o menor livre de 0 a 15 (`R
 ### 2. Conferir o perfil e fazer o commit
 
 - `profile.json`: troque tudo o que está `[FICTÍCIO]` (nome e endereço do estoque, CEP) e confira o nome da loja. **Faça isso antes do primeiro deploy**: canal de venda e região são achados pelo nome, e mudar o nome depois cria outros.
+- `profile.json`, bloco `mercadoPago` (opcional, só para loja que recebe pelo Mercado Pago): `statementDescriptor` é o texto da fatura do cartão (até 50 caracteres; o emissor mostra uns 10, então comece pela marca), `itemTitle` é o nome do pedido na tela do MP e `categoryId` vai ao antifraude (padrão `others`). Sem o bloco, a fatura sai sem texto da loja e o título é `Pedido <storeName>`.
 - `deploy.json`: a loja nasce sem pagamento, frete, e-mail e S3. Com `"files": "local"` **as fotos enviadas pelo admin ficam em `/app/static`, dentro do container, sem volume**: sobrevivem a um reinício do container, mas somem em todo deploy (cada deploy cria o container de novo, com outra imagem) e sempre que o container for recriado. Serve só para experimentar; loja de verdade usa `"files": "s3"` (**[custa]** o armazenamento). Mude antes de cadastrar produtos. Pagamento, frete e e-mail pedem também os parâmetros deles no SSM e no `host.env`.
 
 ```bash

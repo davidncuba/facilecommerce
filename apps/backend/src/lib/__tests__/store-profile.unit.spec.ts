@@ -1,6 +1,7 @@
 import {
   assertProfileMatchesEnv,
   loadStoreProfile,
+  mercadoPagoBrand,
   StoreProfileError,
 } from "../store-profile"
 import { writeFileSync, mkdtempSync } from "fs"
@@ -112,6 +113,28 @@ describe("loadStoreProfile", () => {
     const base = require("../../../../../stores/yespack/profile.json")
     const p = write("bad-logo.json", JSON.stringify({ ...base, email: { ...base.email, logoFile } }))
     expect(() => loadStoreProfile(p)).toThrow("email.logoFile")
+  })
+  it("lê a marca do Mercado Pago da yespack, com padrões sem o bloco", () => {
+    const base = require("../../../../../stores/yespack/profile.json")
+    expect(mercadoPagoBrand(loadStoreProfile(write("mp.json", JSON.stringify(base))))).toEqual({
+      itemTitle: "Pedido Yespack",
+      categoryId: "others",
+      statementDescriptor: "YESPACK",
+    })
+    const { mercadoPago: _, ...without } = base
+    expect(mercadoPagoBrand(loadStoreProfile(write("no-mp.json", JSON.stringify(without))))).toEqual({
+      itemTitle: "Pedido Yespack Brasil",
+      categoryId: "others",
+    })
+  })
+  it.each([
+    [{ statementDescriptor: "X".repeat(51) }, "statementDescriptor"],
+    [{ categoryId: "Casa Nova" }, "categoryId"],
+    [{ outro: 1 }, "outro"],
+  ])("rejeita mercadoPago %j", (mercadoPago, field) => {
+    const base = require("../../../../../stores/yespack/profile.json")
+    const p = write("bad-mp.json", JSON.stringify({ ...base, mercadoPago }))
+    expect(() => loadStoreProfile(p)).toThrow(field)
   })
   it("recusa a entrega de teste, que não existe mais", () => {
     const base = require("../../../../../stores/yespack/profile.json")

@@ -45,6 +45,19 @@ export const StoreProfileSchema = z.strictObject({
     })
     .optional(),
   /**
+   * Como a Order aparece no Mercado Pago. `statementDescriptor` é o texto da
+   * fatura do cartão (o emissor mostra uns 10 caracteres); `categoryId` vai ao
+   * antifraude. Ausente: sem texto na fatura, título `Pedido <storeName>` e
+   * categoria `others`.
+   */
+  mercadoPago: z
+    .strictObject({
+      statementDescriptor: text.max(50).optional(),
+      itemTitle: text.max(256).optional(),
+      categoryId: text.regex(/^[a-z_]{1,40}$/).optional(),
+    })
+    .optional(),
+  /**
    * Títulos das opções de produto cujos valores vêm das listas de Atributos
    * (cor e visor). Ausente, nenhuma opção é conferida.
    */
@@ -77,6 +90,20 @@ export const StoreProfileSchema = z.strictObject({
 export type StoreProfile = z.infer<typeof StoreProfileSchema>
 
 export type EmailBrand = NonNullable<StoreProfile["email"]>
+
+/** Marca da loja na Order do Mercado Pago, com os padrões do perfil. */
+export function mercadoPagoBrand(profile: StoreProfile): {
+  itemTitle: string
+  categoryId: string
+  statementDescriptor?: string
+} {
+  const mp = profile.mercadoPago
+  return {
+    itemTitle: mp?.itemTitle ?? `Pedido ${profile.storeName}`,
+    categoryId: mp?.categoryId ?? "others",
+    ...(mp?.statementDescriptor ? { statementDescriptor: mp.statementDescriptor } : {}),
+  }
+}
 
 export class StoreProfileError extends Error {
   name = "StoreProfileError"

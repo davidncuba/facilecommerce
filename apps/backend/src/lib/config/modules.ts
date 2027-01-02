@@ -1,6 +1,6 @@
 import type { AppEnv } from "./env"
 import { searchLanguage } from "../search/language"
-import { loadStoreProfile } from "../store-profile"
+import { loadStoreProfile, mercadoPagoBrand } from "../store-profile"
 
 type ModuleConfig = { resolve: string; options?: Record<string, unknown> }
 
@@ -34,7 +34,8 @@ const searchModule = (env: AppEnv): ModuleConfig => ({
 })
 
 /** O provider só é registrado com o Mercado Pago configurado. */
-const paymentModules = ({ mercadopago }: AppEnv): ModuleConfig[] => {
+const paymentModules = (env: AppEnv): ModuleConfig[] => {
+  const { mercadopago } = env
   if (!mercadopago) {
     return []
   }
@@ -47,7 +48,13 @@ const paymentModules = ({ mercadopago }: AppEnv): ModuleConfig[] => {
           {
             resolve: "./src/modules/mercadopago-payment",
             id: "mercadopago",
-            options: { accessToken, webhookSecret, apiUrl, storeUrl },
+            options: {
+              accessToken,
+              webhookSecret,
+              apiUrl,
+              storeUrl,
+              brand: mercadoPagoBrand(loadStoreProfile(env.storeProfilePath)),
+            },
           },
         ],
       },

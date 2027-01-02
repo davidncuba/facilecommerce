@@ -25,6 +25,14 @@ export type MpOrder = {
   transactions?: { payments?: MpPayment[]; refunds?: MpRefund[] }
 }
 
+/** Dados do comprador além do e-mail: todos opcionais. */
+export type MpPayerExtras = {
+  first_name?: string
+  last_name?: string
+  identification?: { type: "CPF" | "CNPJ"; number: string }
+  phone?: { area_code: string; number: string }
+}
+
 export type MpCreateOrderBody = {
   type: "online"
   processing_mode: "manual"
@@ -32,14 +40,26 @@ export type MpCreateOrderBody = {
   external_reference: string
   total_amount: string
   expiration_time: string
-  payer: { email: string }
-  items: { title: string; quantity: number; unit_price: string }[]
+  payer: { email: string } & MpPayerExtras
+  items: {
+    title: string
+    quantity: number
+    unit_price: string
+    description?: string
+    category_id?: string
+  }[]
+  additional_info?: { "payer.registration_date"?: string }
   config: {
+    statement_descriptor?: string
     online: {
       success_url: string
       pending_url: string
       failure_url: string
       auto_return: "all"
+      transaction_security?: {
+        validation: "on_fraud_risk"
+        liability_shift: "required"
+      }
     }
     payment_method: {
       max_installments: number

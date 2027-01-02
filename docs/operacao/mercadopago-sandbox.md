@@ -65,6 +65,8 @@ Depois de mudar o `.env`, reinicie o backend. Use a loja no mesmo endereço de `
 - PIX, válido por 1 dia (`P1D`).
 - Cartão de crédito em até 12x.
 - Sem boleto (`not_allowed_types: ["ticket"]`).
+- 3DS só quando o Mercado Pago vê risco (`transaction_security`: `on_fraud_risk`, com `liability_shift: required`). Com o desafio, a Order fica em `action_required` até o comprador terminar, e o backend a trata como aberta.
+- Na Order vão, para o antifraude: nome, sobrenome, CPF ou CNPJ e telefone do comprador (do checkout), a lista de produtos e quantidades na descrição do item, a data de cadastro de quem tem conta e o texto da fatura do perfil da loja (`mercadoPago.statementDescriptor`). O que falta ou não tem formato válido fica de fora, sem impedir o pagamento. O item é um só, com o total: o MP exige que a soma dos itens bata com o total.
 
 **Parcelas sem juros** não saem do código: configure na conta do Mercado Pago, em **Seu negócio > Custos** / **Oferecer parcelas sem acréscimo** (caminho a confirmar no aceite, assim como se valem para o checkout da API de Orders).
 

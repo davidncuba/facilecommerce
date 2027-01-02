@@ -28,9 +28,11 @@ import {
 } from "@medusajs/framework/utils"
 import type { Logger } from "@medusajs/framework/types"
 import { verifyAdoptionToken } from "../../lib/mercadopago/adoption"
-import { buildCheckoutOrder } from "../../lib/mercadopago/build-order"
+import { buildCheckoutOrder, type MpOrderBrand } from "../../lib/mercadopago/build-order"
+import { readCheckoutExtras } from "../../lib/mercadopago/payer"
 import {
   createMercadoPagoClient,
+  MercadoPagoError,
   type MercadoPagoClient,
 } from "../../lib/mercadopago/client"
 import {
@@ -47,11 +49,21 @@ export type MercadoPagoProviderOptions = {
   webhookSecret: string
   apiUrl?: string
   storeUrl: string
+  /** Título, categoria e texto da fatura, do perfil da loja. */
+  brand: MpOrderBrand
   /** Só para os testes unitários. */
   client?: MercadoPagoClient
 }
 
 type SessionData = Record<string, unknown> | undefined
+
+/** Entradas que não ficam gravadas na sessão. */
+const DROPPED_INPUT = {
+  adopt_token: undefined,
+  payer: undefined,
+  item_description: undefined,
+  registration_date: undefined,
+}
 
 /** O Medusa passa valores como número, texto, BigNumber ou `raw_amount`. */
 const cents = (amount: BigNumberInput) => toCents(new BigNumber(amount).numeric)
@@ -91,6 +103,7 @@ export default class MercadoPagoPaymentProviderService extends AbstractPaymentPr
 
   private readonly client_: MercadoPagoClient
   private readonly storeUrl_: string
+  private readonly brand_: MpOrderBrand
   private readonly webhookSecret_: string
   private readonly logger_?: Logger
 
@@ -100,6 +113,7 @@ export default class MercadoPagoPaymentProviderService extends AbstractPaymentPr
   ) {
     super(cradle, options)
     this.storeUrl_ = options.storeUrl
+    this.brand_ = options.brand
     this.webhookSecret_ = options.webhookSecret
     this.logger_ = cradle.logger as Logger | undefined
     this.client_ =
@@ -158,15 +172,17 @@ export default class MercadoPagoPaymentProviderService extends AbstractPaymentPr
         context?.idempotency_key ??
         decimal(cents(amount))
       order = await this.createOrder_(
-        { cartId, email, cents: cents(amount) },
-        idempotencyKey(`${cartId}:${key}`)
+        { cartId, email, cents: cents(amount), data },
+        `${cartId}:${key}`
       )
     }
 
     return {
       id: order.id,
-      // O módulo grava a entrada junto com a saída: o token não pode ficar.
-      data: { ...this.sessionData_(order, cartId), adopt_token: undefined },
+      // O módulo grava a entrada junto com a saída: o token não pode ficar, e
+      // os dados do comprador também não (a Store API serve a sessão a quem
+      // tem o id do carrinho).
+      data: { ...this.sessionData_(order, cartId), ...DROPPED_INPUT },
     }
   }
 
@@ -323,19 +339,39 @@ export default class MercadoPagoPaymentProviderService extends AbstractPaymentPr
     return { action: "not_supported" }
   }
 
+  /**
+   * Cria a Order com o comprador, a fatura e o 3DS. Se o MP recusar o pedido
+   * (400), tenta uma vez sem os dados que vêm do comprador, com outra chave:
+   * um campo do comprador nunca impede o pagamento. 3DS e fatura continuam.
+   */
   private async createOrder_(
-    input: { cartId: string; email: string; cents: number },
-    idempotencyKey: string
+    input: { cartId: string; email: string; cents: number; data: SessionData },
+    key: string
   ): Promise<MpOrder> {
-    return await this.client_.createOrder(
+    const body = (plain: boolean) =>
       buildCheckoutOrder({
         cartId: input.cartId,
         amount: input.cents / 100,
         email: input.email,
         storeUrl: this.storeUrl_,
-      }),
-      idempotencyKey
-    )
+        brand: this.brand_,
+        ...readCheckoutExtras(input.data),
+        plain,
+      })
+    try {
+      return await this.client_.createOrder(body(false), idempotencyKey(key))
+    } catch (error) {
+      if (!(error instanceof MercadoPagoError) || error.status !== 400) {
+        throw error
+      }
+      // Erro, não aviso: se passar a acontecer sempre, a Order perde os dados
+      // do antifraude sem ninguém notar.
+      this.logger_?.error(
+        `Mercado Pago recusou a Order com os dados do comprador (${error.code ?? "sem código"}); ` +
+          "tentando sem eles"
+      )
+      return await this.client_.createOrder(body(true), idempotencyKey(`${key}:basico`))
+    }
   }
 
   private ownedBy_(order: MpOrder, data: SessionData): boolean {

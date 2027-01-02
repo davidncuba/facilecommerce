@@ -1,6 +1,6 @@
 import { BigNumber } from "@medusajs/framework/utils"
 import { adoptionToken } from "../../../lib/mercadopago/adoption"
-import type { MercadoPagoClient } from "../../../lib/mercadopago/client"
+import { MercadoPagoError, type MercadoPagoClient } from "../../../lib/mercadopago/client"
 import type { MpCreateOrderBody, MpOrder } from "../../../lib/mercadopago/types"
 import MercadoPagoPaymentProviderService from "../service"
 
@@ -44,6 +44,7 @@ function setup(current: MpOrder = order(), cradle: Record<string, unknown> = {})
       accessToken: "test-only",
       webhookSecret: SECRET,
       storeUrl: "http://localhost:8100",
+      brand: { itemTitle: "Pedido Loja", categoryId: "others", statementDescriptor: "LOJA" },
       client,
     }
   )
@@ -67,6 +68,102 @@ const sessionData = {
 }
 
 describe("initiatePayment", () => {
+  it("leva o comprador, a descrição e a marca da loja; descarta o que não tem formato", async () => {
+    const { client, provider } = setup()
+
+    await provider.initiatePayment(
+      initiate({
+        email: "a@b.com",
+        cart_id: "cart_1",
+        payer: {
+          first_name: "Maria",
+          identification: { type: "CPF", number: "52998224725" },
+          phone: { area_code: "14", number: "x" },
+        },
+        item_description: "2x Caixa",
+      })
+    )
+
+    const body = client.createOrder.mock.calls[0][0]
+    expect(body.payer).toEqual({
+      email: "a@b.com",
+      first_name: "Maria",
+      identification: { type: "CPF", number: "52998224725" },
+    })
+    expect(body.items[0]).toMatchObject({ title: "Pedido Loja", description: "2x Caixa" })
+    expect(body.config.statement_descriptor).toBe("LOJA")
+  })
+
+  it("não grava o comprador na sessão: a Store API a serve", async () => {
+    const { provider } = setup()
+
+    const result = await provider.initiatePayment(
+      initiate({
+        email: "a@b.com",
+        cart_id: "cart_1",
+        payer: { first_name: "Maria", identification: { type: "CPF", number: "52998224725" } },
+        item_description: "2x Caixa",
+        registration_date: "2026-12-01T10:00:00.000Z",
+      })
+    )
+
+    expect(result.data).toMatchObject({
+      payer: undefined,
+      item_description: undefined,
+      registration_date: undefined,
+    })
+    expect(JSON.stringify(result.data)).not.toContain("52998224725")
+  })
+
+  it("com 400, tenta uma vez sem os dados do comprador, mantendo 3DS e fatura", async () => {
+    const { client, provider } = setup()
+    const error = jest.fn()
+    ;(provider as any).logger_ = { warn: jest.fn(), error }
+    client.createOrder.mockRejectedValueOnce(
+      new MercadoPagoError({ status: 400, code: "invalid_identification", transient: false })
+    )
+
+    const result = await provider.initiatePayment(
+      initiate({
+        email: "a@b.com",
+        cart_id: "cart_1",
+        session_id: "payses_1",
+        payer: { first_name: "Maria", identification: { type: "CPF", number: "52998224725" } },
+        item_description: "2x Caixa",
+      })
+    )
+
+    expect(result.id).toBe("ORD_NEW")
+    expect(client.createOrder).toHaveBeenCalledTimes(2)
+    const [[full, key1], [plain, key2]] = client.createOrder.mock.calls
+    expect(full.payer.first_name).toBe("Maria")
+    expect(plain.payer).toEqual({ email: "a@b.com" })
+    expect(plain.items).toEqual([
+      { title: "Pedido Loja", quantity: 1, unit_price: "123.40", category_id: "others" },
+    ])
+    expect(plain.config.statement_descriptor).toBe("LOJA")
+    expect(plain.config.online.transaction_security).toEqual({
+      validation: "on_fraud_risk",
+      liability_shift: "required",
+    })
+    expect(key2).not.toBe(key1)
+    expect(error.mock.calls[0][0]).toContain("invalid_identification")
+    expect(error.mock.calls[0][0]).not.toContain("52998224725")
+  })
+
+  it.each([
+    ["erro 500", new MercadoPagoError({ status: 500, transient: true })],
+    ["erro sem resposta", new Error("rede")],
+  ])("%s na Order não tenta de novo", async (_label, failure) => {
+    const { client, provider } = setup()
+    client.createOrder.mockRejectedValueOnce(failure)
+
+    await expect(
+      provider.initiatePayment(initiate({ email: "a@b.com", cart_id: "cart_1" }))
+    ).rejects.toBe(failure)
+    expect(client.createOrder).toHaveBeenCalledTimes(1)
+  })
+
   it("creates order with session data", async () => {
     const { client, provider } = setup()
 
