@@ -217,7 +217,17 @@ medusaIntegrationTestRunner({
     }
 
     it("a Order leva o comprador do carrinho, a descrição e a marca da loja", async () => {
-      const { cartId } = await cartWithSession()
+      const { cartId, collectionId } = await cartWithSession()
+
+      // A Store API serve a sessão a quem tem o id do carrinho: o comprador
+      // vai ao MP, mas não fica gravado nela.
+      const { data: sessions } = await query().graph({
+        entity: "payment_session",
+        fields: ["data"],
+        filters: { payment_collection_id: collectionId },
+      })
+      expect(JSON.stringify(sessions)).not.toContain(BUYER.document)
+      expect((sessions[0] as any).data.payer).toBeUndefined()
 
       const created = fake.calls.filter((c) => c.method === "POST" && c.path === "/v1/orders")
       expect(created).toHaveLength(1)

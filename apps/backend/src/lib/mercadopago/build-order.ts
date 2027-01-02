@@ -17,6 +17,11 @@ export function buildCheckoutOrder(input: {
   payer?: MpPayerExtras
   itemDescription?: string
   registrationDate?: string
+  /**
+   * Só o essencial (e-mail, item com o total, retorno): a segunda tentativa
+   * quando o MP recusa algum campo extra. Sem 3DS, fatura nem comprador.
+   */
+  plain?: boolean
 }): MpCreateOrderBody {
   // Mesmo arredondamento da comparação com o valor pago.
   const amount = (toCents(input.amount) / 100).toFixed(2)
@@ -29,10 +34,12 @@ export function buildCheckoutOrder(input: {
     title: brand.itemTitle,
     quantity: 1,
     unit_price: amount,
-    category_id: brand.categoryId,
   }
-  if (input.itemDescription) {
-    item.description = input.itemDescription
+  if (!input.plain) {
+    item.category_id = brand.categoryId
+    if (input.itemDescription) {
+      item.description = input.itemDescription
+    }
   }
 
   const body: MpCreateOrderBody = {
@@ -43,7 +50,7 @@ export function buildCheckoutOrder(input: {
     total_amount: amount,
     // PIX vale por 1 dia.
     expiration_time: "P1D",
-    payer: { ...input.payer, email: input.email },
+    payer: input.plain ? { email: input.email } : { ...input.payer, email: input.email },
     items: [item],
     config: {
       online: {
@@ -51,16 +58,19 @@ export function buildCheckoutOrder(input: {
         pending_url: `${returnUrl}pendente`,
         failure_url: `${returnUrl}falha`,
         auto_return: "all",
-        // 3DS só quando o MP vê risco; a responsabilidade pela contestação
-        // passa à bandeira.
-        transaction_security: {
-          validation: "on_fraud_risk",
-          liability_shift: "required",
-        },
       },
       // Sem boleto. As parcelas sem juros são configuradas na conta do MP.
       payment_method: { max_installments: 12, not_allowed_types: ["ticket"] },
     },
+  }
+  if (input.plain) {
+    return body
+  }
+  // 3DS só quando o MP vê risco; a responsabilidade pela contestação passa à
+  // bandeira.
+  body.config.online.transaction_security = {
+    validation: "on_fraud_risk",
+    liability_shift: "required",
   }
   if (brand.statementDescriptor) {
     body.config.statement_descriptor = brand.statementDescriptor

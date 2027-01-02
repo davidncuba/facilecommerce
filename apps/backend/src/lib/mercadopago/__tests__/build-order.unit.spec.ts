@@ -104,4 +104,21 @@ describe("buildCheckoutOrder", () => {
     })
     expect(body.payer.email).toBe("a@b.com")
   })
+
+  it("no modo essencial manda só e-mail, item com o total e retorno", () => {
+    const body = buildCheckoutOrder({
+      ...input,
+      brand: { itemTitle: "Pedido Loja", categoryId: "home", statementDescriptor: "LOJA" },
+      payer: { first_name: "Maria" },
+      itemDescription: "2x Caixa",
+      registrationDate: "2026-12-01T10:00:00.000Z",
+      plain: true,
+    })
+
+    expect(body.payer).toEqual({ email: "a@b.com" })
+    expect(body.items).toEqual([{ title: "Pedido Loja", quantity: 1, unit_price: "123.40" }])
+    expect(body.config.statement_descriptor).toBeUndefined()
+    expect(body.config.online.transaction_security).toBeUndefined()
+    expect(body.additional_info).toBeUndefined()
+  })
 })

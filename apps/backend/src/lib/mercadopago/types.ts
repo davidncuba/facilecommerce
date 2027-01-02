@@ -56,7 +56,7 @@ export type MpCreateOrderBody = {
       pending_url: string
       failure_url: string
       auto_return: "all"
-      transaction_security: {
+      transaction_security?: {
         validation: "on_fraud_risk"
         liability_shift: "required"
       }

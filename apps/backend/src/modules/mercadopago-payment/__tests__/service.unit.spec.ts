@@ -1,6 +1,6 @@
 import { BigNumber } from "@medusajs/framework/utils"
 import { adoptionToken } from "../../../lib/mercadopago/adoption"
-import type { MercadoPagoClient } from "../../../lib/mercadopago/client"
+import { MercadoPagoError, type MercadoPagoClient } from "../../../lib/mercadopago/client"
 import type { MpCreateOrderBody, MpOrder } from "../../../lib/mercadopago/types"
 import MercadoPagoPaymentProviderService from "../service"
 
@@ -94,23 +94,69 @@ describe("initiatePayment", () => {
     expect(body.config.statement_descriptor).toBe("LOJA")
   })
 
-  it("a Order recriada no updatePayment leva o mesmo comprador", async () => {
-    const { client, provider } = setup(order({ status: "created" }))
+  it("não grava o comprador na sessão: a Store API a serve", async () => {
+    const { provider } = setup()
 
-    await provider.updatePayment({
-      amount: new BigNumber("200"),
-      currency_code: "brl",
-      context: {},
-      data: {
-        ...sessionData,
+    const result = await provider.initiatePayment(
+      initiate({
+        email: "a@b.com",
+        cart_id: "cart_1",
         payer: { first_name: "Maria", identification: { type: "CPF", number: "52998224725" } },
-      },
-    })
+        item_description: "2x Caixa",
+        registration_date: "2026-12-01T10:00:00.000Z",
+      })
+    )
 
-    expect(client.createOrder.mock.calls[0][0].payer).toMatchObject({
-      first_name: "Maria",
-      identification: { type: "CPF", number: "52998224725" },
+    expect(result.data).toMatchObject({
+      payer: undefined,
+      item_description: undefined,
+      registration_date: undefined,
     })
+    expect(JSON.stringify(result.data)).not.toContain("52998224725")
+  })
+
+  it("com 400 na Order completa, tenta uma vez só com o essencial e outra chave", async () => {
+    const { client, provider } = setup()
+    const warn = jest.fn()
+    ;(provider as any).logger_ = { warn, error: jest.fn() }
+    client.createOrder.mockRejectedValueOnce(
+      new MercadoPagoError({ status: 400, code: "invalid_identification", transient: false })
+    )
+
+    const result = await provider.initiatePayment(
+      initiate({
+        email: "a@b.com",
+        cart_id: "cart_1",
+        session_id: "payses_1",
+        payer: { first_name: "Maria", identification: { type: "CPF", number: "52998224725" } },
+        item_description: "2x Caixa",
+      })
+    )
+
+    expect(result.id).toBe("ORD_NEW")
+    expect(client.createOrder).toHaveBeenCalledTimes(2)
+    const [[full, key1], [plain, key2]] = client.createOrder.mock.calls
+    expect(full.payer.first_name).toBe("Maria")
+    expect(plain.payer).toEqual({ email: "a@b.com" })
+    expect(plain.items).toEqual([{ title: "Pedido Loja", quantity: 1, unit_price: "123.40" }])
+    expect(plain.config.statement_descriptor).toBeUndefined()
+    expect(plain.config.online.transaction_security).toBeUndefined()
+    expect(key2).not.toBe(key1)
+    expect(warn.mock.calls[0][0]).toContain("invalid_identification")
+    expect(warn.mock.calls[0][0]).not.toContain("52998224725")
+  })
+
+  it.each([
+    ["erro 500", new MercadoPagoError({ status: 500, transient: true })],
+    ["erro sem resposta", new Error("rede")],
+  ])("%s na Order não tenta o essencial", async (_label, failure) => {
+    const { client, provider } = setup()
+    client.createOrder.mockRejectedValueOnce(failure)
+
+    await expect(
+      provider.initiatePayment(initiate({ email: "a@b.com", cart_id: "cart_1" }))
+    ).rejects.toBe(failure)
+    expect(client.createOrder).toHaveBeenCalledTimes(1)
   })
 
   it("creates order with session data", async () => {

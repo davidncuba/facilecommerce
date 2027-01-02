@@ -10,8 +10,12 @@ export function mpPayerFrom(buyer: unknown, phone: unknown): MpPayerExtras {
   const payer: MpPayerExtras = {}
   const data = buyer && typeof buyer === "object" ? (buyer as Record<string, unknown>) : {}
 
-  const words = typeof data.name === "string" ? data.name.trim().split(/\s+/).filter(Boolean) : []
-  if (words.length) {
+  // Na PJ o documento é o CNPJ: o nome que combina com ele é a razão social.
+  const name = data.type === "pj" ? data.company_name : data.name
+  const words = typeof name === "string" ? name.trim().split(/\s+/).filter(Boolean) : []
+  if (data.type === "pj" && words.length) {
+    payer.first_name = words.join(" ")
+  } else if (words.length) {
     payer.first_name = words[0]
     if (words.length > 1) {
       payer.last_name = words.slice(1).join(" ")
@@ -53,8 +57,11 @@ export function itemsDescription(
   if (!parts.length) {
     return undefined
   }
-  const text = parts.join(", ")
-  return text.length <= DESCRIPTION_MAX ? text : `${text.slice(0, DESCRIPTION_MAX - 1)}…`
+  // Por caractere, não por unidade UTF-16: um emoji nunca fica pela metade.
+  const chars = Array.from(parts.join(", "))
+  return chars.length <= DESCRIPTION_MAX
+    ? chars.join("")
+    : `${chars.slice(0, DESCRIPTION_MAX - 1).join("")}…`
 }
 
 const str = (value: unknown, pattern: RegExp) =>
@@ -76,14 +83,18 @@ export function readCheckoutExtras(data: unknown): {
       : {}
   const payer: MpPayerExtras = {}
 
-  const firstName = str(raw.first_name, /^.{1,100}$/)
+  const firstName = str(raw.first_name, /^.{1,150}$/)
   if (firstName) payer.first_name = firstName
   const lastName = str(raw.last_name, /^.{1,100}$/)
   if (lastName) payer.last_name = lastName
 
   const id = raw.identification as Record<string, unknown> | undefined
-  if (id && (id.type === "CPF" || id.type === "CNPJ") && str(id.number, /^[0-9A-Z]{11,14}$/)) {
-    payer.identification = { type: id.type, number: id.number as string }
+  const number = typeof id?.number === "string" ? id.number : ""
+  if (
+    (id?.type === "CPF" && number === onlyDigits(number) && isValidCpf(number)) ||
+    (id?.type === "CNPJ" && number === normalizeCnpj(number) && isValidCnpj(number))
+  ) {
+    payer.identification = { type: id.type, number }
   }
   const phone = raw.phone as Record<string, unknown> | undefined
   if (phone && str(phone.area_code, /^\d{2}$/) && str(phone.number, /^\d{8,9}$/)) {
@@ -91,7 +102,12 @@ export function readCheckoutExtras(data: unknown): {
   }
 
   const result: ReturnType<typeof readCheckoutExtras> = { payer }
-  const description = str(source.item_description, /^.{1,256}$/s)
+  const description =
+    typeof source.item_description === "string" &&
+    source.item_description &&
+    Array.from(source.item_description).length <= DESCRIPTION_MAX
+      ? source.item_description
+      : undefined
   if (description) result.itemDescription = description
   const registered = str(source.registration_date, /^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/)
   if (registered) result.registrationDate = registered

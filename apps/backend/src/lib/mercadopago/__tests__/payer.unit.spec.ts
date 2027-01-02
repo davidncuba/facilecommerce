@@ -19,10 +19,9 @@ describe("mpPayerFrom", () => {
     })
   })
 
-  it("manda o CNPJ na PJ e tira o 55 do país do telefone", () => {
+  it("manda a razão social e o CNPJ na PJ e tira o 55 do país do telefone", () => {
     expect(mpPayerFrom(buyerPj, "+55 11 3456-7890")).toEqual({
-      first_name: "João",
-      last_name: "Pereira",
+      first_name: "Caixas Ltda",
       identification: { type: "CNPJ", number: "11222333000181" },
       phone: { area_code: "11", number: "34567890" },
     })
@@ -60,6 +59,12 @@ describe("itemsDescription", () => {
     expect(text!.endsWith("…")).toBe(true)
   })
 
+  it("não corta um emoji pela metade", () => {
+    const text = itemsDescription([{ title: "a".repeat(250) + "📦📦📦📦📦📦📦", quantity: 1 }])!
+    expect(Array.from(text)).toHaveLength(256)
+    expect(text).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/)
+  })
+
   it("sem itens válidos não manda descrição", () => {
     expect(itemsDescription([])).toBeUndefined()
     expect(itemsDescription([{ title: "", quantity: 1 }, { title: "A", quantity: 0 }])).toBeUndefined()
@@ -92,12 +97,21 @@ describe("readCheckoutExtras", () => {
     })
   })
 
+  it("descarta CPF com 14 dígitos e tipo desconhecido", () => {
+    expect(
+      readCheckoutExtras({ payer: { identification: { type: "CPF", number: "11222333000181" } } })
+    ).toEqual({ payer: {} })
+    expect(
+      readCheckoutExtras({ payer: { identification: { type: "RG", number: "52998224725" } } })
+    ).toEqual({ payer: {} })
+  })
+
   it("descarta campos com formato errado", () => {
     expect(
       readCheckoutExtras({
         payer: {
           first_name: 5,
-          identification: { type: "RG", number: "1" },
+          identification: { type: "CPF", number: "52998224724" },
           phone: { area_code: "1", number: "x" },
         },
         item_description: "a".repeat(300),
