@@ -163,6 +163,21 @@ ALTER TABLE extra.note ADD COLUMN y int;
 DROP TABLE novo;
 SQL
 
+# A volta em falha do deploy põe a release anterior, que entra com o mestre:
+# ele precisa continuar usando o banco, agora do usuário da loja.
+q "$master" "$master_password" "$db_a" -tA <<'SQL' > /dev/null || fail "o mestre não usa mais o banco da loja"
+INSERT INTO item (name) VALUES ('volta');
+SELECT count(*) FROM item;
+SELECT nextval('counter');
+SELECT nextval('item_id_seq');
+CREATE TABLE do_mestre (x int);
+INSERT INTO do_mestre VALUES (1);
+SELECT x FROM do_mestre;
+DROP TABLE do_mestre;
+SQL
+expect "1" "$(as_master "$db_a" <<< "SELECT count(*) FROM item WHERE name = 'volta'")" \
+  "linha gravada pelo mestre"
+
 if q "$app_a" "$password_1" "$db_a" -tA <<< 'SELECT 1' > /dev/null 2>&1; then
   fail "a senha da primeira rodada ainda vale"
 fi
