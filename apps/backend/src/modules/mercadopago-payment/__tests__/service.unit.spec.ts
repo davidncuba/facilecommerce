@@ -44,6 +44,7 @@ function setup(current: MpOrder = order(), cradle: Record<string, unknown> = {})
       accessToken: "test-only",
       webhookSecret: SECRET,
       storeUrl: "http://localhost:8100",
+      brand: { itemTitle: "Pedido Loja", categoryId: "others", statementDescriptor: "LOJA" },
       client,
     }
   )
@@ -67,6 +68,51 @@ const sessionData = {
 }
 
 describe("initiatePayment", () => {
+  it("leva o comprador, a descrição e a marca da loja; descarta o que não tem formato", async () => {
+    const { client, provider } = setup()
+
+    await provider.initiatePayment(
+      initiate({
+        email: "a@b.com",
+        cart_id: "cart_1",
+        payer: {
+          first_name: "Maria",
+          identification: { type: "CPF", number: "52998224725" },
+          phone: { area_code: "14", number: "x" },
+        },
+        item_description: "2x Caixa",
+      })
+    )
+
+    const body = client.createOrder.mock.calls[0][0]
+    expect(body.payer).toEqual({
+      email: "a@b.com",
+      first_name: "Maria",
+      identification: { type: "CPF", number: "52998224725" },
+    })
+    expect(body.items[0]).toMatchObject({ title: "Pedido Loja", description: "2x Caixa" })
+    expect(body.config.statement_descriptor).toBe("LOJA")
+  })
+
+  it("a Order recriada no updatePayment leva o mesmo comprador", async () => {
+    const { client, provider } = setup(order({ status: "created" }))
+
+    await provider.updatePayment({
+      amount: new BigNumber("200"),
+      currency_code: "brl",
+      context: {},
+      data: {
+        ...sessionData,
+        payer: { first_name: "Maria", identification: { type: "CPF", number: "52998224725" } },
+      },
+    })
+
+    expect(client.createOrder.mock.calls[0][0].payer).toMatchObject({
+      first_name: "Maria",
+      identification: { type: "CPF", number: "52998224725" },
+    })
+  })
+
   it("creates order with session data", async () => {
     const { client, provider } = setup()
 

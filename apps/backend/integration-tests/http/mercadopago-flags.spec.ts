@@ -216,6 +216,37 @@ medusaIntegrationTestRunner({
       return variant.allow_backorder
     }
 
+    it("a Order leva o comprador do carrinho, a descrição e a marca da loja", async () => {
+      const { cartId } = await cartWithSession()
+
+      const created = fake.calls.filter((c) => c.method === "POST" && c.path === "/v1/orders")
+      expect(created).toHaveLength(1)
+      const body = created[0].body as any
+      expect(body.external_reference).toBe(cartId)
+      expect(body.payer).toEqual({
+        email: "comprador@example.com",
+        first_name: "[FICTÍCIO]",
+        last_name: "Maria",
+        identification: { type: "CPF", number: "52998224725" },
+        phone: { area_code: "11", number: "999999999" },
+      })
+      expect(body.items).toHaveLength(1)
+      expect(body.items[0]).toMatchObject({
+        quantity: 1,
+        category_id: "others",
+        title: "Pedido Yespack",
+        description: expect.stringMatching(new RegExp(`^${QUANTITY}x `)),
+      })
+      expect(body.items[0].unit_price).toBe(body.total_amount)
+      expect(body.config.statement_descriptor).toBe("YESPACK")
+      expect(body.config.online.transaction_security).toEqual({
+        validation: "on_fraud_risk",
+        liability_shift: "required",
+      })
+      // Carrinho de convidado: sem data de cadastro.
+      expect(body.additional_info).toBeUndefined()
+    })
+
     it("divergent total places flagged order", async () => {
       const { cartId } = await prepareCart()
       const cartCents = cents((await cartRecord(cartId)).total)

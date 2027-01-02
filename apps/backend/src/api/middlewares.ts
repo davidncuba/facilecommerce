@@ -7,6 +7,7 @@ import {
   MedusaRequest,
   MedusaResponse,
 } from '@medusajs/framework/http'
+import { itemsDescription, mpPayerFrom } from '../lib/mercadopago/payer'
 import { createFindParams } from '@medusajs/medusa/api/utils/validators'
 import {
   attributeOptionSwapSchema,
@@ -154,6 +155,21 @@ async function refuseReceivedCart(
  * `session_id`...) é descartado. Sem isso, uma Order paga poderia ser
  * reaproveitada em outro carrinho.
  */
+/**
+ * O que o antifraude do MP usa, tirado do carrinho: o comprador (nome,
+ * CPF/CNPJ, telefone da entrega), os produtos e, com conta, a data de cadastro.
+ */
+function mercadoPagoBuyerData(cart: any): Record<string, unknown> {
+  const createdAt = cart?.customer?.has_account ? cart.customer.created_at : undefined
+  const registered = createdAt ? new Date(createdAt) : undefined
+  return {
+    payer: mpPayerFrom(cart?.metadata?.buyer, cart?.shipping_address?.phone),
+    item_description: itemsDescription(Array.isArray(cart?.items) ? cart.items : []),
+    registration_date:
+      registered && !Number.isNaN(registered.getTime()) ? registered.toISOString() : undefined,
+  }
+}
+
 async function protectMercadoPagoSession(
   req: MedusaRequest,
   _res: MedusaResponse,
@@ -173,21 +189,28 @@ async function protectMercadoPagoSession(
       filters: { payment_collection_id: req.params.id },
     })
     const cartId: string | undefined = link?.cart_id
-    let email: string | undefined
+    let data: Record<string, unknown> = { cart_id: cartId, email: undefined }
     if (cartId) {
       const {
         data: [cart],
       } = await query.graph({
         entity: 'cart',
-        fields: ['email'],
+        fields: [
+          'email',
+          'metadata',
+          'shipping_address.phone',
+          'items.title',
+          'items.quantity',
+          'customer.has_account',
+          'customer.created_at',
+        ],
         filters: { id: cartId },
       })
-      email = cart?.email ?? undefined
+      data = { cart_id: cartId, email: cart?.email ?? undefined, ...mercadoPagoBuyerData(cart) }
     }
 
     // Lista branca: nada do `data` enviado chega ao provider. O core põe o
     // próprio `session_id` (o id da sessão nova) depois deste middleware.
-    const data = { cart_id: cartId, email }
     // A ordem em relação à validação do core não é garantida: troca nos dois.
     body.data = data
     const validated = req.validatedBody as { data?: unknown } | undefined

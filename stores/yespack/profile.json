@@ -29,6 +29,11 @@
     "logoWidth": 139,
     "logoHeight": 32
   },
+  "mercadoPago": {
+    "statementDescriptor": "YESPACK",
+    "itemTitle": "Pedido Yespack",
+    "categoryId": "others"
+  },
   "attributeOptions": { "color": "Cor", "window_type": "Visor" },
   "shipping": {
     "melhorEnvio": {

@@ -28,7 +28,8 @@ import {
 } from "@medusajs/framework/utils"
 import type { Logger } from "@medusajs/framework/types"
 import { verifyAdoptionToken } from "../../lib/mercadopago/adoption"
-import { buildCheckoutOrder } from "../../lib/mercadopago/build-order"
+import { buildCheckoutOrder, type MpOrderBrand } from "../../lib/mercadopago/build-order"
+import { readCheckoutExtras } from "../../lib/mercadopago/payer"
 import {
   createMercadoPagoClient,
   type MercadoPagoClient,
@@ -47,6 +48,8 @@ export type MercadoPagoProviderOptions = {
   webhookSecret: string
   apiUrl?: string
   storeUrl: string
+  /** Título, categoria e texto da fatura, do perfil da loja. */
+  brand: MpOrderBrand
   /** Só para os testes unitários. */
   client?: MercadoPagoClient
 }
@@ -91,6 +94,7 @@ export default class MercadoPagoPaymentProviderService extends AbstractPaymentPr
 
   private readonly client_: MercadoPagoClient
   private readonly storeUrl_: string
+  private readonly brand_: MpOrderBrand
   private readonly webhookSecret_: string
   private readonly logger_?: Logger
 
@@ -100,6 +104,7 @@ export default class MercadoPagoPaymentProviderService extends AbstractPaymentPr
   ) {
     super(cradle, options)
     this.storeUrl_ = options.storeUrl
+    this.brand_ = options.brand
     this.webhookSecret_ = options.webhookSecret
     this.logger_ = cradle.logger as Logger | undefined
     this.client_ =
@@ -158,7 +163,7 @@ export default class MercadoPagoPaymentProviderService extends AbstractPaymentPr
         context?.idempotency_key ??
         decimal(cents(amount))
       order = await this.createOrder_(
-        { cartId, email, cents: cents(amount) },
+        { cartId, email, cents: cents(amount), data },
         idempotencyKey(`${cartId}:${key}`)
       )
     }
@@ -324,7 +329,7 @@ export default class MercadoPagoPaymentProviderService extends AbstractPaymentPr
   }
 
   private async createOrder_(
-    input: { cartId: string; email: string; cents: number },
+    input: { cartId: string; email: string; cents: number; data: SessionData },
     idempotencyKey: string
   ): Promise<MpOrder> {
     return await this.client_.createOrder(
@@ -333,6 +338,8 @@ export default class MercadoPagoPaymentProviderService extends AbstractPaymentPr
         amount: input.cents / 100,
         email: input.email,
         storeUrl: this.storeUrl_,
+        brand: this.brand_,
+        ...readCheckoutExtras(input.data),
       }),
       idempotencyKey
     )
