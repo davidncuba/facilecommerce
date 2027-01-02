@@ -15,6 +15,12 @@ const origin = z
 // destes nomes misturaria a configuração dela com a da plataforma.
 const RESERVED_SLUGS = ["cloudflare", "edge", "dns", "config", "db", "host"]
 
+/** Verdadeiro para <rótulo>.<zona>, sem mais níveis e sem ser a própria zona. */
+export function isDirectSubdomain(host: string, zone: string): boolean {
+  const suffix = `.${zone}`
+  return host.endsWith(suffix) && !host.slice(0, -suffix.length).includes(".") && host.length > suffix.length
+}
+
 // Objetos estritos: um campo com nome errado não pode passar calado.
 export const StoreDeploySchema = z
   .strictObject({
@@ -40,6 +46,22 @@ export const StoreDeploySchema = z
       .nullable(),
   })
   .superRefine((store, ctx) => {
+    // O SSL universal da Cloudflare cobre um nível só abaixo da zona
+    // (*.zona): api.teste.zona ficaria sem certificado na borda.
+    const hosts: [string[], string | null][] = [
+      [["domains", "api"], store.domains.api],
+      [["domains", "admin"], store.domains.admin],
+      [["storefront", "host"], store.storefront.host],
+    ]
+    for (const [path, host] of hosts) {
+      if (host !== null && !isDirectSubdomain(host, store.zone)) {
+        ctx.addIssue({
+          code: "custom",
+          path,
+          message: `precisa ser <nome>.${store.zone}, um nível só abaixo da zona (o certificado da Cloudflare não cobre mais que isso)`,
+        })
+      }
+    }
     if (store.database !== `fc_${store.slug}`) {
       ctx.addIssue({ code: "custom", path: ["database"], message: `precisa ser "fc_${store.slug}"` })
     }

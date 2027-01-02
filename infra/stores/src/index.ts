@@ -1,4 +1,4 @@
 export { generate, renderCaddyfile, renderCompose, renderHostEnv, renderStoresTsv, storeFeatures } from "./generate"
-export { loadStores, storesInZone } from "./load"
+export { LAST_REDIS_DB, loadStores, redisDbOf, storesInZone } from "./load"
 export { legacyNames } from "./names"
-export { StoreDeploySchema, type StoreDeploy } from "./schema"
+export { isDirectSubdomain, StoreDeploySchema, type StoreDeploy } from "./schema"

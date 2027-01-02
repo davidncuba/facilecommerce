@@ -7,12 +7,12 @@ import { loadStores, storesInZone } from "../src/index"
 
 const realStores = fileURLToPath(new URL("../../../stores", import.meta.url))
 
-function deploy(slug: string, port: number, extra: Record<string, unknown> = {}) {
+function deploy(slug: string, port: number, extra: Record<string, unknown> = {}, zone = "exemplo.com.br") {
   return {
     slug,
-    zone: "exemplo.com.br",
-    domains: { api: `api.${slug}.exemplo.com.br`, admin: `admin.${slug}.exemplo.com.br` },
-    storefront: { host: `${slug}.exemplo.com.br`, origins: [`https://${slug}.exemplo.com.br`] },
+    zone,
+    domains: { api: `api-${slug}.${zone}`, admin: `admin-${slug}.${zone}` },
+    storefront: { host: `${slug}.${zone}`, origins: [`https://${slug}.${zone}`] },
     port,
     database: `fc_${slug}`,
     memLimit: "700m",
@@ -39,10 +39,10 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true })
 })
 
-function addStore(folder: string, data: unknown, files = ["profile.json", "host.env"]) {
+function addStore(folder: string, data: unknown, files = ["profile.json", "host.env"], hostEnv = "") {
   mkdirSync(join(dir, folder))
   writeFileSync(join(dir, folder, "deploy.json"), JSON.stringify(data))
-  for (const file of files) writeFileSync(join(dir, folder, file), file === "profile.json" ? "{}" : "")
+  for (const file of files) writeFileSync(join(dir, folder, file), file === "profile.json" ? "{}" : hostEnv)
 }
 
 describe("loadStores", () => {
@@ -75,8 +75,8 @@ describe("loadStores", () => {
   it.each([
     ["port", { port: 9001 }],
     ["database", { database: "fc_alfa" }],
-    ["domains.api", { domains: { api: "api.alfa.exemplo.com.br", admin: "a.exemplo.com.br" } }],
-    ["domains.admin", { domains: { api: "b.exemplo.com.br", admin: "admin.alfa.exemplo.com.br" } }],
+    ["domains.api", { domains: { api: "api-alfa.exemplo.com.br", admin: "a.exemplo.com.br" } }],
+    ["domains.admin", { domains: { api: "b.exemplo.com.br", admin: "admin-alfa.exemplo.com.br" } }],
     ["storefront.host", { storefront: { host: "alfa.exemplo.com.br", origins: [] } }],
   ])("recusa %s repetido", (field, override) => {
     addStore("alfa", deploy("alfa", 9001))
@@ -85,6 +85,49 @@ describe("loadStores", () => {
     // O banco repetido já cai na regra fc_<slug>.
     const expected = field === "database" ? /beta.*database/s : new RegExp(`${field}.*alfa.*beta`, "s")
     expect(() => loadStores(dir)).toThrow(expected)
+  })
+
+  // Um conjunto só de endereços: o papel não importa.
+  it("recusa o admin de uma loja como vitrine de outra", () => {
+    addStore("alfa", deploy("alfa", 9001))
+    addStore("beta", deploy("beta", 9002, { storefront: { host: "admin-alfa.exemplo.com.br", origins: [] } }))
+
+    expect(() => loadStores(dir)).toThrow(/beta\/deploy\.json: storefront\.host.*alfa \(domains\.admin\) e beta/s)
+  })
+
+  it("recusa a api igual ao admin na mesma loja", () => {
+    addStore("alfa", deploy("alfa", 9001, { domains: { api: "a.exemplo.com.br", admin: "a.exemplo.com.br" } }))
+
+    expect(() => loadStores(dir)).toThrow(/domains\.admin.*mesma loja.*domains\.api/s)
+  })
+
+  it.each([
+    ["api em dois níveis", { domains: { api: "api.teste.exemplo.com.br", admin: "admin-alfa.exemplo.com.br" } }, /domains\.api.*um nível/s],
+    ["admin em dois níveis", { domains: { api: "api-alfa.exemplo.com.br", admin: "a.b.exemplo.com.br" } }, /domains\.admin.*um nível/s],
+    ["vitrine em dois níveis", { storefront: { host: "loja.alfa.exemplo.com.br", origins: [] } }, /storefront\.host.*um nível/s],
+    ["host fora da zona", { storefront: { host: "alfa.outra.com.br", origins: [] } }, /storefront\.host.*exemplo\.com\.br/s],
+    ["zona como host", { domains: { api: "exemplo.com.br", admin: "admin-alfa.exemplo.com.br" } }, /domains\.api/],
+    ["sufixo sem ponto", { domains: { api: "apiexemplo.com.br", admin: "admin-alfa.exemplo.com.br" } }, /domains\.api/],
+  ])("recusa %s (o certificado da Cloudflare cobre um nível)", (_name, override, expected) => {
+    addStore("alfa", deploy("alfa", 9001, override))
+
+    expect(() => loadStores(dir)).toThrow(expected)
+  })
+
+  it("recusa duas lojas no mesmo banco do Redis, contando sem número como 0", () => {
+    addStore("alfa", deploy("alfa", 9001), undefined, "REDIS_URL=redis://redis:6379\n")
+    addStore("beta", deploy("beta", 9002), undefined, "REDIS_URL=redis://redis:6379/0\n")
+
+    expect(() => loadStores(dir)).toThrow(/beta\/host\.env: REDIS_URL: banco 0.*alfa e beta/s)
+  })
+
+  it("aceita lojas em bancos diferentes do Redis e recusa banco acima de 15", () => {
+    addStore("alfa", deploy("alfa", 9001), undefined, "REDIS_URL=redis://redis:6379/0\n")
+    addStore("beta", deploy("beta", 9002), undefined, "# x\nREDIS_URL=redis://redis:6379/3\n")
+    expect(loadStores(dir)).toHaveLength(2)
+
+    writeFileSync(join(dir, "beta", "host.env"), "REDIS_URL=redis://redis:6379/16\n")
+    expect(() => loadStores(dir)).toThrow(/beta\/host\.env: REDIS_URL.*0 a 15/s)
   })
 
   it.each([
@@ -137,7 +180,7 @@ describe("loadStores", () => {
 describe("storesInZone", () => {
   it("filtra pela zona", () => {
     addStore("alfa", deploy("alfa", 9001))
-    addStore("beta", deploy("beta", 9002, { zone: "outra.co.uk" }))
+    addStore("beta", deploy("beta", 9002, {}, "outra.co.uk"))
 
     expect(storesInZone(loadStores(dir), "outra.co.uk").map((s) => s.slug)).toEqual(["beta"])
   })

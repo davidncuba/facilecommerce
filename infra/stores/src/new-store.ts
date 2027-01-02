@@ -4,7 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import { parseArgs } from "node:util"
-import { loadStores } from "./load"
+import { LAST_REDIS_DB, loadStores, redisDbOf } from "./load"
 import { StoreDeploySchema, type StoreDeploy } from "./schema"
 
 // Cria stores/<slug>/ e os segredos da loja:
@@ -14,8 +14,6 @@ const USAGE =
 
 // A primeira porta do compose, para o caso de stores/ estar vazia.
 const FIRST_PORT = 9000
-// O Redis tem os bancos 0 a 15.
-const LAST_REDIS_DB = 15
 
 const fromHere = (path: string) => fileURLToPath(new URL(path, import.meta.url))
 const TEMPLATES_DIR = fromHere("../templates")
@@ -68,12 +66,10 @@ function buildDeploy(options: ReturnType<typeof parse>, existing: StoreDeploy[])
   }
   const store = result.data
 
-  // O script da Cloudflare só escreve em subdomínios da zona, e não no www.
+  // O schema já exige <nome>.<zona>; o script da Cloudflare não escreve no www.
   const used = new Set(existing.flatMap(hostsOf))
   for (const host of hostsOf(store)) {
-    if (!host.endsWith(`.${zone}`) || host === `www.${zone}`) {
-      throw new Error(`${host}: precisa ser um subdomínio da zona ${zone} (e não o www)`)
-    }
+    if (host === `www.${zone}`) throw new Error(`${host}: o www da zona ${zone} não pode ser usado`)
     if (used.has(host)) throw new Error(`${host}: endereço já em uso (cada um vale para um papel só)`)
     used.add(host)
   }
@@ -82,16 +78,16 @@ function buildDeploy(options: ReturnType<typeof parse>, existing: StoreDeploy[])
 
 // Um banco do Redis por loja: as filas, o cache e as travas do Medusa têm nomes
 // fixos, e no mesmo banco uma loja pegaria os da outra.
+// Pega o menor livre: o de uma loja removida volta a servir.
 function nextRedisDb(storesDir: string, existing: StoreDeploy[]): number {
-  const used = existing.map((store) => {
-    const env = readFileSync(join(storesDir, store.slug, "host.env"), "utf8")
-    return Number(/^REDIS_URL=redis:\/\/[^/\n]+\/(\d+)/m.exec(env)?.[1] ?? 0)
-  })
-  const next = Math.max(-1, ...used) + 1
-  if (next > LAST_REDIS_DB) {
-    throw new Error(`não há banco do Redis livre depois do ${LAST_REDIS_DB}: escolha um à mão no host.env`)
-  }
-  return next
+  const used = new Set(
+    existing.map((store) => redisDbOf(readFileSync(join(storesDir, store.slug, "host.env"), "utf8")) ?? 0)
+  )
+  for (let db = 0; db <= LAST_REDIS_DB; db++) if (!used.has(db)) return db
+  throw new Error(
+    `não há banco do Redis livre: as lojas já usam os ${LAST_REDIS_DB + 1} (0 a ${LAST_REDIS_DB}). ` +
+      "Remova uma loja antes de criar outra"
+  )
 }
 
 function renderEnv(store: StoreDeploy, redisDb: number): string {

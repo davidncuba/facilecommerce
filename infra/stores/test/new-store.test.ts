@@ -83,11 +83,25 @@ describe("new-store", () => {
     expect(env("outra").REDIS_URL).toBe("redis://redis:6379/2")
   })
 
-  it("para quando os bancos do Redis acabam", () => {
-    writeFileSync(join(stores, "yespack", "host.env"), "REDIS_URL=redis://redis:6379/15\n")
+  it("reaproveita o menor banco do Redis livre", () => {
+    run(["teste", ...hosts])
+    run(["outra", "--zone", "yespack.com.br", "--api", "o-api.yespack.com.br", "--admin", "o-admin.yespack.com.br"])
+    rmSync(join(stores, "teste"), { recursive: true })
+    run(["nova", "--zone", "yespack.com.br", "--api", "n-api.yespack.com.br", "--admin", "n-admin.yespack.com.br"])
 
-    expect(() => run(["teste", ...hosts])).toThrow(/Redis/)
-    expect(readdirSync(stores)).toEqual(["yespack"])
+    expect(env("nova").REDIS_URL).toBe("redis://redis:6379/1")
+  })
+
+  it("para quando os bancos do Redis acabam, sem mandar editar arquivo", () => {
+    // A Yespack usa o 0; estas ficam com o 1 ao 15.
+    for (let i = 1; i <= 15; i++) {
+      run([`loja${i}`, "--zone", "yespack.com.br", "--api", `a${i}.yespack.com.br`, "--admin", `b${i}.yespack.com.br`])
+    }
+    const before = readdirSync(stores).sort()
+
+    expect(() => run(["teste", ...hosts])).toThrow(/não há banco do Redis livre/)
+    expect(() => run(["teste", ...hosts])).not.toThrow(/host\.env/)
+    expect(readdirSync(stores).sort()).toEqual(before)
   })
 
   it("preenche o perfil neutro", () => {
@@ -189,6 +203,8 @@ describe("new-store", () => {
     ["host fora da zona", ["teste", ...hosts, "--storefront", "loja.outra.com"], /zona/],
     ["vitrine no domínio raiz", ["teste", ...hosts, "--storefront", "yespack.com.br"], /zona/],
     ["host de outra loja", ["teste", "--zone", "yespack.com.br", "--api", "admin.yespack.com.br", "--admin", "a.yespack.com.br"], /em uso/],
+    ["api em dois níveis", ["teste", "--zone", "yespack.com.br", "--api", "api.teste.yespack.com.br", "--admin", "a.yespack.com.br"], /um nível/],
+    ["vitrine no www", ["teste", ...hosts, "--storefront", "www.yespack.com.br"], /www/],
     ["api igual ao admin", ["teste", "--zone", "yespack.com.br", "--api", "a.yespack.com.br", "--admin", "a.yespack.com.br"], /em uso/],
   ])("recusa %s sem gravar nada", (_, args, message) => {
     expect(() => run(args)).toThrow(message)
