@@ -78,6 +78,8 @@ COPY --from=build /repo/apps/backend/.medusa/server ./
 COPY stores /app/stores
 COPY infra/host /opt/facile-host
 COPY --from=build /repo/host-gen/ /opt/facile-host/
+# Com files "local", o Medusa grava os envios em <cwd>/static; /app é do root.
+RUN mkdir -p /app/static && chown node:node /app/static
 USER node
 EXPOSE 9000
 CMD ["npx", "medusa", "start"]

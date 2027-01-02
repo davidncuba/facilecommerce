@@ -30,11 +30,18 @@ uid="$(docker run --rm --entrypoint id "$image" -u)"
 for path in /app/stores/yespack/profile.json /app/stores/yespack/email-logo.png \
   /opt/facile-host/deploy.sh /opt/facile-host/db-lib.sh \
   /opt/facile-host/db-user.sql /opt/facile-host/drop-store.sh \
+  /opt/facile-host/health-metric.sh \
   /opt/facile-host/compose.yml \
   /opt/facile-host/Caddyfile /opt/facile-host/stores.tsv \
   /opt/facile-host/yespack.host.env; do
   docker run --rm --entrypoint test "$image" -e "$path" || fail "falta $path"
 done
+
+# Com files "local", o Medusa grava os envios em /app/static como o usuário
+# da imagem; sem permissão, o primeiro envio falha com EACCES.
+docker run --rm --entrypoint sh "$image" \
+  -c 'test -d /app/static && test -w /app/static && touch /app/static/.teste && rm /app/static/.teste' \
+  || fail "/app/static não existe ou o usuário da imagem não grava nela"
 
 # O pacote do workspace precisa chegar compilado ao node_modules da imagem.
 docker run --rm --workdir /app --entrypoint node "$image" \
