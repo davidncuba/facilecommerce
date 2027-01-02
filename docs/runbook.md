@@ -24,7 +24,25 @@ Push no `main` com o CI verde (com a variável `DEPLOY_ENABLED` ligada). O log f
   ```
 
   Inclua `FacileStore-<slug>` de cada loja que mudou.
-- Depois de mudar um parâmetro ou segredo, o servidor só lê o valor novo com um deploy: rode o workflow com o SHA que está no ar (o mesmo comando do rollback).
+- Depois de mudar um parâmetro ou segredo, o servidor só lê o valor novo com um deploy: rode o workflow com o [SHA que está no ar](#qual-sha-está-no-ar) (o mesmo comando do rollback).
+
+### Qual SHA está no ar
+
+A release em uso é o link `/opt/facilecommerce/current`, que aponta para `/opt/facilecommerce/releases/<sha>`. No servidor, `readlink -f /opt/facilecommerce/current`; daqui, pelo SSM:
+
+```bash
+ID=$(aws ec2 describe-instances \
+  --filters Name=tag:facilecommerce:role,Values=app Name=instance-state-name,Values=running \
+  --query 'Reservations[].Instances[].InstanceId' --output text)
+CMD=$(aws ssm send-command --instance-ids "$ID" --document-name AWS-RunShellScript \
+  --comment "sha no ar" --parameters 'commands=readlink -f /opt/facilecommerce/current' \
+  --query Command.CommandId --output text)
+sleep 5
+aws ssm get-command-invocation --command-id "$CMD" --instance-id "$ID" \
+  --query StandardOutputContent --output text
+```
+
+O SHA é o fim do caminho (40 caracteres). Não use o último commit do `main`: ele pode não ter chegado ao ar (deploy falho ou rollback).
 
 ### Primeiro deploy da Fase 5b
 
@@ -111,6 +129,8 @@ Se o `wait` estourar o tempo, rode-o de novo.
 
 No mesmo terminal. O script roda no servidor, que alcança as duas instâncias e lê a senha do mestre (a restaurada tem a mesma), e conta pedidos e tabelas em `fc_yespack` no banco no ar e na cópia.
 
+Ele carrega o `db-lib.sh` da release no ar, que só existe da Fase 5b em diante: com uma release anterior no ar (depois de um rollback, por exemplo), o `.` falha com "No such file". Confira o [SHA no ar](#qual-sha-está-no-ar) antes.
+
 ```bash
 HOST=$(aws rds describe-db-instances --db-instance-identifier "$RESTORE" \
   --query 'DBInstances[0].Endpoint.Address' --output text)
@@ -164,7 +184,7 @@ O roteiro acima é o ensaio. Trocar o banco no ar pela cópia **não foi ensaiad
 
 ## Rotação de segredos
 
-Depois de cada troca no SSM ou no Secrets Manager, **faça um deploy** (workflow com o SHA no ar). Parâmetros de outra loja: troque `yespack` pelo slug.
+Depois de cada troca no SSM ou no Secrets Manager, **faça um deploy** (workflow com o [SHA no ar](#qual-sha-está-no-ar)). Parâmetros de outra loja: troque `yespack` pelo slug.
 
 ### JWT e cookie
 
