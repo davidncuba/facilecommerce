@@ -64,6 +64,30 @@
       "Effect": "Allow",
       "Action": ["logs:FilterLogEvents", "logs:GetLogEvents"],
       "Resource": "arn:aws:logs:us-east-1:887970540108:log-group:/facilecommerce/*"
+    },
+    {
+      "Sid": "RestauracaoDeTeste",
+      "Effect": "Allow",
+      "Action": "rds:RestoreDBInstanceToPointInTime",
+      "Resource": [
+        "arn:aws:rds:us-east-1:887970540108:db:facilecommerce",
+        "arn:aws:rds:us-east-1:887970540108:db:facilecommerce-restore-*",
+        "arn:aws:rds:us-east-1:887970540108:subgrp:*",
+        "arn:aws:rds:us-east-1:887970540108:og:*",
+        "arn:aws:rds:us-east-1:887970540108:pg:*"
+      ]
+    },
+    {
+      "Sid": "RestauracaoDeTesteSoNaCopia",
+      "Effect": "Allow",
+      "Action": ["rds:AddTagsToResource", "rds:DeleteDBInstance"],
+      "Resource": "arn:aws:rds:us-east-1:887970540108:db:facilecommerce-restore-*"
+    },
+    {
+      "Sid": "RestauracaoDeTesteConsultas",
+      "Effect": "Allow",
+      "Action": ["rds:DescribeDBInstances", "rds:DescribeDBSubnetGroups"],
+      "Resource": "*"
     }
   ]
 }

@@ -1,6 +1,8 @@
 # Homologação na AWS e na Vercel
 
-Como criar e operar o ambiente de homologação. Decisões: [spec da 5a](../superpowers/specs/2026-12-30-fase-5a-homologacao-design.md).
+Como criar e operar o ambiente de homologação. Decisões: [spec da 5a](../superpowers/specs/2026-12-30-fase-5a-homologacao-design.md) e [spec da 5b](../superpowers/specs/2027-01-01-fase-5b-multiloja-observabilidade-design.md) (várias lojas).
+
+No dia a dia (rollback, backup, rotação de segredos, alarmes): [runbook](../runbook.md). Criar ou remover uma loja: [stores.md](../stores.md).
 
 | Endereço | O que é | Acesso |
 |---|---|---|
@@ -58,7 +60,7 @@ Antes, confira que a conta não tem um provedor OIDC do GitHub (a stack cria um;
 aws iam list-open-id-connect-providers
 ```
 
-Leia o `diff` antes do `deploy`. A stack da loja cita o papel do servidor pelo nome (`facilecommerce-app-instance`), sem referência entre stacks.
+São a `FacileShared` e uma `FacileStore-<slug>` por pasta de `stores/` (hoje, `FacileStore-yespack`, que também cria o segredo `facilecommerce/db/yespack` do usuário de banco da loja). Leia o `diff` antes do `deploy`. A stack da loja cita o papel do servidor pelo nome (`facilecommerce-app-instance`), sem referência entre stacks.
 
 Comandos:
 
@@ -169,7 +171,7 @@ docker run --rm --network facilecommerce_default \
   npx medusa user -e "$EMAIL" --invite
 ```
 
-A saída traz `Invite token: ...`. Abra `https://admin.yespack.com.br/app/invite?token=<token>` e escolha a senha. O comando usa `docker run`, e não o compose, para o token não ir para o CloudWatch. Não cole o token no chat.
+A saída traz `Invite token: ...`. Abra `https://admin.yespack.com.br/app/invite?token=<token>` e escolha a senha. O comando usa `docker run`, e não o compose, para o token não ir para o CloudWatch. Não cole o token no chat. O `yespack.env` traz tudo o que o backend precisa, inclusive o `STORE_PROFILE_PATH`; só o limite de memória do Node (`NODE_OPTIONS`) vem do compose, e o convite não precisa dele. A configuração não secreta da loja está em `stores/yespack/host.env` (o build gera dela o `yespack.host.env`, com o que vem do `deploy.json`).
 
 **Seed de demonstração, uma vez só** (produtos `[FICTÍCIO]`; a liberação vale só para este comando):
 
@@ -199,6 +201,15 @@ Crie o projeto a partir do repositório, com **Root Directory** `apps/store-yesp
 | `NEXT_PUBLIC_IMAGE_HOSTS` | `https://facilecommerce-yespack-files-887970540108.s3.us-east-1.amazonaws.com` |
 | `STORE_SERVER_SECRET` | o mesmo do SSM (**secreta**) |
 | `ORIGIN_AUTH_SECRET` | o mesmo do SSM (**secreta**) |
+
+Para o Sentry (opcional; sem DSN fica desligado), nos mesmos ambientes:
+
+| Variável | Valor |
+|---|---|
+| `NEXT_PUBLIC_SENTRY_DSN` | DSN do projeto da loja no Sentry |
+| `SENTRY_ENVIRONMENT` | ex.: `homolog` (o padrão quando vazia) |
+
+O build da loja também compila o pacote `@facilecommerce/observability`: o script `build` de `apps/store-yespack` já faz isso. Deixe o **Build Command** da Vercel no padrão, que roda esse script; trocado por `next build`, o build falha.
 
 As duas secretas nunca levam `NEXT_PUBLIC_`. Copie cada uma do SSM direto para a área de transferência, sem mostrar na tela (no WSL; no macOS, troque `clip.exe` por `pbcopy`):
 
@@ -388,7 +399,8 @@ Com o acesso concedido, restrinja a permissão de envio em `infra/cdk/lib/store-
 
 ### Deploy e rollback
 
-- **Deploy:** push no `main` com o CI verde. O log fica na aba Actions (o repositório é público, então o log também).
+- **Deploy:** push no `main` com o CI verde. O log fica na aba Actions (o repositório é público, então o log também). Um deploy vale para todas as lojas: se uma falhar, todas voltam à release anterior.
+- **Pilhas antes do push:** quando a release precisa de recurso novo, rode `cdk deploy` antes. A partir da 5b, o `deploy.sh` exige o segredo `facilecommerce/db/<slug>` de cada loja; veja o [primeiro deploy da 5b](../runbook.md#primeiro-deploy-da-fase-5b).
 - **Rollback:** rode o workflow com o SHA completo de um commit anterior do `main`. Valem as 10 últimas imagens do ECR.
 
 ```bash
@@ -409,7 +421,7 @@ Depois de mudar um segredo ou parâmetro no SSM, é preciso um deploy (o mesmo c
 
 ### Logs
 
-No CloudWatch, grupo `/facilecommerce/yespack` (fluxos `backend-yespack`, `caddy` e `redis`, guardados por 14 dias):
+No CloudWatch, grupo `/facilecommerce/yespack` (fluxos `backend-yespack`, `caddy` e `redis`, guardados por 14 dias). Cada outra loja tem o grupo `/facilecommerce/<slug>`; o Caddy e o Redis, que são do servidor, ficam no da Yespack:
 
 ```bash
 aws logs tail /facilecommerce/yespack --since 1h --follow
@@ -432,7 +444,7 @@ A release no ar é `/opt/facilecommerce/current` (é de onde se roda o `docker c
 
 ### Mudanças no preparo do servidor
 
-O user data roda **só quando a instância nasce**. Mudanças nele ou no `facile-deploy` (`infra/cdk/lib/user-data/`) **não chegam à instância existente**, mesmo com `cdk deploy` (que pode parar e ligar o servidor). Ou atualize o arquivo à mão pelo SSM, ou troque a instância (por exemplo, com `userDataCausesReplacement` no CDK) e faça um deploy em seguida. O `deploy.sh`, o compose e o Caddyfile vão dentro da imagem e são atualizados a cada deploy.
+O user data roda **só quando a instância nasce**. Mudanças nele ou no `facile-deploy` (`infra/cdk/lib/user-data/`) **não chegam à instância existente**, mesmo com `cdk deploy` (que pode parar e ligar o servidor). Ou atualize o arquivo à mão pelo SSM, ou troque a instância (por exemplo, com `userDataCausesReplacement` no CDK) e faça um deploy em seguida. O `deploy.sh`, o compose e o Caddyfile vão dentro da imagem e são atualizados a cada deploy (o compose, o Caddyfile e a lista de lojas são gerados no build, a partir de `stores/*/deploy.json`).
 
 ### Faixas de IP da Cloudflare
 

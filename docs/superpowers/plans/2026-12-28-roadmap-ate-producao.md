@@ -163,7 +163,7 @@ Legenda: 🛑 = ponto que exige aprovação/insumo do responsável antes de segu
 - Variável `id` sombreada na stack da loja do CDK (`infra/cdk/lib/store-stack.ts`).
 - Desestruturação frágil num teste de `main` do `infra/cloudflare`.
 - Se o SES aceitar o e-mail e a resposta se perder (tempo esgotado), a nova tentativa do SDK pode mandar o mesmo e-mail duas vezes. Raro; aceito, porque um e-mail repetido pesa menos que um que não sai.
-- Fases anteriores ainda gravam no log o texto cru do erro (`mercadopago-webhook.ts`, `sync-option-attributes.ts`, `recalculate-wholesale-on-price-change.ts`). Trocar pelo nome do erro, como já fazem os e-mails e o `scrub-cart-buyer.ts`.
+- ~~Fases anteriores ainda gravam no log o texto cru do erro (`mercadopago-webhook.ts`, `sync-option-attributes.ts`, `recalculate-wholesale-on-price-change.ts`). Trocar pelo nome do erro, como já fazem os e-mails e o `scrub-cart-buyer.ts`.~~ Resolvido na parte 5b.
 
 **Antes do lançamento, herdado da 3c:**
 - `MELHORENVIO_ENVIRONMENT=production`, com um token de produção (parâmetros no SSM, ver [`homologacao.md`](../../operacao/homologacao.md)).
@@ -281,13 +281,25 @@ Legenda: 🛑 = ponto que exige aprovação/insumo do responsável antes de segu
 - A regra que protege as exportações recusa qualquer arquivo com `-exports-` no nome.
 - Script da Cloudflare: aplicativo achado só pelo domínio é substituído sem destaque na simulação; incluir regra numa fase que já tem regras não tem teste; falha de rede aparece como "token inválido"; a paginação depende de `total_pages`; se a gravação no SSM falhar, o certificado emitido fica órfão (o erro deveria pedir para revogar).
 
+**Feito no código:** parte 5b (várias lojas no mesmo servidor com usuário de banco por loja, `new-store` e [`stores.md`](../../stores.md), Sentry no backend e na loja, logs sem dados pessoais, [`runbook.md`](../../runbook.md) e permissão para restaurar o backup). **O aceite ainda não foi feito** (Task 11 do plano): aplicar a política IAM, `cdk deploy` e deploy, Sentry com DSN, loja `teste` criada e removida pelo guia e restauração do backup. Ver `2027-01-01-fase-5b-multiloja-observabilidade.md`.
+
+**Pendências menores da 5b:**
+- A métrica de saúde e o alarme `facilecommerce-backend-health` só cobrem a Yespack (`health-metric.sh` confere só a porta 9000; o timer vem do user data, que não reaplica).
+- Os canais de pub/sub do Redis são compartilhados entre as lojas, mesmo com um banco do Redis para cada.
+- O `pnpm dev` da raiz (`pnpm -r`) precisa do `packages/observability` compilado antes.
+- Erros capturados no webhook do Mercado Pago, nos jobs e nos subscribers vão só para o log, não para o Sentry.
+- O tratador de erros padrão do Medusa grava no log a mensagem inteira dos erros 5xx.
+- Na reemissão do certificado de origem, a chave é gravada antes do certificado: se falhar no meio, rode o script de novo antes de qualquer deploy.
+- Duas lojas com o mesmo `email.domain` não são recusadas.
+- O perfil de loja só aceita endereço do Brasil.
+- Remover uma loja exige apagar segredo, grupo de logs e parâmetros, o que o usuário de deploy não pode: o responsável faz.
+
 **🛑 Do responsável:** aprovar criação dos recursos AWS (custo ~US$ 35/mês); acesso à zona DNS na Cloudflare; e-mails autorizados no Access.
 
 ## Fase 6 — Lançamento Yespack
 
 **Antes do lançamento, herdado da 5a:**
 - RDS: incluir o certificado da CA da AWS e usar `sslmode=verify-full` no `DATABASE_URL` e no `psql` do deploy (hoje cifra sem conferir o servidor).
-- Criar um usuário de banco só da loja: o backend usa o usuário mestre do RDS.
 - Remover a liberação `DEMO_SEED_ALLOW_PRODUCTION`.
 - Zerar o banco (tirar os dados de demonstração e de teste: produtos `[FICTÍCIO]`, pedidos e pagamentos do aceite da 5a; combinado com o responsável em 2026-12-30).
 - Apagar do S3 as exportações CSV antigas, que têm dados pessoais. Não há regra de expiração (o S3 não filtra pelo meio do nome): precisa de uma rotina no backend.

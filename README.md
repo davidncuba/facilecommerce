@@ -18,6 +18,7 @@ Os comandos partem da raiz do repositório.
 
 ```bash
 pnpm install
+pnpm --filter @facilecommerce/observability build   # o backend e a loja importam o pacote compilado
 pnpm infra:up
 ```
 
@@ -73,7 +74,7 @@ pnpm dev
 | API | http://localhost:9000 (`/health`) |
 | Loja | http://localhost:8000 (ou 8100, veja [Problemas comuns](#problemas-comuns)) |
 
-Separadamente: `pnpm backend:dev` e `pnpm store:dev`.
+Separadamente: `pnpm backend:dev` e `pnpm store:dev`. O `pnpm dev` (diferente desses dois) não compila o `packages/observability`: depois de um clone ou de mudar o pacote, rode o build do passo 1.
 
 ## Atacado e dados técnicos
 
@@ -177,7 +178,7 @@ Os e-mails do pedido (confirmação, envio, cancelamento e o aviso de pedido nov
 | `EMAIL_FROM` | só o endereço do remetente (`pedidos@yespack.com.br`), sem nome |
 | `EMAIL_OWNER_TO` | quem recebe o aviso de pedido novo |
 | `SES_REGION` | região do SES (`us-east-1`) |
-| `SES_CONFIGURATION_SET` | o *configuration set* (`facilecommerce-yespack`) |
+| `SES_CONFIGURATION_SET` | o *configuration set* (`facilecommerce-<slug>`) |
 | `ADMIN_PUBLIC_URL` | endereço do admin, usado no link do aviso ao dono (https em produção) |
 | `BACKEND_PUBLIC_URL` | endereço público do backend, de onde sai o logo (https em produção) |
 
@@ -185,12 +186,39 @@ Os e-mails do pedido (confirmação, envio, cancelamento e o aviso de pedido nov
 
 Não há chave de acesso: na AWS o SDK usa o papel da instância. Na homologação os valores vêm do `cdk deploy`. Regras e rotas: [`docs/contratos/emails.md`](docs/contratos/emails.md); DNS, Google Workspace e sandbox do SES: [`docs/operacao/homologacao.md`](docs/operacao/homologacao.md#e-mails-amazon-ses-e-google-workspace).
 
+## Integrações por loja (`STORE_FEATURES`)
+
+Lista separada por vírgula das integrações que a loja usa: `payments`, `shipping`, `email`, `files`. Em produção o backend só exige as variáveis das que estão na lista.
+
+> **Atenção: ausente e vazia são opostos.** **Sem** a variável, **todas** são exigidas. `STORE_FEATURES=` (vazia) significa **nenhuma**: o backend sobe sem exigir pagamento, frete, e-mail nem S3.
+
+| Valor | Exige em produção |
+|---|---|
+| `payments` | `MERCADOPAGO_ACCESS_TOKEN`, `MERCADOPAGO_WEBHOOK_SECRET`, `STORE_PUBLIC_URL` |
+| `shipping` | `MELHORENVIO_TOKEN`, `MELHORENVIO_ENVIRONMENT`, `MELHORENVIO_USER_AGENT` |
+| `email` | as variáveis de e-mail da tabela acima e `STORE_PUBLIC_URL` |
+| `files` | `S3_FILE_BUCKET`, `S3_FILE_URL`, `S3_REGION` |
+
+No servidor ela não é escrita à mão: o gerador (`infra/stores`) a deriva de `features` no `stores/<slug>/deploy.json`.
+
+## Erros no Sentry
+
+Opcional e só para erros (sem tracing, sem dados pessoais). Sem DSN, desligado.
+
+| Variável | Onde | Valor |
+|---|---|---|
+| `SENTRY_DSN` | backend (na AWS, SSM `/facilecommerce/<slug>/`) | DSN do projeto do backend |
+| `SENTRY_ENVIRONMENT` | backend e loja (Vercel, Production e Preview) | padrão `homolog` |
+| `NEXT_PUBLIC_SENTRY_DSN` | loja (Vercel, Production e Preview) | DSN do projeto da loja |
+
+Na loja, o ambiente entra no build como `NEXT_PUBLIC_SENTRY_ENVIRONMENT`, preenchida a partir de `SENTRY_ENVIRONMENT`: não a defina à mão. Como trocar: [runbook](docs/runbook.md#sentry).
+
 ## Verificações e testes
 
 | Comando (na raiz) | O que faz |
 |---|---|
 | `pnpm lint` | lint do backend e da loja |
-| `pnpm test` | testes da loja e do `packages/ui` (Vitest) |
+| `pnpm test` | testes da loja, do `packages/ui`, do `packages/observability` e da infraestrutura em TypeScript (Vitest) |
 | `pnpm typecheck` | TypeScript; no backend são duas passadas, porque `src/admin` (Vite) tem `tsconfig.json` próprio |
 | `pnpm --filter @facilecommerce/backend test:unit` | testes unitários |
 | `pnpm --filter @facilecommerce/backend test:integration:http` | integração HTTP (precisa do Postgres no ar) |
@@ -227,17 +255,25 @@ apps/
     src/content/             textos de Sobre, Políticas e diferenciais
 packages/
   ui/              design system (shadcn, tema e componentes da Yespack)
+  observability/   limpeza de dados pessoais dos eventos do Sentry (compilado para dist/)
 stores/
-  yespack/         profile.json (região, moeda, canal...) e .env.example
-infra/docker/      Postgres e Redis para desenvolvimento
-docs/              arquitetura, specs e planos
+  yespack/         profile.json, deploy.json, host.env, logo dos e-mails e .env.example
+infra/
+  docker/          Postgres e Redis para desenvolvimento
+  stores/          schema do deploy.json, gerador do compose/Caddyfile e new-store
+  cdk/             pilhas FacileShared e FacileStore-<slug>
+  host/            deploy.sh, usuário de banco por loja e drop-store.sh (vão na imagem)
+  cloudflare/      DNS, certificado, regras e Access, por zona
+  scripts/         init-secrets.sh e new-store
+  iam/             política do usuário de deploy
+docs/              runbook, guia de lojas, arquitetura, specs e planos
 ```
 
 Variável de ambiente nova do backend é documentada em `stores/<slug>/.env.example`; da loja, em `apps/store-<slug>/.env.template`.
 
-## Adicionar uma loja localmente
+## Adicionar uma loja
 
-O procedimento automatizado é da Fase 5 (parte 5b). Hoje, à mão:
+No servidor, o caminho é o script `infra/scripts/new-store` e o guia [`docs/stores.md`](docs/stores.md): ele cria `stores/<slug>/` (`deploy.json`, `host.env`, `profile.json`) e os segredos no SSM. Para só testar uma loja na sua máquina, à mão:
 
 1. **Perfil:** copie `stores/yespack/profile.json` para `stores/<slug>/profile.json` e ajuste todos os campos (nome, locale, moeda, região, países, canal, local de estoque, `publishableKeyTitle`). Chaves desconhecidas ou textos vazios são recusados.
 2. **Ambiente:** copie `stores/yespack/.env.example` para `stores/<slug>/.env.example`; troque `STORE_SLUG`, `STORE_PROFILE_PATH`, o banco em `DATABASE_URL`, o número do banco no `REDIS_URL` (ex.: `/1`) e os segredos.
@@ -249,11 +285,11 @@ O procedimento automatizado é da Fase 5 (parte 5b). Hoje, à mão:
 
 ## Produção
 
-O deploy está em [Homologação](#homologação-deploy). Defina `NODE_ENV=production` (a variável é obrigatória; só em produção os segredos são validados). Em produção o backend recusa `REDIS_URL` ausente; CORS com `*` ou em forma de regex; `JWT_SECRET`, `COOKIE_SECRET` e `STORE_SERVER_SECRET` ausentes, curtos (menos de 32 caracteres) ou de exemplo; `STORE_PUBLIC_URL` sem https; `MERCADOPAGO_API_URL` diferente da API oficial; `MELHORENVIO_TOKEN`, `MELHORENVIO_ENVIRONMENT` ou `MELHORENVIO_USER_AGENT` ausentes; `EMAIL_FROM`, `EMAIL_OWNER_TO`, `SES_REGION`, `SES_CONFIGURATION_SET`, `ADMIN_PUBLIC_URL` ou `BACKEND_PUBLIC_URL` ausentes (as duas URLs sem https também); `SES_ENDPOINT` preenchida; e `S3_FILE_BUCKET`, `S3_FILE_URL` ou `S3_REGION` ausentes.
+O deploy está em [Homologação](#homologação-deploy); a operação, no [`docs/runbook.md`](docs/runbook.md). Defina `NODE_ENV=production` (a variável é obrigatória; só em produção os segredos são validados). As exigências de Mercado Pago, Melhor Envio, e-mail e S3 abaixo valem para as integrações de [`STORE_FEATURES`](#integrações-por-loja-store_features) (ausente, todas). Em produção o backend recusa `REDIS_URL` ausente; CORS com `*` ou em forma de regex; `JWT_SECRET`, `COOKIE_SECRET` e `STORE_SERVER_SECRET` ausentes, curtos (menos de 32 caracteres) ou de exemplo; `STORE_PUBLIC_URL` sem https; `MERCADOPAGO_API_URL` diferente da API oficial; `MELHORENVIO_TOKEN`, `MELHORENVIO_ENVIRONMENT` ou `MELHORENVIO_USER_AGENT` ausentes; `EMAIL_FROM`, `EMAIL_OWNER_TO`, `SES_REGION`, `SES_CONFIGURATION_SET`, `ADMIN_PUBLIC_URL` ou `BACKEND_PUBLIC_URL` ausentes (as duas URLs sem https também); `SES_ENDPOINT` preenchida; e `S3_FILE_BUCKET`, `S3_FILE_URL` ou `S3_REGION` ausentes.
 
 ## Homologação (deploy)
 
-O backend e o admin rodam na AWS (`api.yespack.com.br` e `admin.yespack.com.br`) e a loja na Vercel (`homolog.yespack.com.br`), atrás da Cloudflare. Um push no `main` com o CI verde publica o backend (quando a variável `DEPLOY_ENABLED` do repositório está ligada). Criação do ambiente, rollback, logs e acesso ao servidor: [`docs/operacao/homologacao.md`](docs/operacao/homologacao.md).
+O backend e o admin rodam na AWS (`api.yespack.com.br` e `admin.yespack.com.br`) e a loja na Vercel (`homolog.yespack.com.br`), atrás da Cloudflare. Um push no `main` com o CI verde publica o backend (quando a variável `DEPLOY_ENABLED` do repositório está ligada). Criação do ambiente, logs e acesso ao servidor: [`docs/operacao/homologacao.md`](docs/operacao/homologacao.md). Rollback, backup, rotação de segredos e alarmes: [`docs/runbook.md`](docs/runbook.md).
 
 ## Problemas comuns
 

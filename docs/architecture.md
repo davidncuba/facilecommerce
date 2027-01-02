@@ -177,6 +177,29 @@ Spec: [`superpowers/specs/2026-12-31-fase-3d-emails-ses-design.md`](superpowers/
 | Sem chave de acesso da AWS | O SDK usa o papel da instância. |
 | DMARC continua `p=reject` | SES e Google assinam com DKIM do `yespack.com.br`; o SPF do SES fica no MAIL FROM `envio.`. |
 
+## Várias lojas e observabilidade (Fase 5, parte 2)
+
+Spec: [`superpowers/specs/2027-01-01-fase-5b-multiloja-observabilidade-design.md`](superpowers/specs/2027-01-01-fase-5b-multiloja-observabilidade-design.md). Guia: [`stores.md`](stores.md). Operação: [`runbook.md`](runbook.md).
+
+| Onde | O quê |
+|---|---|
+| `stores/<slug>/` | `deploy.json` (zona, domínios, porta, memória, integrações), `host.env` (configuração não secreta) e `profile.json` |
+| `infra/stores` | schema e leitura do `deploy.json`, gerador de `compose.yml`, `Caddyfile`, `stores.tsv` e `<slug>.host.env` (no build da imagem) e o `new-store` |
+| `infra/cdk` | `FacileShared` e uma `FacileStore-<slug>` por loja |
+| `infra/host` | `deploy.sh` publica todas as lojas; `db-user.sql` cria o usuário e o banco de cada uma; `drop-store.sh` remove |
+| `infra/cloudflare` | uma execução por zona, com um certificado para todas as lojas dela |
+| `packages/observability` | remove dados pessoais dos eventos do Sentry; usado pelo backend e pela loja |
+
+| Decisão | Efeito |
+|---|---|
+| Todas as lojas na mesma EC2 e no mesmo RDS | Custo baixo; a memória do servidor limita quantas cabem. |
+| Banco `fc_<slug>` com usuário `fc_<slug>_app` e segredo próprio | Uma loja não conecta no banco de outra; o mestre do RDS só é usado no deploy e na manutenção. |
+| Um número de banco do Redis por loja | Filas e cache separados. Os canais de pub/sub continuam compartilhados. |
+| Um deploy para todas as lojas | Falha em uma volta todas à release anterior. |
+| A Yespack não muda de nome | O caso especial fica só em `legacyNames()` (`infra/stores/src/names.ts`). |
+| `STORE_FEATURES` derivada do `deploy.json` | A produção só exige o que a loja usa; ausente, exige tudo. |
+| Sentry só para erros, sem dados pessoais | `tracesSampleRate: 0`; sem DSN, desligado. |
+
 ## Marcas (`packages/ui`)
 
 Duas marcas: Yespack e MakeCub (loja UK, ainda sem frontend). Os componentes são os mesmos; cada marca tem:
@@ -201,4 +224,4 @@ Duas marcas: Yespack e MakeCub (loja UK, ainda sem frontend). Os componentes sã
 
 ## CI
 
-`.github/workflows/ci.yml`, um job: lint, typecheck, testes unitários e de integração HTTP, build do backend e build da loja. O `next build` exige a API no ar, então o job migra e popula um banco descartável, sobe o backend e lê a chave publicável com `src/scripts/print-publishable-key.ts`. `pnpm audit` roda sem bloquear. Não há deploy.
+`.github/workflows/ci.yml`, um job: lint, typecheck, testes unitários e de integração HTTP, build do backend e build da loja. O `next build` exige a API no ar, então o job migra e popula um banco descartável, sobe o backend e lê a chave publicável com `src/scripts/print-publishable-key.ts`. `pnpm audit` roda sem bloquear. Roda também os testes de infraestrutura (`infra/`) e, no job `image`, constrói a imagem arm64 e a sobe com `NODE_ENV=production`. No `main`, com `DEPLOY_ENABLED`, o job `deploy` publica no servidor ([runbook](runbook.md#deploy)).

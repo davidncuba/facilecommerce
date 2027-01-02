@@ -1,6 +1,6 @@
 # Lojas: criar e remover
 
-Todas as lojas rodam na mesma EC2 e no mesmo RDS, cada uma com a sua pasta em `stores/<slug>/`, o seu container, o seu banco `fc_<slug>` e a sua pilha `FacileStore-<slug>`. A criação do ambiente (conta, pilhas, token da Cloudflare) está em [operacao/homologacao.md](operacao/homologacao.md).
+Todas as lojas rodam na mesma EC2 e no mesmo RDS, cada uma com a sua pasta em `stores/<slug>/`, o seu container, o seu banco `fc_<slug>` e a sua pilha `FacileStore-<slug>`. A criação do ambiente (conta, pilhas, token da Cloudflare) está em [operacao/homologacao.md](operacao/homologacao.md); o dia a dia (rollback, backup, segredos, alarmes), no [runbook](runbook.md).
 
 Os comandos partem da raiz do repositório. Em cada terminal novo:
 
