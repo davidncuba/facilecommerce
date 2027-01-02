@@ -108,6 +108,7 @@ jobs:
           bash infra/host/test/caddy-routes.sh
           bash infra/host/test/deploy.test.sh
           bash infra/host/test/drop-store.test.sh
+          bash infra/host/test/health-metric.test.sh
 
       # No Postgres do serviço, como um mestre sem superusuário (como o do RDS).
       - name: Teste do usuário de banco por loja
@@ -287,11 +288,11 @@ jobs:
       (github.event_name == 'push' &&
       needs.ci.result == 'success' && needs.image.result == 'success'))
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 40
     permissions:
       id-token: write
     concurrency:
-      group: deploy-yespack
+      group: deploy
       cancel-in-progress: false
     env:
       SHA: ${{ github.event_name == 'workflow_dispatch' && inputs.sha || github.sha }}
@@ -354,7 +355,7 @@ jobs:
           command_id="$(aws ssm send-command --instance-ids "$instance" \
             --document-name AWS-RunShellScript \
             --comment "deploy $SHA" \
-            --parameters "commands=/opt/facilecommerce/bin/facile-deploy $SHA,executionTimeout=900" \
+            --parameters "commands=/opt/facilecommerce/bin/facile-deploy $SHA,executionTimeout=1800" \
             --query Command.CommandId --output text)"
           echo "comando $command_id na instância $instance"
 
@@ -364,7 +365,7 @@ jobs:
           }
 
           status=Pending
-          deadline=$((SECONDS + 900))
+          deadline=$((SECONDS + 1800))
           while [ "$SECONDS" -lt "$deadline" ]; do
             sleep 10
             # Logo após o envio a invocação pode ainda não existir.

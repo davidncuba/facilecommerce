@@ -427,6 +427,8 @@ describe("política do usuário de deploy", () => {
   // Ações que a AWS não deixa restringir a um recurso.
   const unscoped = [
     "ec2:DescribeInstances",
+    "rds:DescribeDBInstances",
+    "rds:DescribeDBSubnetGroups",
     "ssm:GetCommandInvocation",
     "ssm:ListCommandInvocations",
   ]
