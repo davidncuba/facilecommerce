@@ -99,7 +99,6 @@ describe("scrubEvent", () => {
             lineno: 10,
             context_line: `throw new Error("falha para ${REMOVED}")`,
             pre_context: [`const cpf = '${REMOVED}'`],
-            vars: REMOVED,
           },
         ],
       },
@@ -146,6 +145,57 @@ describe("scrubEvent", () => {
     expect(scrubText("pedido order_01HZ status 500 em 2027-01-01")).toBe(
       "pedido order_01HZ status 500 em 2027-01-01"
     )
+  })
+})
+
+describe("quadros e mecanismo da exceção", () => {
+  it("tira a query do arquivo do quadro e mantém o caminho", () => {
+    const result = scrubEvent({
+      exception: {
+        values: [
+          {
+            value: "x",
+            stacktrace: {
+              frames: [
+                {
+                  filename: `https://loja.test/_next/static/chunks/a1b2c3.js?token=${token}`,
+                  abs_path: "https://loja.test/checkout?email=joao@ex.com#passo",
+                  vars: { email: "joao@ex.com" },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    })
+    const frame = result.exception.values[0].stacktrace.frames[0]
+    expect(frame).toEqual({
+      filename: "https://loja.test/_next/static/chunks/a1b2c3.js",
+      abs_path: "https://loja.test/checkout",
+    })
+    expect("vars" in frame).toBe(false)
+  })
+
+  it("limpa o data do mecanismo", () => {
+    const result = scrubEvent({
+      exception: {
+        values: [
+          {
+            value: "x",
+            mechanism: {
+              type: "onunhandledrejection",
+              handled: false,
+              data: { reason: "falha para joao@ex.com", email: "joao@ex.com", function: "fetch" },
+            },
+          },
+        ],
+      },
+    })
+    expect(result.exception.values[0].mechanism).toEqual({
+      type: "onunhandledrejection",
+      handled: false,
+      data: { reason: `falha para ${REMOVED}`, email: REMOVED, function: "fetch" },
+    })
   })
 })
 

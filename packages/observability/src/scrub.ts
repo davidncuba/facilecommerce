@@ -57,9 +57,11 @@ export function scrubText(text: string): string {
   return PATTERNS.reduce((result, pattern) => result.replace(pattern, REMOVED), text)
 }
 
+const withoutQuery = (url: string) => url.replace(/[?#].*$/s, "")
+
 /** A URL sem a query e o fragmento, e com o caminho limpo. */
 export function stripQuery(url: string): string {
-  return scrubText(url.replace(/[?#].*$/s, ""))
+  return scrubText(withoutQuery(url))
 }
 
 function scrubValue(value: unknown, seen: WeakSet<object>, depth: number): unknown {
@@ -139,10 +141,14 @@ function scrubFrame(frame: unknown): unknown {
   if (!isObject(frame)) {
     return frame
   }
-  const { vars, ...rest } = frame
+  // Sem `vars`: as variáveis locais saem inteiras.
+  const { vars: _vars, ...rest } = frame
   return {
     ...rest,
-    ...(vars !== undefined && { vars: REMOVED }),
+    // No navegador, o arquivo é uma URL: a query sai. O resto do caminho fica
+    // como veio, porque o hash de um chunk parece token.
+    ...(typeof rest.filename === "string" && { filename: withoutQuery(rest.filename) }),
+    ...(typeof rest.abs_path === "string" && { abs_path: withoutQuery(rest.abs_path) }),
     ...(typeof rest.context_line === "string" && {
       context_line: scrubText(rest.context_line),
     }),
@@ -173,6 +179,10 @@ function scrubException(exception: unknown): unknown {
             ...(item.stacktrace !== undefined && {
               stacktrace: scrubStacktrace(item.stacktrace),
             }),
+            ...(isObject(item.mechanism) &&
+              item.mechanism.data !== undefined && {
+                mechanism: { ...item.mechanism, data: scrubData(item.mechanism.data) },
+              }),
           }
         : item
     ),

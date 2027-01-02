@@ -27,6 +27,9 @@ export function initSentry(
     dsn: config.dsn,
     environment: config.environment,
     tracesSampleRate: 0,
+    // Sem `sentry-trace`/`baggage` nas chamadas ao Mercado Pago, ao Melhor
+    // Envio e ao SES: sem tracing, eles não servem para nada.
+    tracePropagationTargets: [],
     // O `sendDefaultPii: false` do SDK 11. O `satisfies` quebra o typecheck
     // quando o SDK ganhar uma categoria nova, para ela não entrar ligada.
     dataCollection:

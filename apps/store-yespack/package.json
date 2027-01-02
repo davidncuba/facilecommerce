@@ -9,7 +9,7 @@
   ],
   "scripts": {
     "dev": "next dev -p 8000",
-    "build": "next build",
+    "build": "pnpm --filter @facilecommerce/observability build && next build",
     "start": "next start -p 8000",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
