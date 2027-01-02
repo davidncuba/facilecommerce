@@ -1,15 +1,24 @@
 import { Section, Text } from "@react-email/components"
 import { formatDate } from "../format"
+import type { EmailBrand } from "../../store-profile"
 import type { OrderEmailView } from "../order-view"
 import { COLORS, Layout, OrderSummary, STYLES } from "./layout"
 
-export type OrderConfirmedProps = { view: OrderEmailView; logoUrl: string }
+export type OrderConfirmedProps = {
+  view: OrderEmailView
+  logoUrl: string
+  brand: EmailBrand
+}
 
-export function OrderConfirmed({ view, logoUrl }: OrderConfirmedProps) {
+export function OrderConfirmed({
+  view,
+  logoUrl,
+  brand,
+}: OrderConfirmedProps) {
   const { freight } = view
   const carrier = view.shipping?.carrier
   return (
-    <Layout logoUrl={logoUrl} title="Recebemos o seu pedido">
+    <Layout logoUrl={logoUrl} brand={brand} title="Recebemos o seu pedido">
       <Text style={STYLES.muted}>
         Pedido nº {view.displayId} · {formatDate(view.placedAt)}
       </Text>

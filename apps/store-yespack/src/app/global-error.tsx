@@ -1,15 +1,24 @@
 "use client"
 
+import * as Sentry from "@sentry/nextjs"
+import { useEffect } from "react"
+
 /**
  * Último recurso, quando o próprio layout raiz falha: substitui o layout, por
  * isso traz o `<html>` e não depende do CSS nem dos componentes da loja.
  */
 export default function GlobalError({
+  error,
   reset,
 }: {
   error: Error & { digest?: string }
   reset: () => void
 }) {
+  // Sem o Sentry ligado, não faz nada. O evento sai limpo pelo `beforeSend`.
+  useEffect(() => {
+    Sentry.captureException(error)
+  }, [error])
+
   return (
     <html lang="pt-BR">
       <body

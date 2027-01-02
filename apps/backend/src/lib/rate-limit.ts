@@ -4,6 +4,7 @@ import { MedusaError } from "@medusajs/framework/utils"
 import Redis from "ioredis"
 import { timingSafeEqual } from "node:crypto"
 import { validateEnv } from "./config/env"
+import { describeExternalError } from "./log/safe-error"
 
 type Options = { limit: number; windowSeconds: number }
 
@@ -31,7 +32,7 @@ function connect(url: string) {
       now - lastConnectionWarning >= CONNECTION_WARNING_INTERVAL_MS
     ) {
       lastConnectionWarning = now
-      logger.warn(`Limite de envios: erro no Redis: ${error.message}`)
+      logger.warn(`Limite de envios: erro no Redis: ${describeExternalError(error)}`)
     }
   })
   return client
@@ -122,7 +123,7 @@ export async function hitRateLimit(
   } catch (error) {
     // Sem a chave nem o IP no log.
     logger.warn(
-      `Limite de envios ignorado por erro no Redis: ${(error as Error).message}`
+      `Limite de envios ignorado por erro no Redis: ${describeExternalError(error)}`
     )
     return false
   }

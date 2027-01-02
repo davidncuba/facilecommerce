@@ -96,6 +96,23 @@ describe("loadStoreProfile", () => {
     const p = write("bad-address.json", JSON.stringify({ ...base, stockLocation: { ...base.stockLocation, address } }))
     expect(() => loadStoreProfile(p)).toThrow(`stockLocation.address.${field}`)
   })
+  it("lê a marca dos e-mails da yespack e aceita o perfil sem ela", () => {
+    const base = require("../../../../../stores/yespack/profile.json")
+    expect(loadStoreProfile(write("email.json", JSON.stringify(base))).email).toEqual({
+      brandName: "Yespack",
+      footer: "Yespack · Botucatu/SP",
+      logoFile: "email-logo.png",
+      logoWidth: 139,
+      logoHeight: 32,
+    })
+    const { email: _, ...without } = base
+    expect(loadStoreProfile(write("no-email.json", JSON.stringify(without))).email).toBeUndefined()
+  })
+  it.each(["../email-logo.png", "img/logo.png", "logo.svg"])("rejeita email.logoFile igual a %j", (logoFile) => {
+    const base = require("../../../../../stores/yespack/profile.json")
+    const p = write("bad-logo.json", JSON.stringify({ ...base, email: { ...base.email, logoFile } }))
+    expect(() => loadStoreProfile(p)).toThrow("email.logoFile")
+  })
   it("recusa a entrega de teste, que não existe mais", () => {
     const base = require("../../../../../stores/yespack/profile.json")
     const testShipping = { name: "[FICTÍCIO] Entrega", amount: 25, deliveryDays: 5 }

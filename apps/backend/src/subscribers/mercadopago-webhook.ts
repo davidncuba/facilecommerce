@@ -9,6 +9,7 @@ import {
   reconcileMercadoPagoOrder,
 } from "../lib/mercadopago/reconcile"
 import { verifyWebhookSignature } from "../lib/mercadopago/signature"
+import { describeExternalError } from "../lib/log/safe-error"
 
 /** `<identifier>_<id>` da rota `/hooks/payment/mercadopago_mercadopago`. */
 const PROVIDER = "mercadopago_mercadopago"
@@ -75,7 +76,7 @@ export default async function mercadoPagoWebhook({
     if (isRetryableMercadoPagoError(error)) {
       throw error
     }
-    const reason = (error as { message?: string })?.message ?? String(error)
+    const reason = describeExternalError(error)
     logger.error(`Mercado Pago: falha ao reconciliar a Order ${dataId}: ${reason}`)
   }
 }

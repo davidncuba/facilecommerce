@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Cria uma loja em stores/<slug>/ e os segredos dela no SSM (docs/stores.md).
+#   AWS_PROFILE=facilecommerce bash infra/scripts/new-store <slug> \
+#     --zone <zona> --api <host> --admin <host> [--storefront <host>] [--dry-run]
+set -euo pipefail
+
+cd "$(dirname "$0")/../.."
+exec pnpm --filter @facilecommerce/infra-stores new-store "$@"

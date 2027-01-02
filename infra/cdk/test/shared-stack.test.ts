@@ -5,6 +5,8 @@ import { describe, expect, it } from "vitest"
 import cdkJson from "../cdk.json"
 import { CLOUDFLARE_IPV4, CLOUDFLARE_IPV6 } from "../lib/cloudflare-ips"
 import { SharedStack } from "../lib/shared-stack"
+import before from "./fixtures/yespack-resources-before.json"
+import { resourceNames } from "./resource-names"
 
 const ACCOUNT = "887970540108"
 const REGION = "us-east-1"
@@ -242,37 +244,57 @@ describe("papel da instância", () => {
   const parameter = (name: string) =>
     `arn:aws:ssm:${REGION}:${ACCOUNT}:parameter/facilecommerce/${name}`
 
-  it("permite ler só a configuração da loja e os segredos da borda", () => {
-    expect(resourcesFor(role, "ssm:GetParametersByPath")).toEqual([
-      parameter("yespack"),
-      parameter("yespack/*"),
-    ])
-    for (const action of ["ssm:GetParameter", "ssm:GetParameters"]) {
-      expect(resourcesFor(role, action)).toEqual([
-        parameter("edge/*"),
-        parameter("yespack/*"),
-      ])
+  it("permite ler a configuração das lojas e os segredos da borda", () => {
+    for (const action of [
+      "ssm:GetParametersByPath",
+      "ssm:GetParameter",
+      "ssm:GetParameters",
+    ]) {
+      expect(resourcesFor(role, action)).toEqual([parameter("*")])
     }
+    // Vale para qualquer loja: nenhuma é citada pelo nome.
+    expect(JSON.stringify(statementsOf(role))).not.toContain("yespack")
   })
 
+  const READ = [
+    "ssm:GetParameter",
+    "ssm:GetParameterHistory",
+    "ssm:GetParameters",
+    "ssm:GetParametersByPath",
+  ]
+
   // A AmazonSSMManagedInstanceCore dá GetParameter em "*": só o Deny segura.
-  it("nega os demais parâmetros, mesmo com a política gerenciada", () => {
-    const deny = statementsOf(role).filter((item) => item.effect === "Deny")
+  it("nega os parâmetros fora do projeto, mesmo com a política gerenciada", () => {
+    const deny = statementsOf(role).filter(
+      (item) => item.effect === "Deny" && item.notResources.length > 0
+    )
     expect(deny).toEqual([
       {
         effect: "Deny",
-        actions: [
-          "ssm:GetParameter",
-          "ssm:GetParameterHistory",
-          "ssm:GetParameters",
-          "ssm:GetParametersByPath",
-        ],
+        actions: READ,
         resources: [],
-        notResources: [
-          parameter("edge/*"),
-          parameter("yespack"),
-          parameter("yespack/*"),
+        notResources: [parameter("*")],
+        condition: undefined,
+      },
+    ])
+  })
+
+  // O GetParametersByPath recursivo num caminho acima do token o devolveria,
+  // por isso também os caminhos ancestrais ficam negados.
+  it("nunca lê o token da Cloudflare", () => {
+    const deny = statementsOf(role).filter(
+      (item) => item.effect === "Deny" && item.resources.length > 0
+    )
+    expect(deny).toEqual([
+      {
+        effect: "Deny",
+        actions: READ,
+        resources: [
+          parameter(""),
+          parameter("cloudflare"),
+          parameter("cloudflare/*"),
         ],
+        notResources: [],
         condition: undefined,
       },
     ])
@@ -552,5 +574,13 @@ describe("tags", () => {
     expect(app.synth().getStackByName("FacileShared").tags).toEqual({
       project: "facilecommerce",
     })
+  })
+})
+
+// Um recurso com outro ID lógico, tipo ou nome seria recriado no cdk deploy.
+// Aqui a política do papel da instância muda só por dentro.
+describe("nada muda de nome", () => {
+  it("tem os mesmos recursos de antes, com o mesmo ID, tipo e nome", () => {
+    expect(resourceNames(stack)).toEqual(before["FacileShared"])
   })
 })

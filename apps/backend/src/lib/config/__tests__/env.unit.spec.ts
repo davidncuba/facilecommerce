@@ -246,3 +246,85 @@ it("o build da imagem passa sem o e-mail", () => {
   const semEmail = Object.fromEntries(Object.keys(email).map((key) => [key, undefined]))
   expect(validateEnv({ ...prod, ...semEmail, FACILE_BUILD: "1" }).email).toBeNull()
 })
+
+/** Uma loja nova, sem integração nenhuma. */
+const bare = {
+  ...base, NODE_ENV: "production", REDIS_URL: "redis://r:6379/0", STORE_SERVER_SECRET: "s".repeat(32),
+}
+const NONE = { payments: false, shipping: false, email: false, files: false }
+const ALL = { payments: true, shipping: true, email: true, files: true }
+
+it("sem STORE_FEATURES, todas valem; vazia, nenhuma", () => {
+  expect(validateEnv(base).features).toEqual(ALL)
+  for (const value of ["", "  "]) {
+    expect(validateEnv({ ...base, STORE_FEATURES: value }).features).toEqual(NONE)
+  }
+  expect(validateEnv({ ...base, STORE_FEATURES: " payments, files ," }).features)
+    .toEqual({ ...NONE, payments: true, files: true })
+})
+
+it("produção com STORE_FEATURES vazia sobe só com as variáveis base", () => {
+  const e = validateEnv({ ...bare, STORE_FEATURES: "" })
+  expect(e.features).toEqual(NONE)
+  expect(e.mercadopago).toBeUndefined()
+  expect(e.melhorenvio).toBeNull()
+  expect(e.email).toBeNull()
+  expect(e.files).toBeUndefined()
+})
+
+it("produção sem STORE_FEATURES continua exigindo tudo", () => {
+  for (const name of [...Object.keys(mercadopago), ...Object.keys(melhorenvio), ...Object.keys(email), ...Object.keys(s3)]) {
+    expect(() => validateEnv(bare)).toThrow(`${name}: é obrigatória em produção`)
+  }
+})
+
+it("STORE_FEATURES com valor desconhecido é recusada, também fora de produção", () => {
+  for (const env of [base, prod]) {
+    expect(() => validateEnv({ ...env, STORE_FEATURES: "payments,foo" })).toThrow(/STORE_FEATURES: .*"foo"/)
+  }
+})
+
+it("produção exige só as variáveis das integrações declaradas", () => {
+  const groups = {
+    payments: ["MERCADOPAGO_ACCESS_TOKEN", "MERCADOPAGO_WEBHOOK_SECRET", "STORE_PUBLIC_URL"],
+    shipping: Object.keys(melhorenvio),
+    email: [...Object.keys(email), "STORE_PUBLIC_URL"],
+    files: Object.keys(s3),
+  }
+  const all = [...new Set(Object.values(groups).flat())]
+  for (const [feature, names] of Object.entries(groups)) {
+    let message = ""
+    try {
+      validateEnv({ ...bare, STORE_FEATURES: feature })
+    } catch (error) {
+      message = (error as Error).message
+    }
+    expect(all.filter((name) => message.includes(`${name}: é obrigatória em produção`)).sort())
+      .toEqual([...names].sort())
+  }
+})
+
+it("integração não declarada, mas informada, continua validada", () => {
+  const none = { ...bare, STORE_FEATURES: "" }
+  expect(() => validateEnv({ ...none, MERCADOPAGO_ACCESS_TOKEN: "token" })).toThrow(/MERCADOPAGO_WEBHOOK_SECRET/)
+  expect(() => validateEnv({ ...none, ...mercadopago, MERCADOPAGO_API_URL: "http://127.0.0.1:9877" })).toThrow(/MERCADOPAGO_API_URL/)
+  expect(() => validateEnv({ ...none, MELHORENVIO_TOKEN: "token-me" })).toThrow(/MELHORENVIO_ENVIRONMENT/)
+  expect(() => validateEnv({ ...none, EMAIL_FROM: "pedidos@yespack.com.br" })).toThrow(/SES_REGION/)
+  expect(() => validateEnv({ ...none, S3_FILE_BUCKET: "balde" })).toThrow(/S3_FILE_URL/)
+  expect(validateEnv({ ...none, ...s3 }).files).toBeDefined()
+})
+
+it("sem SENTRY_DSN o Sentry fica desligado", () => {
+  expect(validateEnv(base).sentry).toBeNull()
+  expect(validateEnv({ ...base, SENTRY_DSN: " " }).sentry).toBeNull()
+})
+it("com SENTRY_DSN liga o Sentry, em homolog se o ambiente não vier", () => {
+  expect(validateEnv({ ...base, SENTRY_DSN: "https://k@o1.ingest.sentry.io/2" }).sentry).toEqual({
+    dsn: "https://k@o1.ingest.sentry.io/2",
+    environment: "homolog",
+  })
+  expect(
+    validateEnv({ ...base, SENTRY_DSN: "https://k@o1.ingest.sentry.io/2", SENTRY_ENVIRONMENT: "production" })
+      .sentry?.environment
+  ).toBe("production")
+})

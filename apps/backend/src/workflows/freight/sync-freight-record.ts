@@ -17,6 +17,7 @@ import type {
 import { freightKey } from "../../lib/shipping/freight-context"
 import { loadFreightContext } from "../../lib/shipping/load-freight-context"
 import { MELHORENVIO_PROVIDER_ID } from "../../modules/melhorenvio-fulfillment"
+import { describeExternalError } from "../../lib/log/safe-error"
 
 const NO_RECORD =
   "Não encontramos o frete deste pedido. Escolha a entrega de novo."
@@ -71,8 +72,8 @@ type Method = Awaited<ReturnType<typeof melhorEnvioMethods>>[number]
 const logger = (container: MedusaContainer) =>
   container.resolve(ContainerRegistrationKeys.LOGGER)
 
-const reasonOf = (error: unknown) =>
-  error instanceof Error ? error.message : String(error)
+// A mensagem de um erro do Melhor Envio (ou de um workflow) pode ter o endereço.
+const reasonOf = describeExternalError
 
 /** O registro gravado por `validateFulfillmentData`, se houver. */
 const storedData = (method: Method): StoredData | null =>

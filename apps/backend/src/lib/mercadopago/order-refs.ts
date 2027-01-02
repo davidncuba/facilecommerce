@@ -4,9 +4,10 @@ import { MERCADOPAGO_PROVIDER_ID } from "../../modules/mercadopago-payment"
 import { PAYMENT_INCIDENTS_MODULE } from "../../modules/payment-incidents"
 import type PaymentIncidentsModuleService from "../../modules/payment-incidents/service"
 import type { OrderRefInput } from "../../modules/payment-incidents/service"
+import { describeExternalError } from "../log/safe-error"
 
-const reason = (error: unknown) =>
-  (error as { message?: string })?.message ?? String(error)
+// A mensagem de um erro do MP (ou de um workflow) pode repetir dados do comprador.
+const reason = describeExternalError
 
 /**
  * Guarda as Orders do MP com o carrinho delas, para o job achar uma Order paga

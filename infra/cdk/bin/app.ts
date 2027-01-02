@@ -1,4 +1,6 @@
+import { join } from "node:path"
 import { App } from "aws-cdk-lib"
+import { loadStores } from "@facilecommerce/infra-stores"
 
 import { SharedStack } from "../lib/shared-stack"
 import { StoreStack } from "../lib/store-stack"
@@ -9,4 +11,7 @@ const app = new App()
 const env = { account: "887970540108", region: "us-east-1" }
 
 const shared = new SharedStack(app, "FacileShared", { env })
-new StoreStack(app, "FacileStore-yespack", { env, shared, slug: "yespack" })
+// Uma stack por stores/<slug>/deploy.json.
+for (const store of loadStores(join(__dirname, "../../../stores"))) {
+  new StoreStack(app, `FacileStore-${store.slug}`, { env, shared, store })
+}

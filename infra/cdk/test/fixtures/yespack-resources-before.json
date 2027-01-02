@@ -1,0 +1,316 @@
+{
+  "FacileShared": [
+    {
+      "id": "AlarmEmail2BD96F84",
+      "type": "AWS::SNS::Subscription",
+      "name": null
+    },
+    {
+      "id": "AlarmTopicD01E77F9",
+      "type": "AWS::SNS::Topic",
+      "name": "facilecommerce-alarms"
+    },
+    {
+      "id": "AppSecurityGroupC396D536",
+      "type": "AWS::EC2::SecurityGroup",
+      "name": "facilecommerce-app"
+    },
+    {
+      "id": "backendhealthAF7FD3FE",
+      "type": "AWS::CloudWatch::Alarm",
+      "name": "facilecommerce-backend-health"
+    },
+    {
+      "id": "DatabaseB269D8BB",
+      "type": "AWS::RDS::DBInstance",
+      "name": "facilecommerce"
+    },
+    {
+      "id": "DatabaseSecretAttachmentE5D1B020",
+      "type": "AWS::SecretsManager::SecretTargetAttachment",
+      "name": null
+    },
+    {
+      "id": "DatabaseSubnetGroup7D60F180",
+      "type": "AWS::RDS::DBSubnetGroup",
+      "name": null
+    },
+    {
+      "id": "DbSecurityGroupE9D701AD",
+      "type": "AWS::EC2::SecurityGroup",
+      "name": "facilecommerce-db"
+    },
+    {
+      "id": "DbSecurityGroupfromFacileSharedAppSecurityGroupE036EEFD5432E4FBC3B5",
+      "type": "AWS::EC2::SecurityGroupIngress",
+      "name": null
+    },
+    {
+      "id": "ec2status66068F8C",
+      "type": "AWS::CloudWatch::Alarm",
+      "name": "facilecommerce-ec2-status"
+    },
+    {
+      "id": "Eip",
+      "type": "AWS::EC2::EIP",
+      "name": null
+    },
+    {
+      "id": "FacileSharedDatabaseSecretEBC898283fdaad7efa858a3daf9490cf0a702aeb",
+      "type": "AWS::SecretsManager::Secret",
+      "name": "facilecommerce/rds-master"
+    },
+    {
+      "id": "GithubDeployRoleB0CF66A5",
+      "type": "AWS::IAM::Role",
+      "name": "facilecommerce-github-deploy"
+    },
+    {
+      "id": "GithubDeployRoleDefaultPolicyE8F540D1",
+      "type": "AWS::IAM::Policy",
+      "name": "GithubDeployRoleDefaultPolicyE8F540D1"
+    },
+    {
+      "id": "GithubOidc86785739",
+      "type": "AWS::IAM::OIDCProvider",
+      "name": null
+    },
+    {
+      "id": "InstanceC1063A87",
+      "type": "AWS::EC2::Instance",
+      "name": null
+    },
+    {
+      "id": "InstanceInstanceProfileAB5AEF02",
+      "type": "AWS::IAM::InstanceProfile",
+      "name": null
+    },
+    {
+      "id": "InstanceRole3CCE2F1D",
+      "type": "AWS::IAM::Role",
+      "name": "facilecommerce-app-instance"
+    },
+    {
+      "id": "InstanceRoleDefaultPolicy1531605C",
+      "type": "AWS::IAM::Policy",
+      "name": "InstanceRoleDefaultPolicy1531605C"
+    },
+    {
+      "id": "LogGroupF5B46931",
+      "type": "AWS::Logs::LogGroup",
+      "name": "/facilecommerce/yespack"
+    },
+    {
+      "id": "rdscpuE1148005",
+      "type": "AWS::CloudWatch::Alarm",
+      "name": "facilecommerce-rds-cpu"
+    },
+    {
+      "id": "rdsstorageE4ABC23D",
+      "type": "AWS::CloudWatch::Alarm",
+      "name": "facilecommerce-rds-storage"
+    },
+    {
+      "id": "Repository22E53BBD",
+      "type": "AWS::ECR::Repository",
+      "name": "facilecommerce/backend"
+    },
+    {
+      "id": "Vpc8378EB38",
+      "type": "AWS::EC2::VPC",
+      "name": null
+    },
+    {
+      "id": "VpcIGWD7BA715C",
+      "type": "AWS::EC2::InternetGateway",
+      "name": null
+    },
+    {
+      "id": "VpcisolatedSubnet1RouteTableAssociationD259E31A",
+      "type": "AWS::EC2::SubnetRouteTableAssociation",
+      "name": null
+    },
+    {
+      "id": "VpcisolatedSubnet1RouteTableE442650B",
+      "type": "AWS::EC2::RouteTable",
+      "name": null
+    },
+    {
+      "id": "VpcisolatedSubnet1SubnetE62B1B9B",
+      "type": "AWS::EC2::Subnet",
+      "name": null
+    },
+    {
+      "id": "VpcisolatedSubnet2RouteTable334F9764",
+      "type": "AWS::EC2::RouteTable",
+      "name": null
+    },
+    {
+      "id": "VpcisolatedSubnet2RouteTableAssociation25A4716F",
+      "type": "AWS::EC2::SubnetRouteTableAssociation",
+      "name": null
+    },
+    {
+      "id": "VpcisolatedSubnet2Subnet39217055",
+      "type": "AWS::EC2::Subnet",
+      "name": null
+    },
+    {
+      "id": "VpcpublicSubnet1DefaultRouteB88F9E93",
+      "type": "AWS::EC2::Route",
+      "name": null
+    },
+    {
+      "id": "VpcpublicSubnet1RouteTable15C15F8E",
+      "type": "AWS::EC2::RouteTable",
+      "name": null
+    },
+    {
+      "id": "VpcpublicSubnet1RouteTableAssociation4E83B6E4",
+      "type": "AWS::EC2::SubnetRouteTableAssociation",
+      "name": null
+    },
+    {
+      "id": "VpcpublicSubnet1Subnet2BB74ED7",
+      "type": "AWS::EC2::Subnet",
+      "name": null
+    },
+    {
+      "id": "VpcpublicSubnet2DefaultRoute732F0BEB",
+      "type": "AWS::EC2::Route",
+      "name": null
+    },
+    {
+      "id": "VpcpublicSubnet2RouteTableAssociationCCE257FF",
+      "type": "AWS::EC2::SubnetRouteTableAssociation",
+      "name": null
+    },
+    {
+      "id": "VpcpublicSubnet2RouteTableC5A6DF77",
+      "type": "AWS::EC2::RouteTable",
+      "name": null
+    },
+    {
+      "id": "VpcpublicSubnet2SubnetE34B022A",
+      "type": "AWS::EC2::Subnet",
+      "name": null
+    },
+    {
+      "id": "VpcVPCGWBF912B6E",
+      "type": "AWS::EC2::VPCGatewayAttachment",
+      "name": null
+    }
+  ],
+  "FacileStore-yespack": [
+    {
+      "id": "ADMINPUBLICURL6EBB3999",
+      "type": "AWS::SSM::Parameter",
+      "name": "/facilecommerce/yespack/ADMIN_PUBLIC_URL"
+    },
+    {
+      "id": "BACKENDPUBLICURL84D6BED1",
+      "type": "AWS::SSM::Parameter",
+      "name": "/facilecommerce/yespack/BACKEND_PUBLIC_URL"
+    },
+    {
+      "id": "EmailAccess67F8EC7D",
+      "type": "AWS::IAM::Policy",
+      "name": "facilecommerce-yespack-email"
+    },
+    {
+      "id": "EmailDomain6ACC5C70",
+      "type": "AWS::SES::EmailIdentity",
+      "name": "yespack.com.br"
+    },
+    {
+      "id": "EmailF8518450",
+      "type": "AWS::SES::ConfigurationSet",
+      "name": "facilecommerce-yespack"
+    },
+    {
+      "id": "EMAILFROM49D37443",
+      "type": "AWS::SSM::Parameter",
+      "name": "/facilecommerce/yespack/EMAIL_FROM"
+    },
+    {
+      "id": "EMAILOWNERTO60B71E73",
+      "type": "AWS::SSM::Parameter",
+      "name": "/facilecommerce/yespack/EMAIL_OWNER_TO"
+    },
+    {
+      "id": "Files8E6940B8",
+      "type": "AWS::S3::Bucket",
+      "name": "facilecommerce-yespack-files-887970540108"
+    },
+    {
+      "id": "FilesAccess8B50D967",
+      "type": "AWS::IAM::Policy",
+      "name": "facilecommerce-yespack-files"
+    },
+    {
+      "id": "FilesPolicyCFAB4773",
+      "type": "AWS::S3::BucketPolicy",
+      "name": null
+    },
+    {
+      "id": "S3FILEBUCKET8853EBD9",
+      "type": "AWS::SSM::Parameter",
+      "name": "/facilecommerce/yespack/S3_FILE_BUCKET"
+    },
+    {
+      "id": "S3FILEURLC9514F8B",
+      "type": "AWS::SSM::Parameter",
+      "name": "/facilecommerce/yespack/S3_FILE_URL"
+    },
+    {
+      "id": "SESCONFIGURATIONSET3B1FEA7C",
+      "type": "AWS::SSM::Parameter",
+      "name": "/facilecommerce/yespack/SES_CONFIGURATION_SET"
+    },
+    {
+      "id": "sesdkim1nameA1A0CC42",
+      "type": "AWS::SSM::Parameter",
+      "name": "/facilecommerce/dns/ses-dkim-1-name"
+    },
+    {
+      "id": "sesdkim1value6E397EC4",
+      "type": "AWS::SSM::Parameter",
+      "name": "/facilecommerce/dns/ses-dkim-1-value"
+    },
+    {
+      "id": "sesdkim2nameE6E7DA5C",
+      "type": "AWS::SSM::Parameter",
+      "name": "/facilecommerce/dns/ses-dkim-2-name"
+    },
+    {
+      "id": "sesdkim2value7BC44BF8",
+      "type": "AWS::SSM::Parameter",
+      "name": "/facilecommerce/dns/ses-dkim-2-value"
+    },
+    {
+      "id": "sesdkim3nameDB59BA05",
+      "type": "AWS::SSM::Parameter",
+      "name": "/facilecommerce/dns/ses-dkim-3-name"
+    },
+    {
+      "id": "sesdkim3value6ABA74FA",
+      "type": "AWS::SSM::Parameter",
+      "name": "/facilecommerce/dns/ses-dkim-3-value"
+    },
+    {
+      "id": "sesmailfrom1880E854",
+      "type": "AWS::SSM::Parameter",
+      "name": "/facilecommerce/dns/ses-mail-from"
+    },
+    {
+      "id": "sesmailfrommx2799A707",
+      "type": "AWS::SSM::Parameter",
+      "name": "/facilecommerce/dns/ses-mail-from-mx"
+    },
+    {
+      "id": "SESREGION36E19D63",
+      "type": "AWS::SSM::Parameter",
+      "name": "/facilecommerce/yespack/SES_REGION"
+    }
+  ]
+}

@@ -1,6 +1,9 @@
+import { join } from "node:path"
+import { loadStores, type StoreDeploy } from "@facilecommerce/infra-stores"
 import { describe as suite, expect, it } from "vitest"
 import { desiredState, type MailRecord, type Ses } from "../src/desired"
 import { describe, plan, type Action, type Current } from "../src/plan"
+import TODAY from "./fixtures/yespack-desired.json"
 
 const IP = "203.0.113.10"
 const EMAILS = ["dono@example.com", "socio@example.com"]
@@ -9,7 +12,29 @@ const SES: Ses = {
   mailFrom: "envio.yespack.com.br",
   mailFromMx: "feedback-smtp.us-east-1.amazonses.com",
 }
-const INPUT = { appIp: IP, accessEmails: EMAILS, ses: SES, googleDkim: null, workspaceReady: true }
+// Só a Yespack de stores/: uma loja nova não muda o que estes testes esperam.
+const STORES = loadStores(join(import.meta.dirname, "../../../stores")).filter((store) => store.slug === "yespack")
+const [YESPACK] = STORES
+// Loja nova na mesma zona, sem e-mail e sem vitrine.
+const TESTE: StoreDeploy = {
+  ...YESPACK,
+  slug: "teste",
+  domains: { api: "api-teste.yespack.com.br", admin: "admin-teste.yespack.com.br" },
+  storefront: { host: null, origins: [] },
+  port: 9001,
+  database: "fc_teste",
+  features: { ...YESPACK.features, email: false },
+  email: null,
+}
+const INPUT = {
+  zone: "yespack.com.br",
+  stores: STORES,
+  appIp: IP,
+  accessEmails: EMAILS,
+  ses: { yespack: SES },
+  googleDkim: null,
+  workspaceReady: true,
+}
 const desired = desiredState(INPUT)
 const [emailPolicy, bypassPolicy] = desired.policies
 const ACME = "homolog.yespack.com.br/.well-known/acme-challenge"
@@ -20,6 +45,7 @@ const empty = (): Current => ({
   configRuleset: null,
   transformRuleset: null,
   originCertExists: false,
+  originCertHostnames: null,
   access: { otpId: null, policies: [], apps: [] },
 })
 
@@ -58,6 +84,8 @@ const configured = (): Current => ({
     ],
   },
   originCertExists: true,
+  // Hoje o parâmetro da lista não existe.
+  originCertHostnames: null,
   access: {
     otpId: "otp",
     policies: [
@@ -394,7 +422,7 @@ suite("e-mail", () => {
 
   it("normaliza os nomes e valores do DKIM", () => {
     const dkim = [{ name: "AbC._domainkey.yespack.com.br.", value: "abc.dkim.amazonses.com." }, { name: "x._domainkey", value: "x.dkim.amazonses.com" }]
-    const { mail } = desiredState({ ...INPUT, ses: { ...SES, dkim } })
+    const { mail } = desiredState({ ...INPUT, ses: { yespack: { ...SES, dkim } } })
     expect(mail.slice(0, 2).map((r) => [r.name, r.content])).toEqual([
       ["abc._domainkey.yespack.com.br", "abc.dkim.amazonses.com"],
       ["x._domainkey.yespack.com.br", "x.dkim.amazonses.com"],
@@ -403,7 +431,7 @@ suite("e-mail", () => {
 
   it("recusa um MAIL FROM no raiz, no www ou fora da zona", () => {
     for (const mailFrom of [ROOT, `www.${ROOT}`, "envio.outra.com.br"]) {
-      expect(() => desiredState({ ...INPUT, ses: { ...SES, mailFrom } })).toThrow(/MAIL FROM/)
+      expect(() => desiredState({ ...INPUT, ses: { yespack: { ...SES, mailFrom } } })).toThrow(/MAIL FROM/)
     }
   })
 
@@ -524,5 +552,134 @@ suite("e-mail", () => {
     const text = plan(desired, parked()).map(describe).join("\n")
     expect(text).toContain(`atualizar DNS TXT ${ROOT} -> ${SPF} (no lugar de v=spf1 -all)`)
     expect(text).toContain("criar DNS MX envio.yespack.com.br -> feedback-smtp.us-east-1.amazonses.com (prioridade 10)")
+  })
+})
+
+suite("Yespack sozinha", () => {
+  // O fixture foi gravado com o desiredState de antes das várias lojas.
+  it("o estado desejado é igual ao de hoje", () => {
+    expect(STORES.map((store) => store.slug)).toEqual(["yespack"])
+    expect(desired).toEqual({ zone: "yespack.com.br", ...TODAY.ready })
+    expect(desiredState({ ...INPUT, workspaceReady: false })).toEqual({ zone: "yespack.com.br", ...TODAY.pending })
+    expect(desiredState({ ...INPUT, googleDkim: "v=DKIM1; k=rsa; p=AAAA" })).toEqual({
+      zone: "yespack.com.br",
+      ...TODAY.googleDkim,
+    })
+  })
+
+  it("sem o parâmetro da lista, o certificado de hoje vale para api e admin: nada a fazer", () => {
+    expect(plan(desired, configured())).toEqual([])
+    const current = configured()
+    current.originCertHostnames = ["admin.yespack.com.br", "api.yespack.com.br"]
+    expect(plan(desired, current)).toEqual([])
+  })
+})
+
+suite("duas lojas na zona", () => {
+  const both = desiredState({ ...INPUT, stores: [YESPACK, TESTE] })
+  const FOUR = ["api.yespack.com.br", "admin.yespack.com.br", "api-teste.yespack.com.br", "admin-teste.yespack.com.br"]
+
+  it("acrescenta os registros e o aplicativo do admin do teste", () => {
+    const actions = plan(both, configured())
+    expect(actions).toContainEqual({
+      kind: "dns-create",
+      record: { type: "A", name: "api-teste.yespack.com.br", content: IP, proxied: true },
+    })
+    expect(actions).toContainEqual({
+      kind: "dns-create",
+      record: { type: "A", name: "admin-teste.yespack.com.br", content: IP, proxied: true },
+    })
+    expect(actions).toContainEqual({
+      kind: "app-create",
+      app: {
+        name: "facilecommerce-teste-admin",
+        domain: "admin-teste.yespack.com.br",
+        sessionDuration: "24h",
+        policy: "facilecommerce-emails",
+      },
+    })
+    // Os aplicativos e as políticas da Yespack ficam como estão.
+    expect(both.apps.slice(0, 3)).toEqual(desired.apps)
+    expect(both.policies).toEqual(desired.policies)
+  })
+
+  it("as regras listam os hosts das duas lojas", () => {
+    for (const rule of [both.sslRule, both.headerRule]) {
+      for (const host of [...FOUR, "homolog.yespack.com.br"]) expect(rule.expression).toContain(`"${host}"`)
+    }
+    expect(kinds(plan(both, configured()))).toContain("rule-update")
+  })
+
+  it("reemite o certificado com os quatro nomes", () => {
+    const actions = plan(both, configured())
+    const reissue = actions.filter((a) => a.kind === "reissue-origin-cert")
+    expect(reissue).toEqual([
+      {
+        kind: "reissue-origin-cert",
+        hostnames: FOUR,
+        validityDays: 5475,
+        requestType: "origin-ecc",
+        previous: ["api.yespack.com.br", "admin.yespack.com.br"],
+      },
+    ])
+    expect(actions[0].kind).toBe("reissue-origin-cert")
+    const text = describe(reissue[0])
+    expect(text).toContain(FOUR.join(", "))
+    expect(text).toContain("revogado no painel")
+  })
+
+  it("sem certificado, pede um só com os quatro nomes", () => {
+    const current = configured()
+    current.originCertExists = false
+    expect(plan(both, current).filter((a) => a.kind.includes("origin-cert"))).toEqual([
+      { kind: "origin-cert", hostnames: FOUR, validityDays: 5475, requestType: "origin-ecc" },
+    ])
+  })
+
+  it("o teste sem e-mail não gera registro de e-mail", () => {
+    expect(both.mail).toEqual(desired.mail)
+    const alone = desiredState({ ...INPUT, stores: [TESTE], ses: {} })
+    expect(alone.mail).toEqual([])
+    expect(alone.dns.map((r) => r.name)).toEqual(["api-teste.yespack.com.br", "admin-teste.yespack.com.br"])
+    expect(alone.apps.map((a) => a.name)).toEqual(["facilecommerce-teste-admin"])
+  })
+
+  it("a vitrine de outra loja ganha aplicativos com o prefixo dela", () => {
+    const shop = { ...TESTE, storefront: { host: "loja-teste.yespack.com.br", origins: [] } }
+    const { apps, dns } = desiredState({ ...INPUT, stores: [shop], ses: {} })
+    expect(apps.map((a) => [a.name, a.domain])).toEqual([
+      ["facilecommerce-teste-admin", "admin-teste.yespack.com.br"],
+      ["facilecommerce-teste-storefront", "loja-teste.yespack.com.br"],
+      ["facilecommerce-teste-storefront-acme", "loja-teste.yespack.com.br/.well-known/acme-challenge"],
+    ])
+    expect(dns).toContainEqual({
+      type: "CNAME",
+      name: "loja-teste.yespack.com.br",
+      content: "cname.vercel-dns.com",
+      proxied: true,
+    })
+  })
+
+  it("recusa loja de outra zona e zona sem lojas", () => {
+    const other = { ...TESTE, zone: "makecub.co.uk" }
+    expect(() => desiredState({ ...INPUT, stores: [YESPACK, other] })).toThrow(/makecub\.co\.uk/)
+    expect(() => desiredState({ ...INPUT, stores: [] })).toThrow(/nenhuma loja na zona yespack\.com\.br/)
+  })
+
+  it("noutra zona, o raiz e o www dela são intocáveis", () => {
+    const uk = {
+      ...TESTE,
+      slug: "makecub",
+      zone: "makecub.co.uk",
+      domains: { api: "api.makecub.co.uk", admin: "admin.makecub.co.uk" },
+    }
+    const d = desiredState({ ...INPUT, zone: "makecub.co.uk", stores: [uk], ses: {} })
+    for (const name of ["makecub.co.uk", "www.makecub.co.uk"]) {
+      expect(() => plan({ ...d, dns: [{ ...d.dns[0], name }] }, empty())).toThrow(/não escreve/)
+    }
+    expect(plan(d, empty())[0]).toMatchObject({
+      kind: "origin-cert",
+      hostnames: ["api.makecub.co.uk", "admin.makecub.co.uk"],
+    })
   })
 })

@@ -27,6 +27,13 @@
   "features": {
     "wholesale": false
   },
+  "email": {
+    "brandName": "Yespack",
+    "footer": "Yespack · Botucatu/SP",
+    "logoFile": "email-logo.png",
+    "logoWidth": 139,
+    "logoHeight": 32
+  },
   "attributeOptions": {
     "color": "Cor",
     "window_type": "Visor"

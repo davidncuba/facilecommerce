@@ -14,6 +14,7 @@ import {
 import { validateEnv } from "../config/env"
 import { errorName } from "../error-name"
 import { updateOrderMetadata } from "../order-metadata"
+import { loadCurrentStoreProfile } from "../store-profile"
 import { buildOrderEmailView, ORDER_EMAIL_FIELDS } from "./order-view"
 import { renderEmail, type EmailKind } from "./render"
 import type { Shipment } from "./templates/order-shipped"
@@ -62,7 +63,8 @@ const LOCK_TIMEOUT = 60
 
 /** Fora de produção, sem o SES: o provider `local` só escreve no log. */
 const LOCAL_EMAIL = {
-  ownerTo: "contato@yespack.com.br",
+  // Só preenche o destinatário do log quando não há EMAIL_OWNER_TO.
+  ownerTo: "dono@exemplo.invalid",
   adminUrl: "http://localhost:9000",
   backendUrl: "http://localhost:9000",
 }
@@ -72,7 +74,22 @@ let settings: EmailSettings | undefined
 
 /** O ambiente é lido uma vez: não muda com o processo no ar. */
 const emailSettings = (): EmailSettings =>
-  (settings ??= validateEnv(process.env).email ?? LOCAL_EMAIL)
+  (settings ??= validateEnv(process.env).email ?? {
+    ...LOCAL_EMAIL,
+    ownerTo: process.env.EMAIL_OWNER_TO?.trim() || LOCAL_EMAIL.ownerTo,
+  })
+
+let emailOff: boolean | undefined
+
+/**
+ * Loja em produção sem o SES (sem o recurso `email`): nenhum provider atende o
+ * canal (config/modules.ts). Lido uma vez, como `emailSettings`.
+ */
+const storeWithoutEmail = (): boolean =>
+  (emailOff ??= (() => {
+    const env = validateEnv(process.env)
+    return env.nodeEnv === "production" && !env.email
+  })())
 
 /** A razão de qualquer outra falha: a mensagem pode ter dados pessoais. */
 const PREPARE_FAILURE = "Falha ao preparar o e-mail."
@@ -203,6 +220,10 @@ async function deliver(
     throw new EmailFailure("Pedido não encontrado.")
   }
 
+  const brand = loadCurrentStoreProfile().email
+  if (!brand) {
+    throw new EmailFailure("O perfil da loja não tem a seção email.")
+  }
   const email = emailSettings()
   const view = buildOrderEmailView(order as Parameters<typeof buildOrderEmailView>[0])
   const logoUrl = `${email.backendUrl}/email/logo`
@@ -216,15 +237,16 @@ async function deliver(
     const shipment: Shipment = await loadShipment(container, orderId, fulfillmentId!)
     // A transportadora do frete cotado é mais exata que o nome da opção.
     shipment.carrier = view.shipping?.carrier || shipment.carrier
-    content = await renderEmail(kind, { view, logoUrl, shipment })
+    content = await renderEmail(kind, { view, logoUrl, brand, shipment })
   } else if (kind === "owner_new_order") {
     content = await renderEmail(kind, {
       view,
       logoUrl,
+      brand,
       adminOrderUrl: `${email.adminUrl}/app/orders/${orderId}`,
     })
   } else {
-    content = await renderEmail(kind, { view, logoUrl })
+    content = await renderEmail(kind, { view, logoUrl, brand })
   }
 
   await notifications.createNotifications({
@@ -288,6 +310,16 @@ export async function sendOrderEmail(
 ): Promise<SendOrderEmailResult> {
   let key: string | undefined
   try {
+    if (storeWithoutEmail()) {
+      // Nada gravado: sem notificação `success`, ligar o SES depois não pula
+      // o e-mail deste pedido num reenvio ou num evento repetido.
+      container
+        .resolve(ContainerRegistrationKeys.LOGGER)
+        .info(
+          `E-mail ${input.kind}: não enviado no pedido ${input.orderId}, a loja está sem e-mail`
+        )
+      return { status: "skipped", reason: "A loja está sem e-mail configurado." }
+    }
     key = emailKey(input.kind, input.orderId, input.fulfillmentId)
     const lockKey = `email:${key}`
     const emailId = key

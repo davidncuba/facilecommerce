@@ -11,6 +11,7 @@ import {
   Text,
 } from "@react-email/components"
 import type { CSSProperties, ReactNode } from "react"
+import type { EmailBrand } from "../../store-profile"
 import { formatBRL } from "../format"
 import type { OrderEmailView } from "../order-view"
 
@@ -42,10 +43,12 @@ export const STYLES = {
 
 export function Layout({
   logoUrl,
+  brand,
   title,
   children,
 }: {
   logoUrl: string
+  brand: EmailBrand
   title: string
   children: ReactNode
 }) {
@@ -68,7 +71,12 @@ export function Layout({
               borderBottom: `3px solid ${COLORS.green}`,
             }}
           >
-            <Img src={logoUrl} alt="Yespack" width="139" height="32" />
+            <Img
+              src={logoUrl}
+              alt={brand.brandName}
+              width={String(brand.logoWidth)}
+              height={String(brand.logoHeight)}
+            />
           </Section>
           <Section style={{ padding: "24px" }}>
             <Heading
@@ -89,7 +97,7 @@ export function Layout({
           >
             {[
               "Dúvidas? É só responder este e-mail.",
-              "Yespack · Botucatu/SP",
+              brand.footer,
             ].map((line) => (
               <Text
                 key={line}

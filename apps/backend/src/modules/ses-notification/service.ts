@@ -8,10 +8,11 @@ import type {
   ProviderSendNotificationResultsDTO,
 } from "@medusajs/framework/types"
 import { AbstractNotificationProviderService } from "@medusajs/framework/utils"
+import { loadCurrentStoreProfile } from "../../lib/store-profile"
 
 export type SesOptions = {
   from: string
-  /** Nome exibido junto do remetente. */
+  /** Nome exibido junto do remetente; sem ele, a marca do perfil da loja. */
   fromName?: string
   region: string
   configurationSet: string
@@ -112,10 +113,14 @@ class SesNotificationService extends AbstractNotificationProviderService {
 
   private readonly options_: SesOptions
   private readonly client_: SESv2Client
+  private readonly fromName_?: string
 
   constructor(_container: Record<string, unknown>, options: SesOptions) {
     super()
     this.options_ = options
+    // Lido uma vez, na subida.
+    this.fromName_ =
+      options.fromName ?? loadCurrentStoreProfile().email?.brandName
     const { region, endpoint } = options
     // As credenciais vêm da cadeia padrão do SDK (o papel da instância).
     this.client_ = new SESv2Client({
@@ -143,14 +148,15 @@ class SesNotificationService extends AbstractNotificationProviderService {
     if (!subject || !html) {
       throw new SesSendError("O e-mail está sem assunto ou sem conteúdo.", false)
     }
-    const { from, fromName = "Yespack", configurationSet } = this.options_
+    const { from, configurationSet } = this.options_
+    const fromName = this.fromName_
     const utf8 = (data: string) => ({ Data: data, Charset: "UTF-8" })
 
     let output: SendEmailCommandOutput
     try {
       output = await this.client_.send(
         new SendEmailCommand({
-          FromEmailAddress: `${fromName} <${from}>`,
+          FromEmailAddress: fromName ? `${fromName} <${from}>` : from,
           Destination: { ToAddresses: [notification.to] },
           ConfigurationSetName: configurationSet,
           Content: {

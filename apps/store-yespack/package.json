@@ -9,7 +9,7 @@
   ],
   "scripts": {
     "dev": "next dev -p 8000",
-    "build": "next build",
+    "build": "pnpm --filter @facilecommerce/observability build && next build",
     "start": "next start -p 8000",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
@@ -17,8 +17,10 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@facilecommerce/observability": "workspace:*",
     "@facilecommerce/ui": "workspace:*",
     "@medusajs/js-sdk": "2.25.5",
+    "@sentry/nextjs": "^11.30.0",
     "lucide-react": "^1.96.0",
     "next": "16.5.1",
     "react": "19.3.1",

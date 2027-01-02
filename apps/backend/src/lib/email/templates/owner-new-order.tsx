@@ -1,21 +1,24 @@
 import { Link, Text } from "@react-email/components"
 import { formatBRL, formatDate } from "../format"
+import type { EmailBrand } from "../../store-profile"
 import type { OrderEmailView } from "../order-view"
 import { Layout, OrderSummary, STYLES } from "./layout"
 
 export type OwnerNewOrderProps = {
   view: OrderEmailView
   logoUrl: string
+  brand: EmailBrand
   adminOrderUrl: string
 }
 
 export function OwnerNewOrder({
   view,
   logoUrl,
+  brand,
   adminOrderUrl,
 }: OwnerNewOrderProps) {
   return (
-    <Layout logoUrl={logoUrl} title="Pedido novo">
+    <Layout logoUrl={logoUrl} brand={brand} title="Pedido novo">
       <Text style={STYLES.muted}>
         Pedido nº {view.displayId} · {formatDate(view.placedAt)}
       </Text>

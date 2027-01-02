@@ -1,0 +1,396 @@
+{
+  "ready": {
+    "mail": [
+      {
+        "type": "CNAME",
+        "name": "t1._domainkey.yespack.com.br",
+        "content": "t1.dkim.amazonses.com",
+        "match": "exact"
+      },
+      {
+        "type": "CNAME",
+        "name": "t2._domainkey.yespack.com.br",
+        "content": "t2.dkim.amazonses.com",
+        "match": "exact"
+      },
+      {
+        "type": "CNAME",
+        "name": "t3._domainkey.yespack.com.br",
+        "content": "t3.dkim.amazonses.com",
+        "match": "exact"
+      },
+      {
+        "type": "MX",
+        "name": "envio.yespack.com.br",
+        "content": "feedback-smtp.us-east-1.amazonses.com",
+        "priority": 10,
+        "match": "exact"
+      },
+      {
+        "type": "TXT",
+        "name": "envio.yespack.com.br",
+        "content": "v=spf1 include:amazonses.com -all",
+        "match": "spf"
+      },
+      {
+        "type": "MX",
+        "name": "yespack.com.br",
+        "content": "smtp.google.com",
+        "priority": 1,
+        "match": "exact"
+      },
+      {
+        "type": "TXT",
+        "name": "yespack.com.br",
+        "content": "v=spf1 include:_spf.google.com -all",
+        "match": "spf"
+      },
+      {
+        "type": "TXT",
+        "name": "_dmarc.yespack.com.br",
+        "content": "v=DMARC1; p=reject; rua=mailto:contato@yespack.com.br",
+        "match": "dmarc"
+      }
+    ],
+    "dns": [
+      {
+        "type": "A",
+        "name": "api.yespack.com.br",
+        "content": "203.0.113.10",
+        "proxied": true
+      },
+      {
+        "type": "A",
+        "name": "admin.yespack.com.br",
+        "content": "203.0.113.10",
+        "proxied": true
+      },
+      {
+        "type": "CNAME",
+        "name": "homolog.yespack.com.br",
+        "content": "cname.vercel-dns.com",
+        "proxied": true
+      }
+    ],
+    "sslRule": {
+      "ref": "facilecommerce_ssl_strict",
+      "description": "facilecommerce: SSL Full (strict)",
+      "expression": "(http.host in {\"api.yespack.com.br\" \"admin.yespack.com.br\" \"homolog.yespack.com.br\"})",
+      "ssl": "strict"
+    },
+    "headerRule": {
+      "ref": "facilecommerce_origin_auth",
+      "description": "facilecommerce: cabeçalho secreto de origem",
+      "expression": "(http.host in {\"api.yespack.com.br\" \"admin.yespack.com.br\" \"homolog.yespack.com.br\"})",
+      "header": "x-facile-origin-auth"
+    },
+    "originCert": {
+      "hostnames": [
+        "api.yespack.com.br",
+        "admin.yespack.com.br"
+      ],
+      "validityDays": 5475,
+      "requestType": "origin-ecc"
+    },
+    "policies": [
+      {
+        "name": "facilecommerce-emails",
+        "decision": "allow",
+        "emails": [
+          "dono@example.com",
+          "socio@example.com"
+        ]
+      },
+      {
+        "name": "facilecommerce-acme-bypass",
+        "decision": "bypass",
+        "emails": []
+      }
+    ],
+    "apps": [
+      {
+        "name": "facilecommerce-admin",
+        "domain": "admin.yespack.com.br",
+        "sessionDuration": "24h",
+        "policy": "facilecommerce-emails"
+      },
+      {
+        "name": "facilecommerce-homolog",
+        "domain": "homolog.yespack.com.br",
+        "sessionDuration": "24h",
+        "policy": "facilecommerce-emails"
+      },
+      {
+        "name": "facilecommerce-homolog-acme",
+        "domain": "homolog.yespack.com.br/.well-known/acme-challenge",
+        "sessionDuration": "24h",
+        "policy": "facilecommerce-acme-bypass"
+      }
+    ]
+  },
+  "pending": {
+    "mail": [
+      {
+        "type": "CNAME",
+        "name": "t1._domainkey.yespack.com.br",
+        "content": "t1.dkim.amazonses.com",
+        "match": "exact"
+      },
+      {
+        "type": "CNAME",
+        "name": "t2._domainkey.yespack.com.br",
+        "content": "t2.dkim.amazonses.com",
+        "match": "exact"
+      },
+      {
+        "type": "CNAME",
+        "name": "t3._domainkey.yespack.com.br",
+        "content": "t3.dkim.amazonses.com",
+        "match": "exact"
+      },
+      {
+        "type": "MX",
+        "name": "envio.yespack.com.br",
+        "content": "feedback-smtp.us-east-1.amazonses.com",
+        "priority": 10,
+        "match": "exact"
+      },
+      {
+        "type": "TXT",
+        "name": "envio.yespack.com.br",
+        "content": "v=spf1 include:amazonses.com -all",
+        "match": "spf"
+      },
+      {
+        "type": "MX",
+        "name": "yespack.com.br",
+        "content": "smtp.google.com",
+        "priority": 1,
+        "match": "exact",
+        "pending": true
+      },
+      {
+        "type": "TXT",
+        "name": "yespack.com.br",
+        "content": "v=spf1 include:_spf.google.com -all",
+        "match": "spf"
+      },
+      {
+        "type": "TXT",
+        "name": "_dmarc.yespack.com.br",
+        "content": "v=DMARC1; p=reject; rua=mailto:contato@yespack.com.br",
+        "match": "dmarc"
+      }
+    ],
+    "dns": [
+      {
+        "type": "A",
+        "name": "api.yespack.com.br",
+        "content": "203.0.113.10",
+        "proxied": true
+      },
+      {
+        "type": "A",
+        "name": "admin.yespack.com.br",
+        "content": "203.0.113.10",
+        "proxied": true
+      },
+      {
+        "type": "CNAME",
+        "name": "homolog.yespack.com.br",
+        "content": "cname.vercel-dns.com",
+        "proxied": true
+      }
+    ],
+    "sslRule": {
+      "ref": "facilecommerce_ssl_strict",
+      "description": "facilecommerce: SSL Full (strict)",
+      "expression": "(http.host in {\"api.yespack.com.br\" \"admin.yespack.com.br\" \"homolog.yespack.com.br\"})",
+      "ssl": "strict"
+    },
+    "headerRule": {
+      "ref": "facilecommerce_origin_auth",
+      "description": "facilecommerce: cabeçalho secreto de origem",
+      "expression": "(http.host in {\"api.yespack.com.br\" \"admin.yespack.com.br\" \"homolog.yespack.com.br\"})",
+      "header": "x-facile-origin-auth"
+    },
+    "originCert": {
+      "hostnames": [
+        "api.yespack.com.br",
+        "admin.yespack.com.br"
+      ],
+      "validityDays": 5475,
+      "requestType": "origin-ecc"
+    },
+    "policies": [
+      {
+        "name": "facilecommerce-emails",
+        "decision": "allow",
+        "emails": [
+          "dono@example.com",
+          "socio@example.com"
+        ]
+      },
+      {
+        "name": "facilecommerce-acme-bypass",
+        "decision": "bypass",
+        "emails": []
+      }
+    ],
+    "apps": [
+      {
+        "name": "facilecommerce-admin",
+        "domain": "admin.yespack.com.br",
+        "sessionDuration": "24h",
+        "policy": "facilecommerce-emails"
+      },
+      {
+        "name": "facilecommerce-homolog",
+        "domain": "homolog.yespack.com.br",
+        "sessionDuration": "24h",
+        "policy": "facilecommerce-emails"
+      },
+      {
+        "name": "facilecommerce-homolog-acme",
+        "domain": "homolog.yespack.com.br/.well-known/acme-challenge",
+        "sessionDuration": "24h",
+        "policy": "facilecommerce-acme-bypass"
+      }
+    ]
+  },
+  "googleDkim": {
+    "mail": [
+      {
+        "type": "CNAME",
+        "name": "t1._domainkey.yespack.com.br",
+        "content": "t1.dkim.amazonses.com",
+        "match": "exact"
+      },
+      {
+        "type": "CNAME",
+        "name": "t2._domainkey.yespack.com.br",
+        "content": "t2.dkim.amazonses.com",
+        "match": "exact"
+      },
+      {
+        "type": "CNAME",
+        "name": "t3._domainkey.yespack.com.br",
+        "content": "t3.dkim.amazonses.com",
+        "match": "exact"
+      },
+      {
+        "type": "MX",
+        "name": "envio.yespack.com.br",
+        "content": "feedback-smtp.us-east-1.amazonses.com",
+        "priority": 10,
+        "match": "exact"
+      },
+      {
+        "type": "TXT",
+        "name": "envio.yespack.com.br",
+        "content": "v=spf1 include:amazonses.com -all",
+        "match": "spf"
+      },
+      {
+        "type": "MX",
+        "name": "yespack.com.br",
+        "content": "smtp.google.com",
+        "priority": 1,
+        "match": "exact"
+      },
+      {
+        "type": "TXT",
+        "name": "yespack.com.br",
+        "content": "v=spf1 include:_spf.google.com -all",
+        "match": "spf"
+      },
+      {
+        "type": "TXT",
+        "name": "_dmarc.yespack.com.br",
+        "content": "v=DMARC1; p=reject; rua=mailto:contato@yespack.com.br",
+        "match": "dmarc"
+      },
+      {
+        "type": "TXT",
+        "name": "google._domainkey.yespack.com.br",
+        "content": "v=DKIM1; k=rsa; p=AAAA",
+        "match": "exact"
+      }
+    ],
+    "dns": [
+      {
+        "type": "A",
+        "name": "api.yespack.com.br",
+        "content": "203.0.113.10",
+        "proxied": true
+      },
+      {
+        "type": "A",
+        "name": "admin.yespack.com.br",
+        "content": "203.0.113.10",
+        "proxied": true
+      },
+      {
+        "type": "CNAME",
+        "name": "homolog.yespack.com.br",
+        "content": "cname.vercel-dns.com",
+        "proxied": true
+      }
+    ],
+    "sslRule": {
+      "ref": "facilecommerce_ssl_strict",
+      "description": "facilecommerce: SSL Full (strict)",
+      "expression": "(http.host in {\"api.yespack.com.br\" \"admin.yespack.com.br\" \"homolog.yespack.com.br\"})",
+      "ssl": "strict"
+    },
+    "headerRule": {
+      "ref": "facilecommerce_origin_auth",
+      "description": "facilecommerce: cabeçalho secreto de origem",
+      "expression": "(http.host in {\"api.yespack.com.br\" \"admin.yespack.com.br\" \"homolog.yespack.com.br\"})",
+      "header": "x-facile-origin-auth"
+    },
+    "originCert": {
+      "hostnames": [
+        "api.yespack.com.br",
+        "admin.yespack.com.br"
+      ],
+      "validityDays": 5475,
+      "requestType": "origin-ecc"
+    },
+    "policies": [
+      {
+        "name": "facilecommerce-emails",
+        "decision": "allow",
+        "emails": [
+          "dono@example.com",
+          "socio@example.com"
+        ]
+      },
+      {
+        "name": "facilecommerce-acme-bypass",
+        "decision": "bypass",
+        "emails": []
+      }
+    ],
+    "apps": [
+      {
+        "name": "facilecommerce-admin",
+        "domain": "admin.yespack.com.br",
+        "sessionDuration": "24h",
+        "policy": "facilecommerce-emails"
+      },
+      {
+        "name": "facilecommerce-homolog",
+        "domain": "homolog.yespack.com.br",
+        "sessionDuration": "24h",
+        "policy": "facilecommerce-emails"
+      },
+      {
+        "name": "facilecommerce-homolog-acme",
+        "domain": "homolog.yespack.com.br/.well-known/acme-challenge",
+        "sessionDuration": "24h",
+        "policy": "facilecommerce-acme-bypass"
+      }
+    ]
+  }
+}

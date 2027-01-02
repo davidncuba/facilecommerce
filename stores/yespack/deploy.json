@@ -1,0 +1,24 @@
+{
+  "slug": "yespack",
+  "zone": "yespack.com.br",
+  "domains": { "api": "api.yespack.com.br", "admin": "admin.yespack.com.br" },
+  "storefront": {
+    "host": "homolog.yespack.com.br",
+    "origins": ["https://homolog.yespack.com.br"]
+  },
+  "port": 9000,
+  "database": "fc_yespack",
+  "memLimit": "1400m",
+  "nodeHeapMb": 1024,
+  "features": {
+    "payments": "mercadopago",
+    "shipping": "melhorenvio",
+    "email": true,
+    "files": "s3"
+  },
+  "email": {
+    "domain": "yespack.com.br",
+    "from": "pedidos@yespack.com.br",
+    "ownerTo": "contato@yespack.com.br"
+  }
+}

@@ -1,5 +1,6 @@
 "use client"
 
+import * as Sentry from "@sentry/nextjs"
 import Link from "next/link"
 import { useEffect } from "react"
 
@@ -15,6 +16,8 @@ export default function LojaError({
 }) {
   useEffect(() => {
     console.error("[loja] erro na página:", error)
+    // O erro pego aqui não chega ao Sentry sozinho. Sem DSN, não faz nada.
+    Sentry.captureException(error)
   }, [error])
 
   return (

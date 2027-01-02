@@ -81,6 +81,11 @@ jobs:
       - name: Instalar dependências
         run: pnpm install --frozen-lockfile
 
+      # O backend e a loja importam o pacote compilado (dist/): ele vem antes
+      # do lint, do typecheck e dos testes.
+      - name: Build do pacote de observabilidade
+        run: pnpm --filter @facilecommerce/observability build
+
       - name: Lint
         run: pnpm lint
 
@@ -88,16 +93,37 @@ jobs:
         run: pnpm typecheck
 
       - name: Shellcheck dos scripts de infraestrutura
-        run: shellcheck infra/host/*.sh infra/host/test/*.sh infra/scripts/*.sh infra/scripts/test/*.sh
+        run: shellcheck infra/host/*.sh infra/host/test/*.sh infra/scripts/*.sh infra/scripts/new-store infra/scripts/test/*.sh
 
       - name: Testes da infraestrutura
         run: |
+          pnpm --filter @facilecommerce/infra-stores test
           pnpm --filter @facilecommerce/infra-cdk test
           pnpm --filter @facilecommerce/infra-cloudflare test
           bash infra/scripts/test/init-secrets.test.sh
 
+      # Usam o gerador de infra-stores para montar o compose.yml e o Caddyfile.
+      - name: Testes da configuração do servidor
+        run: |
+          bash infra/host/test/caddy-routes.sh
+          bash infra/host/test/deploy.test.sh
+          bash infra/host/test/drop-store.test.sh
+          bash infra/host/test/health-metric.test.sh
+
+      # No Postgres do serviço, como um mestre sem superusuário (como o do RDS).
+      - name: Teste do usuário de banco por loja
+        env:
+          PGHOST: localhost
+          PGPORT: "5432"
+          PGUSER: fc
+          PGPASSWORD: fc_ci_password
+        run: bash infra/host/test/db-user.test.sh
+
       - name: Testes do pacote de UI
         run: pnpm --filter @facilecommerce/ui test
+
+      - name: Testes do pacote de observabilidade
+        run: pnpm --filter @facilecommerce/observability test
 
       - name: Testes da loja
         run: pnpm --filter @facilecommerce/store-yespack test
@@ -183,11 +209,6 @@ jobs:
       - name: Higiene da imagem
         run: bash infra/host/test/image-hygiene.sh facile-backend:${{ github.sha }}
 
-      - name: Testes da configuração do servidor
-        run: |
-          bash infra/host/test/caddy-routes.sh
-          bash infra/host/test/deploy.test.sh
-
       # Valores só de CI, sem segredo real: longos e sem as marcas que a
       # validação de produção recusa.
       - name: Smoke test em produção
@@ -196,6 +217,7 @@ jobs:
           docker run -d --name backend --network host \
             -e NODE_ENV=production \
             -e STORE_SLUG=yespack \
+            -e STORE_PROFILE_PATH=/app/stores/yespack/profile.json \
             -e DATABASE_URL=postgres://fc:fc_ci_password@localhost:5432/fc_yespack \
             -e REDIS_URL=redis://localhost:6379/0 \
             -e JWT_SECRET=ci-smoke-jwt-8f41c2a9d7e35b60a1f4c8d2 \
@@ -266,11 +288,11 @@ jobs:
       (github.event_name == 'push' &&
       needs.ci.result == 'success' && needs.image.result == 'success'))
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 40
     permissions:
       id-token: write
     concurrency:
-      group: deploy-yespack
+      group: deploy
       cancel-in-progress: false
     env:
       SHA: ${{ github.event_name == 'workflow_dispatch' && inputs.sha || github.sha }}
@@ -333,7 +355,7 @@ jobs:
           command_id="$(aws ssm send-command --instance-ids "$instance" \
             --document-name AWS-RunShellScript \
             --comment "deploy $SHA" \
-            --parameters "commands=/opt/facilecommerce/bin/facile-deploy $SHA,executionTimeout=900" \
+            --parameters "commands=/opt/facilecommerce/bin/facile-deploy $SHA,executionTimeout=1800" \
             --query Command.CommandId --output text)"
           echo "comando $command_id na instância $instance"
 
@@ -343,7 +365,7 @@ jobs:
           }
 
           status=Pending
-          deadline=$((SECONDS + 900))
+          deadline=$((SECONDS + 1800))
           while [ "$SECONDS" -lt "$deadline" ]; do
             sleep 10
             # Logo após o envio a invocação pode ainda não existir.

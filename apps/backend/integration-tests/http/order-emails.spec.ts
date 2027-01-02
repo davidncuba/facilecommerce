@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs"
+import path from "node:path"
 import { medusaIntegrationTestRunner, TestEventUtils } from "@medusajs/test-utils"
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import type { NotificationDTO } from "@medusajs/framework/types"
@@ -205,7 +207,8 @@ medusaIntegrationTestRunner({
       const res = await api.get("/email/logo", { responseType: "arraybuffer" })
       expect(res.status).toBe(200)
       expect(res.headers["content-type"]).toMatch(/^image\/png/)
-      expect(Buffer.from(res.data).subarray(1, 4).toString()).toBe("PNG")
+      const logo = path.resolve(__dirname, "../../../../stores/yespack/email-logo.png")
+      expect(Buffer.from(res.data).equals(readFileSync(logo))).toBe(true)
     })
 
     it("pedido criado manda a confirmação ao cliente e o aviso ao dono", async () => {

@@ -45,6 +45,7 @@ import { MERCADOPAGO_PROVIDER_ID } from '../modules/mercadopago-payment'
 import { RECEBIDO, stripReservedMetadata } from '../lib/mercadopago/flags'
 import { recordCollectionOrderRefs } from '../lib/mercadopago/order-refs'
 import { freezeFreightRecords } from '../workflows/freight/sync-freight-record'
+import { reportingErrorHandler } from '../lib/observability/sentry'
 
 // Responde direto: o tratador de erros do Medusa troca a mensagem dos erros
 // CONFLICT (409) por um texto padrão.
@@ -474,6 +475,7 @@ async function checkProductOptionLinks(
 }
 
 export default defineMiddlewares({
+  errorHandler: reportingErrorHandler,
   routes: [
     // The product index declares filterable `status` and `sales_channel_ids`, so
     // the route narrows it to published products in the key's sales channels.

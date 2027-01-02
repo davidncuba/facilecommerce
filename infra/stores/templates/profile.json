@@ -1,0 +1,24 @@
+{
+  "slug": "loja",
+  "storeName": "Loja",
+  "locale": "pt-BR",
+  "currency": "brl",
+  "region": {
+    "name": "Brasil",
+    "countries": ["br"],
+    "automaticTaxes": false
+  },
+  "salesChannel": { "name": "Loja" },
+  "stockLocation": {
+    "name": "Depósito [FICTÍCIO]",
+    "address": {
+      "address_1": "Rua Exemplo, 100 [FICTÍCIO]",
+      "city": "Cidade [FICTÍCIO]",
+      "province": "SP",
+      "postal_code": "00000000",
+      "country_code": "br"
+    }
+  },
+  "publishableKeyTitle": "store",
+  "features": { "wholesale": false }
+}

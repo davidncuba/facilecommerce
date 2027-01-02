@@ -1,3 +1,5 @@
+import { join } from "node:path"
+import { loadStores, type StoreDeploy } from "@facilecommerce/infra-stores"
 import { describe as suite, expect, it } from "vitest"
 import { createApi } from "../src/api"
 import { parseArgs, run } from "../src/main"
@@ -18,6 +20,19 @@ const SES = {
   dkim: [1, 2, 3].map((i) => ({ name: `t${i}._domainkey.yespack.com.br`, value: `t${i}.dkim.amazonses.com` })),
   mailFrom: "envio.yespack.com.br",
   mailFromMx: "feedback-smtp.us-east-1.amazonses.com",
+}
+
+// Só a Yespack: uma loja nova em stores/ não muda o que estes testes esperam.
+const STORES = loadStores(join(import.meta.dirname, "../../../stores")).filter((store) => store.slug === "yespack")
+const TESTE: StoreDeploy = {
+  ...STORES[0],
+  slug: "teste",
+  domains: { api: "api-teste.yespack.com.br", admin: "admin-teste.yespack.com.br" },
+  storefront: { host: null, origins: [] },
+  port: 9001,
+  database: "fc_teste",
+  features: { ...STORES[0].features, email: false },
+  email: null,
 }
 
 // Cloudflare em memória: começa com a zona vazia e guarda o que é escrito.
@@ -64,15 +79,18 @@ function fakeCloudflare(options: { zone?: string; deny?: RegExp; failWrite?: Reg
 
 function fakeSecrets(overrides: Partial<Secrets> = {}) {
   const reads: string[] = []
-  const saved: { cert: string; key: string }[] = []
+  const saved: { parameter: string; cert: string; key: string; hostnames: string[] }[] = []
   const secrets: Secrets = {
     apiToken: async () => (reads.push("token"), TOKEN),
     accessEmails: async () => "dono@example.com",
     originAuthSecret: async () => (reads.push("origin-auth"), ORIGIN),
     hasOriginAuthSecret: async () => true,
     hasOriginCert: async () => false,
-    saveOriginCert: async (cert, key) => void saved.push({ cert, key }),
-    ses: async () => SES,
+    // A última lista gravada, como o SSM devolveria.
+    originCertHostnames: async () => saved.at(-1)?.hostnames ?? null,
+    saveOriginCert: async (edge, cert, key, hostnames) =>
+      void saved.push({ parameter: edge.originCertParameter, cert, key, hostnames }),
+    ses: async (store) => (reads.push(`ses:${store.slug}`), SES),
     ...overrides,
   }
   return { secrets, reads, saved }
@@ -82,12 +100,14 @@ async function execute(
   apply: boolean,
   cloudflare = fakeCloudflare(),
   ssm = fakeSecrets(),
-  flags: { workspaceReady?: boolean; googleDkim?: string } = {}
+  flags: { workspaceReady?: boolean; googleDkim?: string; zone?: string; stores?: StoreDeploy[] } = {}
 ) {
   const output: string[] = []
   let error = ""
   await run({
     apply,
+    zone: flags.zone ?? "yespack.com.br",
+    stores: flags.stores ?? STORES,
     workspaceReady: flags.workspaceReady ?? true,
     googleDkim: flags.googleDkim ?? null,
     secrets: ssm.secrets,
@@ -113,7 +133,7 @@ suite("simulação", () => {
     const result = await execute(false)
     expect(result.error).toBe("")
     expect(result.writes).toEqual([])
-    expect(result.reads).toEqual(["token"])
+    expect(result.reads).toEqual(["ses:yespack", "token"])
     expect(result.saved).toEqual([])
     expect(result.output).toContain("api.yespack.com.br")
     expect(result.output).toContain("Simulação")
@@ -126,7 +146,14 @@ suite("aplicação", () => {
     const result = await execute(true)
     expect(result.error).toBe("")
     assertNoSecrets(result.output)
-    expect(result.saved).toEqual([{ cert: CERT, key: KEY }])
+    expect(result.saved).toEqual([
+      {
+        parameter: "/facilecommerce/edge/origin-cert",
+        cert: CERT,
+        key: KEY,
+        hostnames: ["api.yespack.com.br", "admin.yespack.com.br"],
+      },
+    ])
     expect(result.writes.map((call) => `${call.method} ${call.path}`)).toEqual([
       "POST /certificates",
       "POST /zones/z/dns_records",
@@ -298,7 +325,7 @@ suite("e-mail", () => {
         return { Parameter: { Value: command.input.Name.split("/").at(-1) } }
       },
     }
-    expect(await ssmSecrets(ssm as never).ses()).toEqual({
+    expect(await ssmSecrets(ssm as never).ses(STORES[0])).toEqual({
       dkim: [1, 2, 3].map((i) => ({ name: `ses-dkim-${i}-name`, value: `ses-dkim-${i}-value` })),
       mailFrom: "ses-mail-from",
       mailFromMx: "ses-mail-from-mx",
@@ -312,20 +339,159 @@ suite("e-mail", () => {
         throw Object.assign(new Error("x"), { name: "ParameterNotFound" })
       },
     }
-    await expect(ssmSecrets(ssm as never).ses()).rejects.toThrow(
+    await expect(ssmSecrets(ssm as never).ses(STORES[0])).rejects.toThrow(
       /\/facilecommerce\/dns\/ses-.*cdk deploy.*FacileStore-yespack/
+    )
+    await expect(ssmSecrets(ssm as never).ses(TESTE)).rejects.toThrow(
+      /\/facilecommerce\/dns\/teste\/ses-.*cdk deploy.*FacileStore-teste/
     )
   })
 
   it("lê as opções da linha de comando", () => {
-    expect(parseArgs([])).toEqual({ apply: false, workspaceReady: false, googleDkim: null })
-    expect(parseArgs(["--apply", "--workspace-ready", "--google-dkim", "v=DKIM1; p=A"])).toEqual({
+    expect(parseArgs([])).toEqual({ apply: false, workspaceReady: false, googleDkim: null, zone: "yespack.com.br" })
+    expect(
+      parseArgs(["--apply", "--workspace-ready", "--google-dkim", "v=DKIM1; p=A", "--zone", "makecub.co.uk"])
+    ).toEqual({
       apply: true,
       workspaceReady: true,
       googleDkim: "v=DKIM1; p=A",
+      zone: "makecub.co.uk",
     })
-    for (const args of [["--outra"], ["--google-dkim"], ["--google-dkim", "--apply"]]) {
+    for (const args of [["--outra"], ["--google-dkim"], ["--google-dkim", "--apply"], ["--zone"], ["--zone", "--apply"]]) {
       expect(() => parseArgs(args)).toThrow(/Uso/)
     }
+  })
+})
+
+suite("várias lojas", () => {
+  it("zona sem lojas para antes de qualquer leitura", async () => {
+    const result = await execute(false, fakeCloudflare(), fakeSecrets(), { zone: "makecub.co.uk" })
+    expect(result.error).toMatch(/nenhuma loja na zona makecub\.co\.uk/)
+    expect(result.calls).toEqual([])
+    expect(result.reads).toEqual([])
+  })
+
+  it("o estado de hoje, sem o parâmetro da lista, não tem nada a fazer", async () => {
+    const cloudflare = fakeCloudflare()
+    await execute(true, cloudflare)
+    cloudflare.calls.length = 0
+    const today = fakeSecrets({ hasOriginCert: async () => true, originCertHostnames: async () => null })
+    const result = await execute(false, cloudflare, today)
+    expect(result.error).toBe("")
+    expect(result.writes).toEqual([])
+    expect(result.output).toContain("Nada a fazer")
+  })
+
+  it("loja nova na zona: a simulação mostra a reemissão sem emitir", async () => {
+    const cloudflare = fakeCloudflare()
+    const ssm = fakeSecrets()
+    await execute(true, cloudflare, ssm)
+    cloudflare.calls.length = 0
+    ssm.secrets.hasOriginCert = async () => true
+    const result = await execute(false, cloudflare, ssm, { stores: [...STORES, TESTE] })
+    expect(result.error).toBe("")
+    expect(result.writes).toEqual([])
+    expect(ssm.saved).toHaveLength(1)
+    expect(result.output).toContain("reemitir o certificado de origem")
+    expect(result.output).toContain("api-teste.yespack.com.br")
+    expect(result.reads).not.toContain("ses:teste")
+  })
+
+  it("loja nova na zona: reemite com os quatro nomes, regrava no SSM e não apaga nada", async () => {
+    const cloudflare = fakeCloudflare()
+    const ssm = fakeSecrets()
+    await execute(true, cloudflare, ssm)
+    cloudflare.calls.length = 0
+    ssm.secrets.hasOriginCert = async () => true
+    const result = await execute(true, cloudflare, ssm, { stores: [...STORES, TESTE] })
+    expect(result.error).toBe("")
+    assertNoSecrets(result.output)
+    const four = ["api.yespack.com.br", "admin.yespack.com.br", "api-teste.yespack.com.br", "admin-teste.yespack.com.br"]
+    expect(result.writes[0]).toEqual({
+      method: "POST",
+      path: "/certificates",
+      body: { csr: "CSR", hostnames: four, request_type: "origin-ecc", requested_validity: 5475 },
+    })
+    expect(ssm.saved.at(-1)).toEqual({ parameter: "/facilecommerce/edge/origin-cert", cert: CERT, key: KEY, hostnames: four })
+    expect(result.writes.some((call) => call.method === "DELETE")).toBe(false)
+    expect(result.output).toContain("revogado no painel")
+    const apps = result.writes.filter((call) => call.path.endsWith("/access/apps")).map((call) => call.body.name)
+    expect(apps).toEqual(["facilecommerce-teste-admin"])
+    // Rodar de novo não reemite (o falso não guarda os PATCH das regras).
+    cloudflare.calls.length = 0
+    const saves = ssm.saved.length
+    const again = await execute(false, cloudflare, ssm, { stores: [...STORES, TESTE] })
+    expect(again.error).toBe("")
+    expect(again.output).not.toContain("certificado")
+    expect(ssm.saved).toHaveLength(saves)
+  })
+})
+
+suite("SSM do certificado", () => {
+  const recorder = (values: Record<string, string> = {}) => {
+    const sent: { command: string; input: any }[] = []
+    const ssm = {
+      send: async (command: { constructor: { name: string }; input: any }) => {
+        sent.push({ command: command.constructor.name, input: command.input })
+        if (command.constructor.name !== "GetParameterCommand") return {}
+        const value = values[command.input.Name]
+        if (value === undefined) throw Object.assign(new Error("x"), { name: "ParameterNotFound" })
+        return { Parameter: { Value: value } }
+      },
+    }
+    return { sent, secrets: ssmSecrets(ssm as never) }
+  }
+  const EDGE = {
+    originCertParameter: "/facilecommerce/edge/makecub.co.uk/origin-cert",
+    originKeyParameter: "/facilecommerce/edge/makecub.co.uk/origin-key",
+    originCertHostnamesParameter: "/facilecommerce/edge/makecub.co.uk/origin-cert-hostnames",
+  }
+
+  it("grava chave, certificado e por último a lista, sobrescrevendo", async () => {
+    const { sent, secrets } = recorder()
+    await secrets.saveOriginCert(EDGE, CERT, KEY, ["api.makecub.co.uk", "admin.makecub.co.uk"])
+    const puts = sent.filter((s) => s.command === "PutParameterCommand").map((s) => s.input)
+    expect(puts.map((p) => [p.Name, p.Overwrite])).toEqual([
+      [EDGE.originKeyParameter, true],
+      [EDGE.originCertParameter, true],
+      [EDGE.originCertHostnamesParameter, true],
+    ])
+    expect(puts[2].Value).toBe("api.makecub.co.uk,admin.makecub.co.uk")
+  })
+
+  it("falha ao gravar o certificado numa reemissão: não grava a lista e manda rodar o apply de novo", async () => {
+    const sent: string[] = []
+    const ssm = {
+      send: async (command: { constructor: { name: string }; input: any }) => {
+        if (command.constructor.name === "PutParameterCommand") {
+          if (command.input.Name === EDGE.originCertParameter) {
+            throw Object.assign(new Error(`valor ${CERT}`), { name: "ThrottlingException" })
+          }
+          sent.push(command.input.Name)
+        }
+        return {}
+      },
+    }
+    const error = await ssmSecrets(ssm as never)
+      .saveOriginCert(EDGE, CERT, KEY, ["api.makecub.co.uk", "admin.makecub.co.uk", "api2.makecub.co.uk"])
+      .catch((e: Error) => e)
+    expect(error).toBeInstanceOf(Error)
+    const message = (error as Error).message
+    expect(message).toContain(`Falha ao gravar ${EDGE.originCertParameter}`)
+    expect(message).toContain("rode o apply de novo antes de qualquer deploy")
+    expect(message).not.toContain(CERT)
+    expect(sent).toEqual([EDGE.originKeyParameter])
+  })
+
+  it("lê a lista da zona, ou nada quando o parâmetro não existe", async () => {
+    const { secrets } = recorder({ [EDGE.originCertHostnamesParameter]: "api.makecub.co.uk, admin.makecub.co.uk" })
+    expect(await secrets.originCertHostnames(EDGE)).toEqual(["api.makecub.co.uk", "admin.makecub.co.uk"])
+    expect(await recorder().secrets.originCertHostnames(EDGE)).toBeNull()
+  })
+
+  it("confere o certificado e a chave nos parâmetros da zona", async () => {
+    const both = recorder({ [EDGE.originCertParameter]: "c", [EDGE.originKeyParameter]: "k" })
+    expect(await both.secrets.hasOriginCert(EDGE)).toBe(true)
+    expect(await recorder({ [EDGE.originCertParameter]: "c" }).secrets.hasOriginCert(EDGE)).toBe(false)
   })
 })

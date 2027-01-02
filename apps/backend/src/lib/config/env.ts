@@ -2,10 +2,16 @@ import { z } from "zod"
 import type { MelhorEnvioService } from "../melhorenvio/types"
 import { loadStoreProfile } from "../store-profile"
 
+const FEATURES = ["payments", "shipping", "email", "files"] as const
+
+/** As integrações que a loja usa; a produção só exige as variáveis delas. */
+export type StoreFeatures = Record<(typeof FEATURES)[number], boolean>
+
 export type AppEnv = {
   nodeEnv: "development" | "test" | "production"
   storeSlug: string
   storeProfilePath: string
+  features: StoreFeatures
   databaseUrl: string
   redisUrl?: string
   jwtSecret: string
@@ -49,6 +55,11 @@ export type AppEnv = {
     adminUrl: string
     backendUrl: string
   } | null
+  /** `null` sem `SENTRY_DSN`: nenhum erro vai ao Sentry. */
+  sentry: {
+    dsn: string
+    environment: string
+  } | null
 }
 
 export class EnvError extends Error {
@@ -79,6 +90,8 @@ const EnvSchema = z.object({
   ),
   STORE_SLUG: required,
   STORE_PROFILE_PATH: required,
+  // Sem o `optional`: vazia (nenhuma integração) difere de ausente (todas).
+  STORE_FEATURES: z.string().optional(),
   DATABASE_URL: required,
   REDIS_URL: optional(z.string().optional()),
   JWT_SECRET: required,
@@ -122,6 +135,8 @@ const EnvSchema = z.object({
   S3_FILE_URL: optional(z.string().optional()),
   S3_REGION: optional(z.string().optional()),
   STORE_SERVER_SECRET: optional(z.string().optional()),
+  SENTRY_DSN: optional(z.string().optional()),
+  SENTRY_ENVIRONMENT: optional(z.string().optional()),
   /** Só no `RUN` do build da imagem, onde os segredos ainda não existem. */
   FACILE_BUILD: optional(z.string().optional()),
 })
@@ -167,7 +182,31 @@ const isWeakSecret = (secret: string) =>
   secret.length < MIN_SECRET_LENGTH ||
   PUBLIC_SECRET_MARKERS.some((m) => secret.toLowerCase().includes(m))
 
-function productionIssues(data: z.infer<typeof EnvSchema>): string[] {
+/** Ausente = todas, para a loja que não declara nada continuar estrita. */
+function parseFeatures(value: string | undefined) {
+  const names =
+    value === undefined
+      ? [...FEATURES]
+      : value
+          .split(",")
+          .map((name) => name.trim())
+          .filter(Boolean)
+  const features = Object.fromEntries(
+    FEATURES.map((feature) => [feature, names.includes(feature)])
+  ) as StoreFeatures
+  const issues = names
+    .filter((name) => !(FEATURES as readonly string[]).includes(name))
+    .map(
+      (name) =>
+        `STORE_FEATURES: valor desconhecido "${name}" (aceitos: ${FEATURES.join(", ")})`
+    )
+  return { features, issues }
+}
+
+function productionIssues(
+  data: z.infer<typeof EnvSchema>,
+  features: StoreFeatures
+): string[] {
   const issues: string[] = []
 
   if (!data.REDIS_URL) {
@@ -211,17 +250,27 @@ function productionIssues(data: z.infer<typeof EnvSchema>): string[] {
   if (data.SES_ENDPOINT) {
     issues.push("SES_ENDPOINT: em produção deve ficar vazia")
   }
-  for (const key of S3_KEYS) {
+  for (const key of features.files ? S3_KEYS : []) {
     if (!data[key]) {
       issues.push(`${key}: é obrigatória em produção`)
     }
   }
 
+  // Os retornos do pagamento e os e-mails levam o cliente de volta à loja. Com
+  // `payments`, quem cobra é `mercadoPagoIssues`.
+  if (features.email && !features.payments && !data.STORE_PUBLIC_URL) {
+    issues.push("STORE_PUBLIC_URL: é obrigatória em produção")
+  }
+
   return issues
 }
 
-function mercadoPagoIssues(data: z.infer<typeof EnvSchema>): string[] {
-  const production = data.NODE_ENV === "production"
+function mercadoPagoIssues(
+  data: z.infer<typeof EnvSchema>,
+  features: StoreFeatures
+): string[] {
+  // Também no build da imagem, que não declara STORE_FEATURES.
+  const production = data.NODE_ENV === "production" && features.payments
   if (!production && !data.MERCADOPAGO_ACCESS_TOKEN) {
     return []
   }
@@ -257,16 +306,21 @@ function emailIssues(
   const issues = EMAIL_KEYS.filter((key) => !data[key]).map(
     (key) => `${key}: é obrigatória ${when}`
   )
-  // O provider monta `Yespack <EMAIL_FROM>`: um nome aqui sairia em dobro.
+  // O provider monta `<marca> <EMAIL_FROM>`: um nome aqui sairia em dobro.
   if (data.EMAIL_FROM && !/^[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+$/.test(data.EMAIL_FROM)) {
     issues.push("EMAIL_FROM: precisa ser só o endereço (pedidos@yespack.com.br)")
   }
   return issues
 }
 
-/** Fora de produção o S3 é opcional, mas não pela metade. */
-function s3Issues(data: z.infer<typeof EnvSchema>): string[] {
-  if (data.NODE_ENV === "production" || !data.S3_FILE_BUCKET) {
+/** Onde o S3 é opcional, ele não pode vir pela metade. */
+function s3Issues(
+  data: z.infer<typeof EnvSchema>,
+  features: StoreFeatures
+): string[] {
+  const requiredByProduction =
+    data.NODE_ENV === "production" && features.files
+  if (requiredByProduction || !data.S3_FILE_BUCKET) {
     return []
   }
   return S3_KEYS.filter((key) => !data[key]).map(
@@ -357,6 +411,12 @@ function emailConfig(data: z.infer<typeof EnvSchema>): AppEnv["email"] {
   }
 }
 
+/** Sem ambiente declarado, o evento conta como de homologação. */
+const sentryConfig = (data: z.infer<typeof EnvSchema>): AppEnv["sentry"] =>
+  data.SENTRY_DSN
+    ? { dsn: data.SENTRY_DSN, environment: data.SENTRY_ENVIRONMENT ?? "homolog" }
+    : null
+
 const envError = (issues: string[]) =>
   new EnvError(
     `Variáveis de ambiente inválidas:\n${issues.map((i) => `- ${i}`).join("\n")}`
@@ -373,14 +433,16 @@ export function validateEnv(env: Record<string, string | undefined>): AppEnv {
   }
 
   const data = result.data
+  const { features, issues: featureIssues } = parseFeatures(data.STORE_FEATURES)
   const checkProduction =
     data.NODE_ENV === "production" && data.FACILE_BUILD !== "1"
   const issues = [
-    ...(checkProduction ? productionIssues(data) : []),
-    ...s3Issues(data),
-    ...mercadoPagoIssues(data),
-    ...melhorEnvioIssues(data, checkProduction),
-    ...emailIssues(data, checkProduction),
+    ...featureIssues,
+    ...(checkProduction ? productionIssues(data, features) : []),
+    ...s3Issues(data, features),
+    ...mercadoPagoIssues(data, features),
+    ...melhorEnvioIssues(data, checkProduction && features.shipping),
+    ...emailIssues(data, checkProduction && features.email),
   ]
   if (issues.length) {
     throw envError(issues)
@@ -390,6 +452,7 @@ export function validateEnv(env: Record<string, string | undefined>): AppEnv {
     nodeEnv: data.NODE_ENV,
     storeSlug: data.STORE_SLUG,
     storeProfilePath: data.STORE_PROFILE_PATH,
+    features,
     databaseUrl: data.DATABASE_URL,
     redisUrl: data.REDIS_URL,
     jwtSecret: data.JWT_SECRET,
@@ -404,5 +467,6 @@ export function validateEnv(env: Record<string, string | undefined>): AppEnv {
     mercadopago: mercadoPagoConfig(data),
     melhorenvio: melhorEnvioConfig(data),
     email: emailConfig(data),
+    sentry: sentryConfig(data),
   }
 }

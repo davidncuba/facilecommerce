@@ -117,14 +117,17 @@ const fileModules = ({ files }: AppEnv): ModuleConfig[] => {
 /**
  * Declarado, o módulo substitui o padrão do `defineConfig`: o provider local
  * continua no canal "feed" (avisos de importação e exportação no admin) e, sem
- * o SES, atende também o "email", só escrevendo no log. Cada canal aceita um
- * provider só.
+ * o SES fora de produção, atende também o "email", só escrevendo no log. Em
+ * produção sem o SES, ninguém atende o "email": o local escreveria no log o
+ * endereço e os dados do cliente, e o `sendOrderEmail` já pula antes. Cada
+ * canal aceita um provider só.
  */
-const notificationModule = ({ email }: AppEnv): ModuleConfig => {
+const notificationModule = ({ email, nodeEnv }: AppEnv): ModuleConfig => {
+  const localEmail = !email && nodeEnv !== "production"
   const local = {
     resolve: "@medusajs/medusa/notification-local",
     id: "local",
-    options: { channels: email ? ["feed"] : ["feed", "email"] },
+    options: { channels: localEmail ? ["feed", "email"] : ["feed"] },
   }
   const providers: ModuleConfig["options"][] = [local]
   if (email) {
